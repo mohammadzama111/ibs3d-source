@@ -6365,10 +6365,42 @@ func _ghat_rock_cut() -> void :
 		var h1: = hs[i + 1] if i + 1 < hs.size() else hs[i]
 		var b0: = p0 + left * (5.4 * sg)
 		var b1: = p1 + left * (5.4 * sg)
-		_quad(st, Vector3(b0.x, b0.y - 0.4, b0.z), Vector3(b1.x, b1.y - 0.4, b1.z), 
-			Vector3(b1.x, b1.y + h1, b1.z), Vector3(b0.x, b0.y + h0, b0.z))
-		# the terrain rises behind the face, so a vertical wall alone reads as a clean cut
-	st.generate_normals()
+		# One vertical quad per segment is a flat plane: one normal, one tone, one straight top
+		# edge - a wall of painted card, which is exactly how it looked on screen. A cut face is
+		# horizontal beds of rock, each one standing slightly proud or sunk against the next, with
+		# a broken top edge and a face that leans back a little. Build it as three bands.
+		var outn: = Vector3( - left.x * sg, 0.0, - left.z * sg).normalized()
+		var s0: = float(i) * 6.0
+		var hb0: = h0 * (1.0 + 0.08 * sin(s0 * 0.13))
+		var hb1: = h1 * (1.0 + 0.08 * sin((s0 + 6.0) * 0.13))
+		# lean the whole face back by 17% of its height (about 10 degrees) - a cut rock face is never
+		# plumb, and a leaning face catches the sky on its beds instead of reading as one flat tone.
+		var lean0: = hb0 * 0.17
+		var lean1: = hb1 * 0.17
+		var bands: = [[0.0, 0.42, 0.90, 0.14], [0.42, 0.74, 1.10, 0.04], [0.74, 1.0, 0.98, 0.09]]
+		for bd in bands:
+			var f0: float = bd[0]
+			var f1: float = bd[1]
+			var shade: float = bd[2]
+			var proud: float = bd[3]
+			var y00: = b0.y - 0.4 + hb0 * f0
+			var y01: = b0.y - 0.4 + hb0 * f1
+			var y10: = b1.y - 0.4 + hb1 * f0
+			var y11: = b1.y - 0.4 + hb1 * f1
+			var o0: = proud + lean0 * f0
+			var o1: = proud + lean0 * f1
+			var p0a: = Vector3(b0.x + outn.x * o0, y00, b0.z + outn.z * o0)
+			var p0b: = Vector3(b0.x + outn.x * o1, y01, b0.z + outn.z * o1)
+			var p1a: = Vector3(b1.x + outn.x * o0, y10, b1.z + outn.z * o0)
+			var p1b: = Vector3(b1.x + outn.x * o1, y11, b1.z + outn.z * o1)
+			# tone drifts slowly along the road, so the beds vary without a seam at every joint
+			var tv: = 1.0 + 0.07 * sin(s0 * 0.09 + float(bd[0]) * 9.0)
+			var bc: = Color("#cbbfa9") * (shade * tv)
+			bc.a = 1.0
+			# vertex colours reach the shader as linear values; authoring them in sRGB turned the
+			# face sky-blue, the same trap the mountain slope hit.
+			bc = bc.srgb_to_linear()
+			_quad_vcn(st, p0a, p1a, p1b, p0b, bc, outn)
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
@@ -6376,6 +6408,8 @@ func _ghat_rock_cut() -> void :
 	if OS.get_environment("IBS_CUTRED") == "1":
 		cut_col = Color(1.0, 0.0, 0.0)
 	var mat: = _mat(cut_col, 0.0, 0.95)
+	mat.albedo_color = Color(1.0, 1.0, 1.0)
+	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_CUTDBG") == "1":
