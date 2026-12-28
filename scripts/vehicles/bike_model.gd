@@ -1046,7 +1046,10 @@ func _build_rider(parent: Node3D) -> void :
 	var waist: = Vector3(0, _seat_h + 0.22, 0.07 - lean * 0.4)
 	var chest: = Vector3(0, _seat_h + 0.39 - lean * 0.35, -0.02 - lean * 0.8)
 	var shoulder: = Vector3(0, _seat_h + float(vr["shoulder_h"]) - lean * 0.5, -0.05 - lean)
-	var head_c: = Vector3(0, _seat_h + 0.655 - lean * 0.6, -0.075 - lean * 1.15)
+	# The head sits 0.115 m above the shoulder line, not 0.155: a rider's neck is a visible gap
+	# between the helmet and the jacket, and without it the head merges into the shoulders and the
+	# whole upper body reads as one blob - at 25% scale the gap has to survive.
+	var head_c: = Vector3(0, shoulder.y + 0.115, -0.075 - lean * 1.15)
 
 	# torso: four elliptical sections, waist pinched in, chest and shoulders wider
 	var tm: = MeshBuilder.new()
@@ -1066,7 +1069,7 @@ func _build_rider(parent: Node3D) -> void :
 	var am: = MeshBuilder.new()
 	am.begin()
 	for side in [-1.0, 1.0]:
-		var sp: = shoulder + Vector3((float(vr["shoulder_dx"]) + 0.002) * side, -0.02, 0.0)
+		var sp: = shoulder + Vector3((float(vr["shoulder_dx"]) + 0.020) * side, -0.070, 0.005)
 		var hp: = Vector3(_grip_x * side, _bar_y + 0.015, _bar_z)
 		var elbow: = sp.lerp(hp, 0.55) + Vector3(float(vr["elbow_out"]) * side, -0.105, 0.055)
 		am.tube(sp, elbow, 0.055, 0.045, 10)
@@ -1085,11 +1088,13 @@ func _build_rider(parent: Node3D) -> void :
 	var lm: = MeshBuilder.new()
 	lm.begin()
 	for side in [-1.0, 1.0]:
-		var hip_p: = hip + Vector3(0.085 * side, -0.02, 0.0)
-		var knee: = Vector3(float(vr["knee_x"]) * side, _seat_h + float(vr["knee_y"]), float(vr["knee_z"]))
+		var hip_p: = hip + Vector3(0.090 * side, -0.010, 0.0)
+		# knee at hip height, 0.30 m forward and 0.265 m out: the thigh is horizontal, so from behind
+		# its outer edge and the knee ball stick out past the torso - that is what reads as "sitting"
+		var knee: = Vector3(0.265 * side, hip.y - 0.030, -0.300)
 		var ankle: = Vector3(_peg.x * side, _peg.y + 0.035, _peg.z)
-		lm.tube(hip_p, knee, 0.080, 0.068, 10)
-		lm.sphere(knee, 0.068, 10, 6)
+		lm.tube(hip_p, knee, 0.088, 0.072, 10)
+		lm.sphere(knee, 0.078, 12, 8)
 		lm.tube(knee, ankle, 0.062, 0.050, 10)
 	_add_mesh(rider, lm.commit(jeans), "Legs")
 
@@ -1103,7 +1108,7 @@ func _build_rider(parent: Node3D) -> void :
 	# The old one was a bare metallic sphere, which is why it read as a blue ball.
 	var hm: = MeshBuilder.new()
 	hm.begin()
-	hm.sphere(head_c, 0.122, 18, 12, Vector3(1.0, 1.03, 1.08))
+	hm.sphere(head_c, 0.115, 18, 12, Vector3(1.0, 1.03, 1.08))
 	# chin bar across the front of the shell, and a small spoiler at the back
 	hm.tube(head_c + Vector3( - 0.074, - 0.058, - 0.072), head_c + Vector3(0.074, - 0.058, - 0.072), 0.032, 0.032, 8)
 	hm.box(head_c + Vector3(0, 0.028, 0.112), Vector3(0.140, 0.038, 0.052), Basis(Vector3.RIGHT, deg_to_rad( - 18.0)))
@@ -1119,7 +1124,7 @@ func _build_rider(parent: Node3D) -> void :
 	# collar at all, and the collar top sits inside the shell.
 	var nm: = MeshBuilder.new()
 	nm.begin()
-	nm.tube(head_c + Vector3(0, -0.030, 0.050), shoulder + Vector3(0, 0.005, 0.010), 0.052, 0.058, 10)
+	nm.tube(head_c + Vector3(0, -0.012, 0.045), shoulder + Vector3(0, 0.005, 0.010), 0.043, 0.052, 10)
 	_add_mesh(rider, nm.commit(black), "Collar")
 
 

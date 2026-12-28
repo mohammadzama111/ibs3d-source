@@ -96,7 +96,7 @@ func _ready() -> void :
 		white.albedo_color = Color(1, 1, 1)
 		var grey: = StandardMaterial3D.new()
 		grey.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		grey.albedo_color = Color(0.55, 0.55, 0.55)
+		grey.albedo_color = Color(0.35, 0.35, 0.35)
 		var rnode: Node = mdl.get("rider")
 		print("SIL start rider=", rnode)
 		var env: = Environment.new()
