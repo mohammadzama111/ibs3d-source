@@ -5,6 +5,7 @@ extends Control
 var _preview_bike: BikeModel
 var _viewport: SubViewport
 var _panel: Control
+var _ui: Control
 var _coins_label: Label
 var _stats_label: Label
 var _orbit: = 0.0
@@ -83,28 +84,34 @@ func _build_background() -> void :
 
 
 func _build_ui() -> void :
+	# Every menu widget lives under one container, so opening a panel can take the whole menu off
+	# screen instead of letting its 76 px title show through a translucent panel.
+	_ui = Control.new()
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ui)
 	var grad: = ColorRect.new()
 	grad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var mat: = CanvasItemMaterial.new()
 	grad.material = mat
 	grad.color = Color(0.02, 0.03, 0.05, 0.35)
-	add_child(grad)
+	_ui.add_child(grad)
 
 	var title: = UITheme.title("INDIAN BIKE", 76, UITheme.TEXT)
 	title.position = Vector2(70, 54)
-	add_child(title)
+	_ui.add_child(title)
 	var title2: = UITheme.title("SIMULATOR 3D", 76, UITheme.ACCENT)
 	title2.position = Vector2(70, 128)
-	add_child(title2)
+	_ui.add_child(title2)
 	var sub: = UITheme.dim_label("City  /  Village  /  Highway  /  Ghat Mountains  /  Industrial", 22)
 	sub.position = Vector2(74, 214)
-	add_child(sub)
+	_ui.add_child(sub)
 
 	var menu: = VBoxContainer.new()
-	menu.position = Vector2(74, 280)
+	menu.position = Vector2(74, 246)
 	menu.custom_minimum_size = Vector2(330, 0)
-	menu.add_theme_constant_override("separation", 10)
-	add_child(menu)
+	menu.add_theme_constant_override("separation", 6)
+	_ui.add_child(menu)
 
 	var items: = [
 		{"text": "RIDE", "cb": func(): _start_world("")}, 
@@ -117,14 +124,14 @@ func _build_ui() -> void :
 	for it in items:
 		var b: = Button.new()
 		b.text = String(it["text"])
-		b.custom_minimum_size = Vector2(330, 62)
+		b.custom_minimum_size = Vector2(330, 50)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(it["cb"])
 		menu.add_child(b)
 
 	var quit: = Button.new()
 	quit.text = "QUIT"
-	quit.custom_minimum_size = Vector2(330, 50)
+	quit.custom_minimum_size = Vector2(330, 46)
 	quit.pressed.connect( func(): get_tree().quit())
 	menu.add_child(quit)
 
@@ -133,35 +140,42 @@ func _build_ui() -> void :
 	_coins_label.position = Vector2(-260, 40)
 	_coins_label.size = Vector2(200, 44)
 	_coins_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(_coins_label)
+	_ui.add_child(_coins_label)
 	var coin_tag: = UITheme.dim_label("COINS", 18)
 	coin_tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	coin_tag.position = Vector2(-260, 84)
 	coin_tag.size = Vector2(200, 24)
 	coin_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(coin_tag)
+	_ui.add_child(coin_tag)
 
 	var bike_name: = UITheme.dim_label(
 		"%s  -  %s" % [String(GameState.selected_bike()["name"]), String(GameState.selected_bike()["cls"])], 
 		22, UITheme.TEAL)
-	bike_name.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bike_name.position = Vector2(74, -120)
-	add_child(bike_name)
+	bike_name.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	bike_name.position = Vector2( - 400, - 96)
+	bike_name.size = Vector2(330, 24)
+	bike_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ui.add_child(bike_name)
 	_stats_label = UITheme.dim_label(
 		"Top %d km/h   0-100 in %.1fs   Fuel %.0f L" % [
 			int(GameState.selected_bike()["top_speed"]), 
 			maxf(1.0, 100.0 / maxf(float(GameState.selected_bike()["accel"]), 1.0) * 1.6), 
 			float(GameState.selected_bike()["fuel"])], 18)
-	_stats_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_stats_label.position = Vector2(74, -88)
-	add_child(_stats_label)
+	_stats_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_stats_label.position = Vector2( - 400, - 64)
+	_stats_label.size = Vector2(330, 24)
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ui.add_child(_stats_label)
 
-	var version: = UITheme.dim_label("v%s   offline build" % String(ProjectSettings.get_setting("application/config/version", "0.1.0")), 16)
-	version.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	version.position = Vector2(-320, -44)
-	version.size = Vector2(280, 24)
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(version)
+	# Build tag in the corner: the number comes from project.godot, so it cannot drift from the
+	# export like the old hard-coded 0.1.0 did.
+	var ver: = UITheme.dim_label("v%s" % String(ProjectSettings.get_setting("application/config/version", "?")), 20, UITheme.ACCENT)
+	ver.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ver.position = Vector2( - 190, 96)
+	ver.size = Vector2(120, 24)
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver.name = "VersionTag"
+	_ui.add_child(ver)
 
 
 func _process(delta: float) -> void :
@@ -189,37 +203,56 @@ func _clear_panel() -> void :
 	if _panel:
 		_panel.queue_free()
 		_panel = null
+	if _ui:
+		_ui.visible = true
 
 
 func _panel_base(title_text: String) -> VBoxContainer:
 	_clear_panel()
+	# The menu goes off screen while a panel is open. Before this the panel was a translucent sheet
+	# over a 76 px title, so the title showed through the panel and the CLOSE button landed in the
+	# middle of it. A panel owns the screen; the menu comes back when it closes.
+	if _ui:
+		_ui.visible = false
 	_panel = Control.new()
 	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.z_index = 20
 	add_child(_panel)
 	var bg: = ColorRect.new()
-	bg.color = Color(0.02, 0.03, 0.05, 0.88)
+	bg.color = Color(0.02, 0.03, 0.05, 0.97)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.add_child(bg)
+	# The project stretches canvas_items, so the layout is always computed at 1280x720 and only the
+	# scale changes with the window. One layout, anchored to the panel edges, is therefore correct at
+	# every window size.
+	var side: float = 70.0
 	var box: = VBoxContainer.new()
-	box.position = Vector2(140, 70)
-	box.custom_minimum_size = Vector2(1000, 0)
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = side
+	box.offset_top = 40.0
+	box.offset_right = - side
+	box.offset_bottom = - 34.0
 	box.add_theme_constant_override("separation", 10)
 	_panel.add_child(box)
 	var head: = HBoxContainer.new()
 	head.add_theme_constant_override("separation", 24)
 	box.add_child(head)
-	head.add_child(UITheme.title(title_text, 48))
+	head.add_child(UITheme.title(title_text, 44))
+	# CLOSE sits at the far end of the panel's own header row, never over the panel title.
+	var spacer: = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
 	var close: = Button.new()
 	close.text = "CLOSE"
-	close.custom_minimum_size = Vector2(150, 52)
+	close.custom_minimum_size = Vector2(140, 50)
 	close.pressed.connect( func(): _clear_panel();Audio.play_ui())
 	head.add_child(close)
 	var scroll: = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(1000, 560)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	var list: = VBoxContainer.new()
-	list.custom_minimum_size = Vector2(980, 0)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
 	return list
