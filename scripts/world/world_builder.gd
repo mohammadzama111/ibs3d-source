@@ -2773,6 +2773,12 @@ func _build_village() -> void :
 		lane_mats = [_mat(Color("#ff0000"), 0.0, 1.0), _mat(Color("#00ff00"), 0.0, 1.0), 
 			_mat(Color("#0000ff"), 0.0, 1.0), _mat(Color("#ffff00"), 0.0, 1.0), 
 			_mat(Color("#ff00ff"), 0.0, 1.0)]
+	if OS.get_environment("IBS_LANECULL") != "":
+		# test only: the real lane materials disable culling, so a triangle wound the wrong way still
+		# draws and takes its shading from the back side. Turning culling on shows whether the dark
+		# ring is back-facing lane geometry.
+		for m in lane_mats:
+			m.cull_mode = BaseMaterial3D.CULL_BACK
 	for b3 in range(5):
 		var lst2: SurfaceTool = lanes[b3]
 		var lmesh: = lst2.commit()
@@ -3227,6 +3233,14 @@ func _animal(st: SurfaceTool, pos: Vector3, yaw_deg: float) -> void :
 
 func _tri_flat(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float) -> void :
 	# world-space UVs so a textured material on these surfaces shows its grain instead of one texel
+	# Every ground triangle is wound the same way seen from above. Where 20 lanes meet at the chowk
+	# some strips were wound the other way; the lane materials draw both sides, and a back face is
+	# shaded from its flipped normal, so those triangles rendered as a black ring. Fixing the
+	# winding is the fix, not hiding the ring.
+	if (q.x - p.x) * (r.z - p.z) - (r.x - p.x) * (q.z - p.z) < 0.0:
+		var tq := q
+		q = r
+		r = tq
 	for v in [p, q, r]:
 		st.set_normal(Vector3.UP)
 		st.set_uv(Vector2(v.x * 0.25, v.z * 0.25))
@@ -3236,6 +3250,13 @@ func _tri_flat(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float) ->
 func _tri_uv(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float, c0: Color, c1: Color, c2: Color) -> void :
 	# every ground layer samples the same grass tile, so it needs world-space UVs: without them the
 	# whole patch reads one flat texel (that is why the lanes and the ridge looked painted on).
+	if (q.x - p.x) * (r.z - p.z) - (r.x - p.x) * (q.z - p.z) < 0.0:
+		var tq := q
+		var tc := c1
+		q = r
+		c1 = c2
+		r = tq
+		c2 = tc
 	var ps: Array = [[p, c0], [q, c1], [r, c2]]
 	for e in ps:
 		var v: Vector3 = e[0]
