@@ -87,11 +87,15 @@ func _ready() -> void :
 		print("DRAWGROUP %-26s draws=%4d nodes=%4d tris=%8d" % [r[0], r[1], r[2], r[3]])
 	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
 	await RenderingServer.frame_post_draw
+	print("FRAMENOW draws=%d objects=%d prims=%d" % [
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	var t0: = Time.get_ticks_usec()
-	for i in range(120):
+	for i in range(40):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	var dt: = float(Time.get_ticks_usec() - t0) / 120000.0
+	var dt: = float(Time.get_ticks_usec() - t0) / 40000.0
 	print("FRAMETIME avg_ms=%.2f draws=%d objects=%d prims=%d" % [dt,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
