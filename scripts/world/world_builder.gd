@@ -4474,7 +4474,10 @@ func _village_lanes(lanes: Array, pads: Array) -> void :
 			order.append({"d": Vector2(a.x - b.x, a.z - b.z).length(), "j": j})
 		order.sort_custom(func(x, z): return float(x["d"]) < float(z["d"]))
 		# each lane sits a hair higher than the last: crossing lanes at the same height saw-toothed
-		var ly: = y + float(i % 6) * 0.004
+		# `i % 6` only made six heights for ~20 pads, so pad 0 and pad 6 sat at exactly the same
+		# height and every place their lanes overlapped drew a row of black dashes. A 13-long
+		# spread means two lanes that can actually meet never share a height.
+		var ly: = y + float((i * 3) % 13) * 0.0015
 		for n in range(mini(2, order.size())):
 			var b2: Vector3 = pads[int(order[n]["j"])]
 			_lane_soft(lanes, a, b2, rng.randf_range(1.25, 1.85), ly, i + n)
