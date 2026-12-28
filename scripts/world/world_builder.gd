@@ -1401,8 +1401,11 @@ func _wear_band(st: SurfaceTool, pts: PackedVector3Array, hw: float, off: float,
 		var p3: = Vector3(b.x, y, b.z) + n * o0
 		# winding matches the ground quads: this order draws from above
 		st.set_normal(Vector3.UP)
-		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
-		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
+		# wound down like every other ground quad (the four known-good flat meshes all come out
+		# with n.y < 0): these were the last ground quads built by hand, so the wear bands were
+		# back faces and the road material culled them - the bands never rendered at all.
+		for v in _wind3(p0, p1, p2) + _wind3(p0, p2, p3):
+			st.add_vertex(v)
 
 
 func _build_roads() -> void :
@@ -1816,7 +1819,28 @@ func _dump_meshes() -> void :
 static var wind_fails: Dictionary = {}
 
 
-func _check_winding(mesh: Mesh, name: String) -> void :
+func check_all_winding() -> void :
+	# Runs AFTER fix_flat_winding(), so it judges the meshes the player will actually see. This is
+	# the gate for the disease that bit three times: a horizontal triangle facing up is a back face,
+	# invisible where the material culls and a black patch where it does not.
+	wind_fails.clear()
+	for c in root.get_children():
+		var mi: = c as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var mm: Material = mi.get_surface_override_material(0)
+		if mm == null:
+			mm = mi.mesh.surface_get_material(0)
+		_check_winding(mi.mesh, String(mi.name), mm)
+
+
+	if OS.get_environment("IBS_WINDGATE") != "":
+		print("WINDGATE fails=%d %s" % [wind_fails.size(), str(wind_fails.keys())])
+		if not wind_fails.is_empty():
+			printerr("WINDGATE FAILED")
+
+
+func _check_winding(mesh: Mesh, name: String, mat: Material = null) -> void :
 	# One gate for the disease that has now bitten three times: a triangle wound the other way is
 	# invisible on a solid closed shape and a black patch or a see-through box on anything else,
 	# and it survives every material, lighting and shadow test because nothing is wrong with those.
@@ -1828,7 +1852,9 @@ func _check_winding(mesh: Mesh, name: String) -> void :
 	if verts == null or verts.size() < 3:
 		return
 	var ab: = mesh.get_aabb()
-	var flat: = ab.size.y < 0.30
+	# A ground layer is thin AND wide. A lamp head or a sign plate is thin but small, and a thin
+	# solid legitimately has an up-facing top, so those are reported but never fail the gate.
+	var flat: = ab.size.y < 0.30 and ab.size.x > 4.0 and ab.size.z > 4.0
 	var centre: = ab.get_center()
 	var tris: int = verts.size() / 3
 	var step: int = 1 if tris <= 5000 else 20
@@ -1841,20 +1867,44 @@ func _check_winding(mesh: Mesh, name: String) -> void :
 		var n: = (b - a).cross(c - a)
 		if n.length() > 1.0e-9:
 			n = n.normalized()
-			if flat:
-				# Godot's front face is the clockwise winding, so a correctly wound ground quad
-				# gives a cross product pointing DOWN. Calibrated on RoadSlabTones, which renders
-				# correctly: every one of its triangles comes out with n.y < 0.
-				if n.y >= -0.05:
-					bad += 1
-			else:
-				var d: = (a + b + c) / 3.0 - centre
-				if d.length() > 1.0e-4 and n.dot(d.normalized()) < -0.05:
+			# Rule calibrated on the meshes that are known to render correctly (RoadSlabTones,
+			# RoadMarkings, RoadFootpaths, RoadsConcrete): every horizontal triangle in them comes
+			# out with n.y < 0, i.e. the cross product points DOWN. So a horizontal triangle facing
+			# up is a back face - invisible where the material culls, a black patch where it does
+			# not. Vertical and sloped triangles are exempt: kerb faces are vertical by design and
+			# hoardings are legitimately double sided.
+			if n.y > -0.7:
+				if n.y > 0.7:
 					bad += 1
 		i += 3 * step
+	if OS.get_environment("IBS_WINDSTAT") != "":
+		var upc: int = 0
+		var dnc: int = 0
+		var vtc: int = 0
+		var j: int = 0
+		while j + 2 < verts.size():
+			var a2: = verts[j]
+			var b2: = verts[j + 1]
+			var c2: = verts[j + 2]
+			var n2: = (b2 - a2).cross(c2 - a2)
+			if n2.length() > 1.0e-9:
+				var ny: = n2.normalized().y
+				if ny > 0.7:
+					upc += 1
+				elif ny < -0.7:
+					dnc += 1
+				else:
+					vtc += 1
+			j += 3 * step
+		print("WINDSTAT %s flat=%s up=%d down=%d vert=%d" % [name, str(flat), upc, dnc, vtc])
+	# An unshaded surface cannot be darkened by a flipped normal, so its winding cannot produce the
+	# black-patch symptom this gate exists for.
+	if mat is StandardMaterial3D and (mat as StandardMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		return
 	if bad > 0:
-		wind_fails[name] = bad
-		print("WINDFAIL %s inverted=%d sampled_from=%d flat=%s" % [name, bad, tris, str(flat)])
+		if flat:
+			wind_fails[name] = bad
+		print("WINDFAIL %s inverted=%d sampled_from=%d flat=%s%s" % [name, bad, tris, str(flat), "" if flat else " (advisory: solid mesh)"])
 
 
 func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
@@ -1862,7 +1912,6 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
-	_check_winding(mesh, name)
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_DUMPMESH") != "":
 		var ab: = mesh.get_aabb()

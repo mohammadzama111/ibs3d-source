@@ -133,6 +133,7 @@ func _build_world() -> void :
 	# every building look bare after the facade change.
 	builder.win_batch.visible = builder.win_batch != null
 	builder.fix_flat_winding()
+	builder.check_all_winding()
 	# Isolation switch for stills: IBS_HIDE=<substring> hides every node whose name contains it, so
 	# a suspect layer can be taken out and the same camera angle shot again. Without this, "which of
 	# these five stacked meshes is the dark band" is a guess.
