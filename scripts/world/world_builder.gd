@@ -3758,6 +3758,7 @@ var _bin_count: int = 0
 var _stall_count: int = 0
 var _pole_count: int = 0
 var _pump_count: int = 0
+var _cycle_count: int = 0
 
 
 func _wire_pt(a: Vector3, b: Vector3, t: float, y: float) -> Vector3 :
@@ -3843,6 +3844,66 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		_last_pole = pbase
 
 
+func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
+	# A bicycle among the parked motorcycles. The parked-bike pass only ever made two-wheelers
+	# with a tank, an engine and mirrors, and a row of those reads as a showroom; a cycle is thin,
+	# tall and open, which is what half of a UP kerb actually looks like. 1.72 m long, handlebar
+	# 0.95 m above the pavement - measured off the 1.80 m reference, not guessed (IBS_PROPSIZE).
+	var cols: = [Color("#2b4d78"), Color("#8d2f2a"), Color("#3f4a3a"), Color("#5a5f66"), Color("#7a6a3f")]
+	var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
+	var tyre: = Color("#1d1f21")
+	var steel: = Color("#9aa0a5")
+	var bx: float = pos.x + rng.randf_range( - foot * 0.18, foot * 0.30)
+	var yaw: float = (90.0 if side > 0.0 else - 90.0) + rng.randf_range( - 5.0, 5.0)
+	var ladies: bool = rng.randf() < 0.5
+	var lean: float = deg_to_rad(5.0) * (1.0 if rng.randf() < 0.5 else - 1.0)
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.MODEL_FRONT, lean)
+	var wb: = Basis(Vector3.UP, deg_to_rad(yaw))
+	var base: = Vector3(bx, 0.16, pos.z + side * 2.55)
+	_dbg_begin("cycle")
+	if OS.get_environment("IBS_PROP") != "" and _cycle_count < 5:
+		_cycle_count += 1
+		print("CYCLEPOS ", base)
+	var r: float = 0.33
+	_wheel(st, base + b * Vector3(0, r, 0.53), r, 0.045, wb, tyre)
+	_wheel(st, base + b * Vector3(0, r, - 0.53), r, 0.045, wb, tyre)
+	var bb: Vector3 = base + b * Vector3(0, 0.29, 0.0)
+	var saddle: Vector3 = base + b * Vector3(0, 0.86, - 0.26)
+	var head: Vector3 = base + b * Vector3(0, 0.90, 0.40)
+	_bar(st, bb, saddle, 0.045, c)
+	_bar(st, bb, head, 0.05, c)
+	if ladies:
+		# step-through frame: the top tube sags to the bottom bracket so a saree or salwar clears
+		# it. Two short bars read as that curve at 8 m, and half the cycles on a UP street are
+		# this shape, so it is not a variant - it is the common one.
+		var mid1: Vector3 = base + b * Vector3(0, 0.74, 0.24)
+		var mid2: Vector3 = base + b * Vector3(0, 0.52, 0.04)
+		_bar(st, head, mid1, 0.045, c)
+		_bar(st, mid1, mid2, 0.045, c)
+		_bar(st, mid2, bb, 0.045, c)
+		# a rear carrier over the back wheel, which is where the school bag goes
+		_bar(st, saddle, base + b * Vector3(0, 0.80, - 0.62), 0.03, steel)
+		_box_vc(st, base + b * Vector3(0, 0.82, - 0.50), Vector3(0.16, 0.03, 0.34), b, steel)
+	else:
+		_bar(st, saddle, head, 0.04, c)
+	_bar(st, head, base + b * Vector3(0, r, 0.53), 0.04, steel)
+	_bar(st, bb, base + b * Vector3(0, r, - 0.53), 0.035, c)
+	_bar(st, bb + b * Vector3( - 0.14, 0.0, 0), bb + b * Vector3(0.14, 0.0, 0), 0.03, steel)
+	_box_vc(st, saddle + b * Vector3(0, 0.04, 0), Vector3(0.10, 0.05, 0.24), b, Color("#232527"))
+	_box_vc(st, head + b * Vector3(0, 0.05, 0.02), Vector3(0.06, 0.06, 0.14), b, steel)
+	_bar(st, head + b * Vector3( - 0.24, 0.06, 0), head + b * Vector3(0.24, 0.06, 0), 0.035, steel)
+	for sx: float in [ - 1.0, 1.0]:
+		_box_vc(st, head + b * Vector3(sx * 0.26, 0.06, 0), Vector3(0.07, 0.05, 0.05), b, Color("#141619"))
+	# side stand: a rod from the rear axle down to the ground, so it stands on its own and not
+	# leaning on a wall
+	_bar(st, base + b * Vector3(0.03, r, - 0.48), base + b * Vector3(0.17, 0.02, - 0.40), 0.035, steel)
+	# a lock through the rear wheel: a short chain and a padlock body, the thing that makes a
+	# parked cycle read as parked and not as a prop
+	_bar(st, base + b * Vector3(0.04, 0.44, - 0.60), base + b * Vector3(0.04, 0.30, - 0.44), 0.03, Color("#3a3d40"))
+	_box_vc(st, base + b * Vector3(0.04, 0.26, - 0.43), Vector3(0.07, 0.09, 0.05), b, Color("#b08d3a"))
+	_dbg_end()
+
+
 func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> int :
 	# Two-wheelers parked nose-in along the kerb. Side profile, in order of what reads at 8 m: two
 	# round wheels, a frame triangle around a filled engine block, a tank with the seat above it,
@@ -3893,6 +3954,8 @@ func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> i
 		_bar(st, base + b * Vector3(0.12, 0.42, 0.1), base + b * Vector3(0.14, 0.38, - 0.66), 0.08, Color("#6e7478"))
 		_bar(st, base + b * Vector3(0.16, 0.16, 0.0), base + b * Vector3(0.16, 0.02, - 0.1), 0.05, Color("#4a4d50"))
 		_parked_count += 1
+	if rng.randf() < 0.45:
+		_parked_cycle(st, pos, foot, side)
 	return n
 
 
