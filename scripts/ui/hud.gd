@@ -21,12 +21,14 @@ var _zone: Label
 var _objective: Label
 var _timer: Label
 var _toast: Label
+var _hint: Label
 var _fuel_bar: ProgressBar
 var _cond_bar: ProgressBar
 var _nitro_bar: ProgressBar
 var _fuel_lbl: Label
 var _cond_lbl: Label
 var _toast_time: = 0.0
+var _hint_time: = 0.0
 var _font_small: Font
 
 
@@ -173,6 +175,21 @@ func _build(circuits: Array, pois: Array) -> void :
 	_toast.modulate.a = 0.0
 	root.add_child(_toast)
 
+	# First-run hint. It used to be the spawn toast, which parked a line of English across the
+	# middle of the screen at the exact moment the player first sees the game. The hint is still
+	# useful (a new player does not know where the map is), so it lives down by the buttons now:
+	# bottom right, just above the driving cluster, one short line, gone in four seconds, and only
+	# ever shown once per save.
+	_hint = UITheme.title("", 17, UITheme.TEXT)
+	_hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_hint.offset_left = -540.0
+	_hint.offset_top = -392.0
+	_hint.offset_right = -96.0
+	_hint.offset_bottom = -362.0
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hint.modulate.a = 0.0
+	root.add_child(_hint)
+
 
 	touch = TouchControls.new()
 	touch.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -261,6 +278,12 @@ func _process(delta: float) -> void :
 		_toast.modulate.a = clampf(_toast_time, 0.0, 1.0)
 	elif _toast:
 		_toast.modulate.a = 0.0
+	if _hint_time > 0.0:
+		_hint_time -= delta
+		if _hint:
+			_hint.modulate.a = clampf(_hint_time, 0.0, 1.0)
+	elif _hint:
+		_hint.modulate.a = 0.0
 
 
 func toast(text: String, seconds: = 2.5) -> void :
@@ -269,6 +292,19 @@ func toast(text: String, seconds: = 2.5) -> void :
 	_toast.text = text
 	_toast_time = seconds
 	_toast.modulate.a = 1.0
+
+
+func hint_once(text: String, seconds: = 4.0) -> void :
+	# shown at most once per save: the flag lives in the saved settings, so a returning player never
+	# sees the same tip again
+	if _hint == null:
+		return
+	if GameState.get_setting("hint_map_seen") == true:
+		return
+	GameState.set_setting("hint_map_seen", true)
+	_hint.text = text
+	_hint_time = seconds
+	_hint.modulate.a = 1.0
 
 
 func set_steer_visible(v: bool) -> void :

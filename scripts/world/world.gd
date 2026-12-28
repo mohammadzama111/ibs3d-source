@@ -133,9 +133,8 @@ func _build_world() -> void :
 	if _loading:
 		_loading.queue_free()
 		_loading = null
-	# The welcome toast used to sit here ("Welcome to Shahpur. Tap MAP for the world map.").
-	# The parent pulled it: a line of English text parked across the middle of the screen at spawn
-	# is the first thing anyone sees and it reads as a debug label. The MAP button explains itself.
+	# Spawn hint: down by the buttons, Hinglish, one line, once per save (see HUD.hint_once).
+	hud.hint_once("Naya sheher? MAP kholo", 4.0)
 
 
 var _facade_lit: = false
