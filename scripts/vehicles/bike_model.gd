@@ -996,6 +996,30 @@ func _rider_palette() -> Dictionary:
 	}
 
 
+func _rider_variant() -> Dictionary :
+	# Three rider looks, chosen by IBS_RIDER_VARIANT (1/2/3). The frame is grey-blue end to end -
+	# road, walls, bike, rider - so the jacket is the one place a colour change fixes the whole
+	# picture. Each variant also changes the pose, because a silhouette that only differs in colour
+	# is the same silhouette.
+	var v: = OS.get_environment("IBS_RIDER_VARIANT")
+	match v:
+		"2":
+			# rust: leans further forward, elbows out wide, knees high and out
+			return {"jacket": Color(0.42, 0.13, 0.05), "lean": 0.075, "shoulder_h": 0.465,
+				"knee_x": 0.262, "knee_y": -0.062, "knee_z": -0.300, "elbow_out": 0.050,
+				"shoulder_dx": 0.168, "helmet": Color(0.86, 0.86, 0.88)}
+		"3":
+			# mustard: upright, knees tight to the tank, elbows tucked in
+			return {"jacket": Color(0.55, 0.40, 0.08), "lean": 0.005, "shoulder_h": 0.520,
+				"knee_x": 0.240, "knee_y": -0.120, "knee_z": -0.238, "elbow_out": 0.004,
+				"shoulder_dx": 0.160, "helmet": Color(0.10, 0.10, 0.12)}
+		_:
+			# dark teal: the middle pose
+			return {"jacket": Color(0.030, 0.150, 0.140), "lean": 0.035, "shoulder_h": 0.500,
+				"knee_x": 0.252, "knee_y": -0.095, "knee_z": -0.272, "elbow_out": 0.022,
+				"shoulder_dx": 0.165, "helmet": Color(0.52, 0.55, 0.60)}
+
+
 func _build_rider(parent: Node3D) -> void :
 
 
@@ -1004,10 +1028,11 @@ func _build_rider(parent: Node3D) -> void :
 	parent.add_child(rider)
 
 	var pal: = _rider_palette()
+	var vr: = _rider_variant()
 	var jeans: = _mat(pal["jeans"], 0.0, 0.85)
-	var jacket: = _mat(pal["jacket"], 0.05, 0.62)
+	var jacket: = _mat(vr["jacket"], 0.05, 0.62)
 	var skin: = _mat(Color(0.36, 0.22, 0.145), 0.0, 0.7)
-	var helmet: = _mat(pal["helmet"], 0.15, 0.35)
+	var helmet: = _mat(vr["helmet"], 0.15, 0.35)
 	var accent: = _mat(pal["helmet_accent"], 0.25, 0.30)
 	var visor: = _mat(Color(0.055, 0.075, 0.105), 0.6, 0.12)
 	var black: = _mat(Color("#15181e").srgb_to_linear(), 0.0, 0.8)
@@ -1016,11 +1041,12 @@ func _build_rider(parent: Node3D) -> void :
 	# the pegs. Everything between those anchors is shaped like a person - pinched waist, wider
 	# chest, elbows tucked down, knees out past the tank - instead of the one fat capsule lying
 	# over the bike that the phone recording showed.
+	var lean: float = vr["lean"]
 	var hip: = Vector3(0, _seat_h + 0.02, 0.16)
-	var waist: = Vector3(0, _seat_h + 0.22, 0.07)
-	var chest: = Vector3(0, _seat_h + 0.39, -0.02)
-	var shoulder: = Vector3(0, _seat_h + 0.50, -0.05)
-	var head_c: = Vector3(0, _seat_h + 0.655, -0.075)
+	var waist: = Vector3(0, _seat_h + 0.22, 0.07 - lean * 0.4)
+	var chest: = Vector3(0, _seat_h + 0.39 - lean * 0.35, -0.02 - lean * 0.8)
+	var shoulder: = Vector3(0, _seat_h + float(vr["shoulder_h"]) - lean * 0.5, -0.05 - lean)
+	var head_c: = Vector3(0, _seat_h + 0.655 - lean * 0.6, -0.075 - lean * 1.15)
 
 	# torso: four elliptical sections, waist pinched in, chest and shoulders wider
 	var tm: = MeshBuilder.new()
@@ -1033,16 +1059,16 @@ func _build_rider(parent: Node3D) -> void :
 	], true, true)
 	# shoulder caps stay small: the old 0.105 spheres made the rider wider than the bike
 	for side in [-1.0, 1.0]:
-		tm.sphere(shoulder + Vector3(0.138 * side, -0.012, 0.0), 0.058, 10, 8, Vector3(1.0, 0.95, 0.95))
+		tm.sphere(shoulder + Vector3(float(vr["shoulder_dx"]) * side, -0.012, 0.0), 0.074, 12, 9, Vector3(1.05, 0.95, 0.95))
 	_add_mesh(rider, tm.commit(jacket), "Jacket")
 
 	# arms: shoulder -> elbow tucked down and slightly forward -> wrist on the grip
 	var am: = MeshBuilder.new()
 	am.begin()
 	for side in [-1.0, 1.0]:
-		var sp: = shoulder + Vector3(0.140 * side, -0.02, 0.0)
+		var sp: = shoulder + Vector3((float(vr["shoulder_dx"]) + 0.002) * side, -0.02, 0.0)
 		var hp: = Vector3(_grip_x * side, _bar_y + 0.015, _bar_z)
-		var elbow: = sp.lerp(hp, 0.55) + Vector3(0.015 * side, -0.105, 0.055)
+		var elbow: = sp.lerp(hp, 0.55) + Vector3(float(vr["elbow_out"]) * side, -0.105, 0.055)
 		am.tube(sp, elbow, 0.055, 0.045, 10)
 		am.sphere(elbow, 0.045, 10, 6)
 		am.tube(elbow, hp, 0.043, 0.036, 10)
@@ -1060,7 +1086,7 @@ func _build_rider(parent: Node3D) -> void :
 	lm.begin()
 	for side in [-1.0, 1.0]:
 		var hip_p: = hip + Vector3(0.085 * side, -0.02, 0.0)
-		var knee: = Vector3(0.200 * side, _seat_h - 0.100, -0.255)
+		var knee: = Vector3(float(vr["knee_x"]) * side, _seat_h + float(vr["knee_y"]), float(vr["knee_z"]))
 		var ankle: = Vector3(_peg.x * side, _peg.y + 0.035, _peg.z)
 		lm.tube(hip_p, knee, 0.080, 0.068, 10)
 		lm.sphere(knee, 0.068, 10, 6)

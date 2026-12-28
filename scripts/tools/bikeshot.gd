@@ -4,6 +4,7 @@ extends Node
 ## IBS_RIDER=glb keeps the baked rider for an A/B. Prints every rider part with its size.
 
 const OUT: = "res://build/"
+var _sil_count: = 0
 
 
 func _ready() -> void :
@@ -83,6 +84,44 @@ func _ready() -> void :
 	for i in range(6):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	if OS.get_environment("IBS_SILHOUETTE") != "":
+		# Silhouette pass: everything in the frame flat white, the rider flat black, no shading and
+		# no sky. If the black shape alone does not read as "a person sitting on a bike", the shape
+		# is wrong - colour and lighting cannot save it.
+		var black: = StandardMaterial3D.new()
+		black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		black.albedo_color = Color(0, 0, 0)
+		var white: = StandardMaterial3D.new()
+		white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		white.albedo_color = Color(1, 1, 1)
+		var grey: = StandardMaterial3D.new()
+		grey.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		grey.albedo_color = Color(0.55, 0.55, 0.55)
+		var rnode: Node = mdl.get("rider")
+		print("SIL start rider=", rnode)
+		var env: = Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(1, 1, 1)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1, 1, 1)
+		env.ambient_light_energy = 1.0
+		env.fog_enabled = false
+		var we: = WorldEnvironment.new()
+		we.environment = env
+		add_child(we)
+		for n in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+			var gi: = n as GeometryInstance3D
+			var is_rider: = false
+			if rnode != null:
+				is_rider = (gi == rnode) or rnode.is_ancestor_of(gi)
+			var is_bike: = (gi == bike) or bike.is_ancestor_of(gi)
+			gi.material_override = black if is_rider else (grey if is_bike else white)
+			_sil_count += 1
+
+		print("SIL applied=", _sil_count)
+		for i2 in range(3):
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
 	var img: = get_viewport().get_texture().get_image()
 	print("BIKESHOT ", tag, " image=", img.get_width(), "x", img.get_height(), " saved=", img.save_png(OUT + "q_%s.png" % tag))
 	get_tree().quit()
