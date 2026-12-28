@@ -134,6 +134,8 @@ func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -
 	_batcher.flush(root)
 	batch_static_props()
 	if OS.get_environment("IBS_BLDBOX") == "1":
+		print("REACHED_END bld_boxes=%d" % _bld_boxes.size())
+	if OS.get_environment("IBS_BLDBOX") == "1":
 		_report_building_overlaps()
 	_emit("World ready", 1.0)
 
