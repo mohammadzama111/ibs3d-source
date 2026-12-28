@@ -72,6 +72,9 @@ var _facade_by_rows: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
+## One entry per building placed with a facade: {pos, quads}. A building with 0 quads has no
+## windows at all, which is the regression that shipped once and nobody caught.
+var window_report: Array = []
 var _frame_mesh: QuadMesh = null
 var _frame_mat: StandardMaterial3D = null
 var _win_mesh: QuadMesh = null
@@ -397,6 +400,9 @@ func _make_windows() -> void :
 	_win_mat.emission = Color("#ffcf8a")
 	_win_mat.emission_energy_multiplier = 1.5
 	_win_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if OS.has_environment("IBS_WINMAGENTA"):
+		_win_mat.albedo_color = Color(1, 0, 1)
+		_win_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# a frame quad behind every window: without it a dark rectangle on a flat wall reads as a hole
 	_frame_mesh = QuadMesh.new()
 	_frame_mesh.size = Vector2(1.55, 1.85)
@@ -406,11 +412,12 @@ func _make_windows() -> void :
 	_frame_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
-func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> void :
+func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
 	if _win_mesh == null or _win_mat == null:
-		return
-	if wsize.y < 5.0:
-		return
+		return 0
+	if wsize.y < 3.0:
+		return 0
+	var placed: = 0
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	var faces: = [
 		[Vector3(0, 0, 1), Vector3(1, 0, 0), wsize.x, wsize.z * 0.5],
@@ -418,8 +425,11 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> void :
 		[Vector3(1, 0, 0), Vector3(0, 0, -1), wsize.z, wsize.x * 0.5],
 		[Vector3(-1, 0, 0), Vector3(0, 0, 1), wsize.z, -wsize.x * 0.5],
 	]
-	var y: = 2.4
-	while y < wsize.y - 1.8:
+	# low buildings (village houses, 4 m) used to get no windows at all: the first row started at
+	# 2.4 m and the loop needed a metre and a half above it. Start lower on a short wall.
+	var y0: = 2.4 if wsize.y >= 5.0 else 1.55
+	var y: = y0
+	while y < wsize.y - 1.2:
 		for f in faces:
 			var n: Vector3 = f[0]
 			var u: Vector3 = f[1]
@@ -438,7 +448,9 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> void :
 				var p_local: Vector3 = u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0)
 				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
 				_batcher.add(_win_mesh, _win_mat, xf)
+				placed += 1
 		y += 3.15
+	return placed
 
 
 func _make_facades() -> void :
@@ -1369,6 +1381,15 @@ func _first_mesh(node: Node) -> MeshInstance3D:
 
 
 
+func window_failures() -> Array :
+	# every building that ended up with no window quads at all
+	var bad: Array = []
+	for e in window_report:
+		if int(e["quads"]) <= 0:
+			bad.append(e)
+	return bad
+
+
 func _facade_for(i: int, floors: int = 0) -> Material:
 	# Pick a facade whose window rows match the building's storeys, so a tall block does not wear a
 	# three-row tile stretched over five floors. Falls back to the whole list when the count is
@@ -1402,12 +1423,18 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 	if size.x > 0.001 and size.z > 0.001:
 		scale_mul = minf(target.x / size.x, target.z / size.z)
 	var y_offset: = - box.position.y * scale_mul
+	# The model's AABB is not always centred on its origin. Only the Y offset used to be corrected,
+	# so on a mesh whose origin sits at a corner the window quads were placed round a centre that
+	# was not the wall's centre: half the quads floated and half sat INSIDE the wall, which is why
+	# the nearest buildings showed no windows at all while the count said 110-120 quads each.
+	var c_offset: = Vector3(box.get_center().x, 0.0, box.get_center().z) * scale_mul
 	var basis: = Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * scale_mul)
 	var xf: = Transform3D(basis, pos + Vector3(0, y_offset, 0))
 	_batcher.add_scene(s, xf, 1.0, facade, facade != null, _facade_trim.get(facade, null))
 
 	if facade != null:
-		_add_windows(pos + Vector3(0, y_offset, 0), yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul)
+		var quads: int = _add_windows(pos + Vector3(0, y_offset, 0) + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * c_offset, yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul)
+		window_report.append({"pos": pos, "quads": quads, "size": size * scale_mul})
 
 	var body: = StaticBody3D.new()
 	body.set_meta("surface", "concrete")

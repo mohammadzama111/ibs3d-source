@@ -120,7 +120,11 @@ func _build_world() -> void :
 	for ch in get_children():
 		if ch is MultiMeshInstance3D and (ch as MultiMeshInstance3D).material_override == builder._win_mat:
 			builder.win_batch = ch as MultiMeshInstance3D
-	builder.win_batch.visible = builder.win_batch != null and (clock != null and (clock.hours < 6.3 or clock.hours > 18.6))
+	# Windows used to be visible only at night, because the day wall texture had the windows painted
+	# into it and the quads would have doubled them. The wall tile is plain plaster now, so the
+	# quads ARE the windows and they have to show in daylight too - hiding them here is what made
+	# every building look bare after the facade change.
+	builder.win_batch.visible = builder.win_batch != null
 	builder.fix_flat_winding()
 	await _step("Spawning the bike", 0.92)
 
