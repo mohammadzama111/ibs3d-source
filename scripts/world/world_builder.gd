@@ -2973,13 +2973,34 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# Every board carries a painted border and a stripe band. Shops far from the centre get no lettering
 	# (labels are a draw call each), and a bare painted panel read as a blank wall; this costs no extra
 	# draw call because it is the same vertex-coloured mesh as the rest of the frontage.
-	var ink2: Color = Color("#fbf7ef") if bc.get_luminance() < 0.55 else Color("#22201c")
-	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.07, bz + side * 0.02), Vector3(w + 0.4, 0.09, 0.16), Basis(), ink2)
-	_box_vc(shop_st, pos + Vector3(0, by - bh * 0.5 + 0.07, bz + side * 0.02), Vector3(w + 0.4, 0.09, 0.16), Basis(), ink2)
+	# The first border was the board's own colour lifted a little, so from a rider's 12-15 m the board
+	# still read as a blank panel. A sign is read by its contrast: the border is the board paint driven
+	# dark, and a faded band of lettering sits in the middle where the name would be.
+	# All six board paints are light enough that near-black ink reads on every one of them, and a black
+	# frame on a painted board is what a sign looks like from across the road. A 9 cm frame in the
+	# board's own colour was invisible at 15 m: it has to be 16 cm and it has to be ink.
+	# The board panel is 0.18 deep, so its face is bz + 0.09: painted detail placed at bz + 0.03 was
+	# flush with the panel and never drew. Every overlay now sits 6 cm proud of the face.
+	var bfz: float = bz + side * 0.09
+	var ink2: Color = Color("#241f1a")
+	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
+	_box_vc(shop_st, pos + Vector3(0, by - bh * 0.5 + 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
 	for sx2: float in [ - 1.0, 1.0]:
-		_box_vc(shop_st, pos + Vector3(sx2 * (w * 0.5 + 0.17), by, bz + side * 0.02), Vector3(0.09, bh - 0.1, 0.16), Basis(), ink2)
+		_box_vc(shop_st, pos + Vector3(sx2 * (w * 0.5 + 0.17), by, bfz), Vector3(0.16, bh - 0.1, 0.12), Basis(), ink2)
 	# a second, thinner band: the double rule most Indian boards use above and below the lettering
-	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.20, bz + side * 0.03), Vector3(w + 0.2, 0.035, 0.14), Basis(), ink2.darkened(0.15))
+	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.24, bfz), Vector3(w + 0.2, 0.05, 0.12), Basis(), ink2)
+	# faded lettering: three word-sized bars, lighter than the border, darker than the paint. It reads
+	# as a painted name at distance without a Label3D and without a draw call.
+	var ghost: Color = Color("#241f1a")
+	# Five short bars of different widths on one line read as words; three fat ones read as a stripe.
+	var gw: = [0.15, 0.20, 0.13, 0.18, 0.12]
+	var gx2: float = - w * 0.40
+	for gi2 in range(5):
+		var bw2: float = w * float(gw[gi2])
+		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.20, bfz), Vector3(bw2, 0.26, 0.12), Basis(), ghost)
+		gx2 += bw2 + w * 0.035
+	# the name line under it, thinner
+	_box_vc(shop_st, pos + Vector3(0, by - 0.26, bfz), Vector3(w * 0.5, 0.14, 0.12), Basis(), ghost)
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
 		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
@@ -3173,8 +3194,9 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.06), slab_y + 0.52, face_sgn * (half + bd * 0.5)), 
 				Vector3(0.12, 0.88, bd), b, conc.darkened(0.10))
 		# a chhajja over the balcony: a thin concrete eyebrow that throws a shadow line
-		_box_vc(st, pos + b * Vector3(bx, slab_y + 2.05, face_sgn * (half + bd * 0.45)), 
-			Vector3(bw + 0.5, 0.12, bd * 1.15), b, conc)
+		if OS.get_environment("IBS_NOCHHAJJA") == "":
+			_box_vc(st, pos + b * Vector3(bx, slab_y + 2.05, face_sgn * (half + bd * 0.45)), 
+				Vector3(bw + 0.5, 0.12, bd * 1.15), b, conc)
 		# laundry line under the chhajja: two thin poles and a sagging wire with cloth on it
 		if rng.randf() < 0.55:
 			for sxe2: float in [ - 1.0, 1.0]:
@@ -3280,7 +3302,17 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	if idx % 5 == 0:
 		var jy: float = h * 0.28
 		if jy > 5.4 and jy < top - 0.6:
-			_box_vc(st, pos + b * Vector3(foot * 0.26, jy, half + 0.06), Vector3(1.6, 1.5, 0.06), b, Color("#8f7f66"))
+			# A jali is a pierced screen, and a 1.6 x 1.5 flat panel read as a cream box glued to the
+			# wall. A dark frame with vertical slats and a light backing reads as a screen from the road.
+			var jx2: float = foot * 0.26
+			var jz2: float = half + 0.10
+			_box_vc(st, pos + b * Vector3(jx2, jy, jz2 - 0.05), Vector3(1.6, 1.5, 0.05), b, Color("#3c3a34"))
+			for sxi in range(7):
+				var jxo: float = - 0.66 + 0.22 * float(sxi)
+				_box_vc(st, pos + b * Vector3(jx2 + jxo, jy, jz2), Vector3(0.075, 1.42, 0.09), b, Color("#8f7f66"))
+			for jyi in range(3):
+				var jyo: float = - 0.56 + 0.56 * float(jyi)
+				_box_vc(st, pos + b * Vector3(jx2, jy + jyo, jz2 + 0.01), Vector3(1.5, 0.07, 0.1), b, Color("#8f7f66"))
 
 	# rooftop: water tank, antenna and the stair head, so the skyline is not a row of flat tops
 	var tank_x: float = foot * rng.randf_range( - 0.22, 0.22)
