@@ -2752,7 +2752,12 @@ func _build_village() -> void :
 		lst.begin(Mesh.PRIMITIVE_TRIANGLES)
 		lanes.append(lst)
 	_village_lanes(lanes, pads)
-	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend, mat_rut]
+	# isolation colour: IBS_RUTRED=1 paints only the rut strips bright red, so "the ruts do not
+	# show" can be told apart from "the rut geometry was never drawn"
+	var rut_mat: = mat_rut
+	if OS.get_environment("IBS_RUTRED") != "":
+		rut_mat = _mat(Color("#ff0000"), 0.0, 1.0)
+	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend, rut_mat]
 	for b3 in range(5):
 		var lst2: SurfaceTool = lanes[b3]
 		var lmesh: = lst2.commit()
@@ -3284,7 +3289,10 @@ func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, varian
 		var o1: Array = _lane_offsets(w1)
 		# the two ruts are their own surface now: they were drawn in the same material as the rim,
 		# so a lane had ruts on paper and none on screen
-		var pairs: Array = [[0, 1, core], [2, 3, 4], [4, 5, 4], [6, 7, 2], [8, 9, 2], [10, 11, 3], [12, 13, 3]]
+		# the core is three strips, not one: the two rut columns are left open so the ruts can sit
+		# BELOW the lane. They used to be drawn at the lane's own height under a core that spanned
+		# the full width, so they were coplanar with it and never appeared on screen at all.
+		var pairs: Array = [[0, 2, core], [3, 4, core], [5, 1, core], [2, 3, 4], [4, 5, 4], [6, 7, 2], [8, 9, 2], [10, 11, 3], [12, 13, 3]]
 		for pr in pairs:
 			var i: int = pr[0]
 			var j: int = pr[1]
@@ -3297,7 +3305,18 @@ func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, varian
 			var q1: = p0 + side * float(o0[j])
 			var r1: = p1 + side * float(o1[j])
 			var r0: = p1 + side * float(o1[i])
-			if band == 3:
+			if band == 4:
+				# Pahiye ka nishan: the strip is widened 5 cm each side and dropped 2.8 cm, so its
+				# edges tuck under the lane strips and the 2.8 cm step reads as the rut's wall.
+				var e0i: = - 0.09 if (i == 2 or i == 4) else 0.09
+				var e0j: = - 0.09 if (j == 2 or j == 4) else 0.09
+				q0 = p0 + side * (float(o0[i]) + e0i)
+				q1 = p0 + side * (float(o0[j]) + e0j)
+				r1 = p1 + side * (float(o1[j]) + e0j)
+				r0 = p1 + side * (float(o1[i]) + e0i)
+				_tri_flat(st, q0, r1, q1, y - 0.045)
+				_tri_flat(st, q0, r0, r1, y - 0.045)
+			elif band == 3:
 				# the fade band is bare terrain: give it the terrain's own tone per vertex, or it
 				# draws a flat pale strip with a straight edge along the lane
 				_tri_uv(st, q0, r1, q1, y, _ground_tone_at(q0.x, q0.z), _ground_tone_at(r1.x, r1.z), 
