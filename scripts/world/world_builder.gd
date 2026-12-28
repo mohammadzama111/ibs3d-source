@@ -1304,8 +1304,10 @@ func _build_mountain() -> void :
 	var x_max: = 760.0
 	var z_min: = -2280.0
 	var z_max: = WorldLayout.MOUNTAIN_START_Z
-	var nx: = 60
-	var nz: = 46
+	# 60 x 46 over 1520 x 1330 m is a 25 m cell: a vertex-colour patch can only change once every
+	# 25 m, so the slope could only ever read as a smooth gradient. 120 x 92 halves the cell.
+	var nx: = 120
+	var nz: = 92
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var grid: Array = []
@@ -1342,11 +1344,32 @@ func _build_mountain() -> void :
 					# scrub low down, earth and broken rock through the middle where the ghat road runs,
 					# bare stone only near the tops, and a noisy edge between the bands so a whole
 					# slope is never one flat tone (at road height the old ramp sat at half grey).
-					var patch: float = 0.5 + 0.5 * sin(v.x * 0.061 + v.z * 0.043) * sin(v.z * 0.037 - v.x * 0.029)
-					var c: = Color("#3f6b2a").lerp(Color("#7a5236"), smoothstep(0.34, 0.78, h))
-					c = c.lerp(Color("#8f8677"), smoothstep(0.84, 1.0, h) * 0.75)
-					c = c.lerp(Color("#2f5a20"), clampf(patch - 0.45, 0.0, 0.35))
-					c = c.lerp(Color("#5c3f28"), clampf(0.42 - patch, 0.0, 0.30))
+					# A hillside is not one colour on a gradient: it is dry grass, wet earth, green
+					# scrub and bare stone in patches that change every few metres. Two patch fields
+					# at different scales pick the tone, so the slope reads as ground and not as a
+					# smooth green golf course.
+					# patch periods are 45-70 m here, not 300: at 300 m a "patch" is a gradient across
+					# the whole slope, which is exactly the look this is meant to break.
+					# Two sine products gave even horizontal stripes up the slope - a contour map, not
+					# ground. Three incommensurate sines per field at different angles never repeat, so
+					# the patches sit as blobs, and a small grain breaks the cells up at 10 m.
+					var pa: float = sin(v.x * 0.041 + v.z * 0.029) + sin(v.x * 0.017 - v.z * 0.053) * 0.62 + sin(v.x * 0.093 + v.z * 0.071) * 0.34
+					var pb: float = sin(v.x * 0.023 - v.z * 0.037) + sin(v.x * 0.051 + v.z * 0.019) * 0.55 + sin(v.x * 0.011 + v.z * 0.087) * 0.30
+					var patch: float = clampf(0.5 + 0.26 * pa + 0.10 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
+					var broad: float = clampf(0.5 + 0.26 * pb, 0.0, 1.0)
+					# four tones with real separation, not four shades of the same green: dry grass,
+					# green scrub, wet earth, bare stone.
+					# green scrub is the ground here; dry grass, wet earth and stone are the minority
+					# patches in it. The first pass had it the other way round and the ghat turned
+					# into a khaki desert.
+					var dry: = Color("#6d6832").lerp(Color("#827a3e"), broad)
+					var green: = Color("#39602a").lerp(Color("#2a4a1c"), patch)
+					var earth: = Color("#5c452c").lerp(Color("#6f5638"), patch)
+					var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
+					var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
+					c = c.lerp(earth, smoothstep(0.70, 0.92, patch) * 0.60)
+					c = c.lerp(stone, smoothstep(0.78, 0.96, patch * broad * 1.5) * 0.60)
+					c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
 					# vertex colours are fed to the shader as linear values, so author them linear too -
 					# otherwise the whole slope renders about twice as bright and reads as flat cream.
 					st.set_color(Color(c.r, c.g, c.b, 1.0).srgb_to_linear())
@@ -6371,9 +6394,13 @@ func _build_mountain_props() -> void :
 				var tz: float = p.z + down.z * voff
 				var ty: = WorldLayout.mountain_height(tx, tz)
 				var rn: String = rocks[rng.randi_range(0, rocks.size() - 1)]
-				var rs: float = 3.2 if rn.begins_with("rock_large") else 2.4
+				# A boulder as wide as it is tall reads as a flat brown stain on the slope from 20 m
+				# away. Taller than wide, only a quarter buried, so the silhouette stands up.
+				var rw: float = rng.randf_range(2.0, 3.0) if rn.begins_with("rock_large") else rng.randf_range(1.5, 2.2)
+				var rh: float = rw * rng.randf_range(1.15, 1.6)
 				_place_model(KENNEY + "nature/" + rn,
-					Vector3(tx, ty - 0.4, tz), rng.randf_range(0, 360), Vector3(rs, rs, rs))
+					Vector3(tx, ty - rh * 0.22, tz), rng.randf_range(0, 360),
+					Vector3(rw, rh, rw * rng.randf_range(0.8, 1.15)))
 		if i % 3 == 0:
 			# the pine paths named here never existed in the kit, so the whole tree line was
 			# skipped. A ghat climb is rock and scrub anyway: outcrops uphill, brush downhill.
