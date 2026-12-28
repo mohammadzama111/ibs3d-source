@@ -3794,8 +3794,8 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		if OS.get_environment("IBS_PROP") != "" and _pump_count < 5:
 			_pump_count += 1
 			print("PUMPPOS ", Vector3(hx, 0.16, hz2))
-		_box_vc(st, Vector3(hx, 0.29, hz2), Vector3(0.90, 0.26, 0.90), Basis(), Color("#8f8b80"))
-		_box_vc(st, Vector3(hx, 0.55, hz2), Vector3(0.34, 0.28, 0.34), Basis(), Color("#6f6b62"))
+		_box_vc(st, Vector3(hx, 0.29, hz2), Vector3(0.90, 0.26, 0.90), Basis(), Color("#66635b"))
+		_box_vc(st, Vector3(hx, 0.55, hz2), Vector3(0.39, 0.28, 0.39), Basis(), Color("#66625a"))
 		_cyl_vc(st, Vector3(hx, 0.97, hz2), 0.085, 0.56, 8, Basis(), Color("#5d6b70"))
 		_box_vc(st, Vector3(hx, 1.27, hz2), Vector3(0.26, 0.16, 0.26), Basis(), Color("#4f5a5e"))
 		_bar(st, Vector3(hx - 0.12, 1.30, hz2), Vector3(hx - 0.70, 1.38, hz2), 0.05, Color("#3f4a4e"))
@@ -5025,14 +5025,14 @@ func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
 		[Vector3(0.14, 2.3, 2.3), Vector3(-1.95, 1.15, 0), mat_concrete],   # left wall
 		[Vector3(0.14, 2.3, 2.3), Vector3(1.95, 1.15, 0), mat_concrete],    # right wall
 		[Vector3(4.6, 0.14, 2.8), Vector3(0, 2.42, -0.05), mat_metal],      # roof
-		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -1.04), mat_metal],    # bench slat
-		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -0.80), mat_metal],    # bench slat
-		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -0.56), mat_metal],    # bench slat
-		[Vector3(0.12, 0.42, 0.4), Vector3(-1.4, 0.25, -0.85), mat_dark],   # bench leg
-		[Vector3(0.12, 0.42, 0.4), Vector3(1.4, 0.25, -0.85), mat_dark],    # bench leg
-		[Vector3(0.08, 0.30, 0.08), Vector3(-1.55, 0.60, -1.09), mat_dark], # bench back post
-		[Vector3(0.08, 0.30, 0.08), Vector3(1.55, 0.60, -1.09), mat_dark],  # bench back post
-		[Vector3(3.4, 0.05, 0.10), Vector3(0, 0.74, -1.09), mat_metal],     # bench back rail
+		[Vector3(1.8, 0.05, 0.13), Vector3(0, 0.435, -1.04), mat_metal],    # bench slat
+		[Vector3(1.8, 0.05, 0.13), Vector3(0, 0.435, -0.80), mat_metal],    # bench slat
+		[Vector3(1.8, 0.05, 0.13), Vector3(0, 0.435, -0.56), mat_metal],    # bench slat
+		[Vector3(0.10, 0.42, 0.40), Vector3(-0.75, 0.25, -0.80), mat_dark], # bench leg, 0.15 m in
+		[Vector3(0.10, 0.42, 0.40), Vector3(0.75, 0.25, -0.80), mat_dark],  # bench leg, 0.15 m in
+		[Vector3(0.08, 0.32, 0.08), Vector3(-0.75, 0.62, -1.04), mat_dark], # bench back post
+		[Vector3(0.08, 0.32, 0.08), Vector3(0.75, 0.62, -1.04), mat_dark],  # bench back post
+		[Vector3(1.58, 0.05, 0.10), Vector3(0, 0.78, -1.04), mat_metal],    # bench back rail
 		[Vector3(5.6, 0.10, 3.4), Vector3(0, 0.05, 0), mat_concrete],       # apron so it is not sitting on grass
 		[Vector3(2.4, 0.55, 0.08), Vector3(0, 2.12, 1.30), mat_dark],       # fascia sign board
 	]
