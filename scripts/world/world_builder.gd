@@ -1170,6 +1170,44 @@ func _build_ground() -> void :
 	root.add_child(body)
 
 
+var _gt_nb: FastNoiseLite
+var _gt_nm: FastNoiseLite
+var _gt_nw: FastNoiseLite
+
+
+func _ground_tone_at(x: float, z: float) -> Color :
+	# The terrain is a 25 m grid whose corners carry _ground_tone, so between corners the player sees
+	# the bilinear blend of those four colours. Sampling the noise directly at a point gives a close
+	# but different value - which is why every ground layer that used flat white vertex colours (the
+	# lane fade band, the ground patches' rims) drew a pale strip with a hard edge across the mottled
+	# ground. Interpolating the same four corners the mesh uses makes a layer laid on the terrain
+	# match it exactly at its edge.
+	if _gt_nb == null:
+		_gt_nb = FastNoiseLite.new()
+		_gt_nb.seed = 20913
+		_gt_nb.frequency = 0.0028
+		_gt_nb.fractal_octaves = 3
+		_gt_nm = FastNoiseLite.new()
+		_gt_nm.seed = 88117
+		_gt_nm.frequency = 0.0061
+		_gt_nm.fractal_octaves = 2
+		_gt_nw = FastNoiseLite.new()
+		_gt_nw.seed = 5512
+		_gt_nw.frequency = 0.0105
+		_gt_nw.fractal_octaves = 2
+	var half: = WorldLayout.WORLD_HALF
+	var step: = 25.0
+	var x0: = floorf((x + half) / step) * step - half
+	var z0: = floorf((z + half) / step) * step - half
+	var fx: = clampf((x - x0) / step, 0.0, 1.0)
+	var fz: = clampf((z - z0) / step, 0.0, 1.0)
+	var c00: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0, z0)
+	var c10: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0 + step, z0)
+	var c01: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0, z0 + step)
+	var c11: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0 + step, z0 + step)
+	return c00.lerp(c10, fx).lerp(c01.lerp(c11, fx), fz)
+
+
 func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNoiseLite, x: float, z: float) -> Color :
 	# Multiplied into the grass tile, so 1.0 is the tile as drawn. Broad octave picks green vs
 	# dry khaki; the mid octave gives mottling; the worn octave darkens patches like bare soil.
@@ -3187,19 +3225,39 @@ func _tri_uv(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float, c0: 
 		st.add_vertex(Vector3(v.x, y, v.z))
 
 
-func _blob(st: SurfaceTool, c: Vector3, r: float, tint: Color, y: float) -> void :
-	# irregular fan: tinted at the middle, base colour at the jittered rim, so the patch has no
-	# straight edge and no visible border
+func _blob(st: SurfaceTool, c: Vector3, r: float, tint: Color, y: float, 
+		nb: FastNoiseLite, nm: FastNoiseLite, nw: FastNoiseLite) -> void :
+	# Irregular fan: tinted at the middle, and at the rim the ground's OWN tone, sampled at each rim
+	# vertex. The rim used to be flat white, which is the grass tile with none of the noise that
+	# the terrain under it carries - so every patch drew its polygon outline across the field as a
+	# hard-edged pale triangle. Sampling _ground_tone per rim vertex makes the rim the same colour
+	# as the terrain it sits on, and the outline goes away without touching the middle tint.
 	var n: = 9
 	var rim: Array = []
+	var rims: Array = []
+	var mid: Array = []
+	var mids: Array = []
 	for i in range(n):
 		var a: = TAU * float(i) / float(n) + rng.randf_range(-0.18, 0.18)
 		var rr: = r * rng.randf_range(0.62, 1.18)
-		rim.append(Vector3(c.x + cos(a) * rr, y, c.z + sin(a) * rr))
+		var p: = Vector3(c.x + cos(a) * rr, y, c.z + sin(a) * rr)
+		rim.append(p)
+		var g: = _ground_tone_at(p.x, p.z)
+		rims.append(g)
+		# a half-way ring, so the tint fades out over a band instead of snapping to the ground
+		# tone at the last triangle. Matching the rim colour alone still left a visible line: the
+		# gradient ran from the tint to the ground tone across one long thin triangle.
+		var pm: = c + (p - c) * 0.55
+		mid.append(Vector3(pm.x, y, pm.z))
+		mids.append(tint.lerp(g, 0.5))
 	for i in range(n):
 		var p0: Vector3 = rim[i]
 		var p1: Vector3 = rim[(i + 1) % n]
-		_tri_uv(st, Vector3(c.x, y, c.z), p0, p1, y, tint, Color(1, 1, 1), Color(1, 1, 1))
+		var m0: Vector3 = mid[i]
+		var m1: Vector3 = mid[(i + 1) % n]
+		_tri_uv(st, Vector3(c.x, y, c.z), m0, m1, y, tint, mids[i], mids[(i + 1) % n])
+		_tri_uv(st, m0, p0, p1, y, mids[i], rims[i], rims[(i + 1) % n])
+		_tri_uv(st, m0, p1, m1, y, mids[i], rims[(i + 1) % n], mids[(i + 1) % n])
 
 
 func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, variant: int = 0) -> void :
@@ -3240,9 +3298,12 @@ func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, varian
 			var r1: = p1 + side * float(o1[j])
 			var r0: = p1 + side * float(o1[i])
 			if band == 3:
-				var ww: = Color(1, 1, 1)
-				_tri_uv(st, q0, r1, q1, y, ww, ww, ww)
-				_tri_uv(st, q0, r0, r1, y, ww, ww, ww)
+				# the fade band is bare terrain: give it the terrain's own tone per vertex, or it
+				# draws a flat pale strip with a straight edge along the lane
+				_tri_uv(st, q0, r1, q1, y, _ground_tone_at(q0.x, q0.z), _ground_tone_at(r1.x, r1.z), 
+					_ground_tone_at(q1.x, q1.z))
+				_tri_uv(st, q0, r0, r1, y, _ground_tone_at(q0.x, q0.z), _ground_tone_at(r0.x, r0.z), 
+					_ground_tone_at(r1.x, r1.z))
 			else:
 				_tri_flat(st, q0, r1, q1, y)
 				_tri_flat(st, q0, r0, r1, y)
@@ -4444,8 +4505,10 @@ func _soft_pad(lanes: Array, c: Vector3, r: float, y: float, variant: int = 0) -
 		_tri_flat(lanes[2], i0, i1, m1, y)
 		_tri_flat(lanes[2], i0, m1, m0, y)
 		var wv: = Color(1, 1, 1)
-		_tri_uv(lanes[3], m0, m1, o1, y, wv, wv, wv)
-		_tri_uv(lanes[3], m0, o1, o0, y, wv, wv, wv)
+		_tri_uv(lanes[3], m0, m1, o1, y, _ground_tone_at(m0.x, m0.z), _ground_tone_at(m1.x, m1.z), 
+			_ground_tone_at(o1.x, o1.z))
+		_tri_uv(lanes[3], m0, o1, o0, y, _ground_tone_at(m0.x, m0.z), _ground_tone_at(o1.x, o1.z), 
+			_ground_tone_at(o0.x, o0.z))
 
 
 func _lane_quad(st: SurfaceTool, a: Vector3, b: Vector3, w: float, y: float) -> void :
@@ -4502,8 +4565,10 @@ func _village_lanes(lanes: Array, pads: Array) -> void :
 		_tri_flat(lanes[2], i0, i1, m1, y2)
 		_tri_flat(lanes[2], i0, m1, m0, y2)
 		var wv: = Color(1, 1, 1)
-		_tri_uv(lanes[3], m0, m1, o1, y2, wv, wv, wv)
-		_tri_uv(lanes[3], m0, o1, o0, y2, wv, wv, wv)
+		_tri_uv(lanes[3], m0, m1, o1, y2, _ground_tone_at(m0.x, m0.z), _ground_tone_at(m1.x, m1.z), 
+			_ground_tone_at(o1.x, o1.z))
+		_tri_uv(lanes[3], m0, o1, o0, y2, _ground_tone_at(m0.x, m0.z), _ground_tone_at(o1.x, o1.z), 
+			_ground_tone_at(o0.x, o0.z))
 	# each house aangan is a soft packed-earth patch, not a slab
 	for p in range(pads.size()):
 		var pc: Vector3 = pads[p]
@@ -4537,11 +4602,14 @@ func _village_ground_patches() -> void :
 		var r: = sqrt(rng.randf()) * 255.0
 		var c: = Vector3(-780.0 + cos(a) * r, 0.0, 320.0 + sin(a) * r * 0.78)
 		var rad: = rng.randf_range(5.0, 17.0)
-		var y: = 0.02 + float(i % 4) * 0.006
+		# 210 patches on 4 height levels meant overlapping patches sat on exactly the same plane
+		# and fought; each gets its own height, kept under the lowest lane (0.055) so a patch can
+		# never poke through a lane surface.
+		var y: = 0.02 + float(i) * 0.00015
 		var tone: Color = tones[i % tones.size()]
 		var gt: = _ground_tone(n_broad, n_mid, n_worn, c.x, c.z)
 		var tinted: = Color(tone.r * gt.r, tone.g * gt.g, tone.b * gt.b, 1.0)
-		_blob(st, c, rad, tinted, y)
+		_blob(st, c, rad, tinted, y, n_broad, n_mid, n_worn)
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
