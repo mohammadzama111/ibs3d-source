@@ -1305,6 +1305,10 @@ func _mountain_road_pts() -> PackedVector3Array:
 # road's own height and blend back to the hill over 11 m, so the face stands in the open and the join
 # is a slope, not a seam.
 var _ghat_bench_pts: PackedVector3Array = PackedVector3Array()
+# +1 where the hill rises on the left of travel, -1 where it rises on the right: the bank belongs
+# on the uphill side only. Raising ground on the valley side too walled the road in on the wrong
+# side and buried the drop.
+var _ghat_bench_sg: PackedFloat32Array = PackedFloat32Array()
 
 func _ghat_bench_pts_build() -> void :
 	if not _ghat_bench_pts.is_empty():
@@ -1312,6 +1316,21 @@ func _ghat_bench_pts_build() -> void :
 	for r in WorldLayout.roads():
 		if String(r["kind"]) == "mountain":
 			_ghat_bench_pts = _sample_polyline(r["points"], 8.0)
+			for i in range(_ghat_bench_pts.size()):
+				var j: int = mini(i + 1, _ghat_bench_pts.size() - 1)
+				var a: Vector3 = _ghat_bench_pts[maxi(i - 1, 0)]
+				var b: Vector3 = _ghat_bench_pts[j]
+				var dd: = b - a
+				dd.y = 0.0
+				if dd.length() < 0.01:
+					_ghat_bench_sg.append(1.0)
+					continue
+				dd = dd.normalized()
+				var lf: = Vector3( - dd.z, 0.0, dd.x)
+				var p: Vector3 = _ghat_bench_pts[i]
+				var hl: = WorldLayout.mountain_height(p.x + lf.x * 12.0, p.z + lf.z * 12.0)
+				var hr: = WorldLayout.mountain_height(p.x - lf.x * 12.0, p.z - lf.z * 12.0)
+				_ghat_bench_sg.append(1.0 if hl >= hr else - 1.0)
 			return
 
 # returns the road height where the corridor is, blended with the hill height outside it
@@ -1320,6 +1339,7 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		return hill_y
 	var best: float = 1e9
 	var best_y: float = 0.0
+	var best_side: float = 0.0
 	# flat_r is measured from the ROAD CENTRELINE, and the asphalt is 5.0 m half-width, so the
 	# flat part is only 0.2 m of verge beyond the edge - it has to stay just past the cut face at
 	# 5.4 m or the face's base ends up underground again. The wide flat-looking pad on screen was
@@ -1343,17 +1363,32 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		if d2 < best:
 			best = d2
 			best_y = lerpf(a.y, b.y, t)
+			var lx: = - az / sqrt(ll) if ll > 0.0001 else 0.0
+			var lz: = ax / sqrt(ll) if ll > 0.0001 else 0.0
+			var sgn: = _ghat_bench_sg[i] if i < _ghat_bench_sg.size() else 1.0
+			best_side = (dx * lx + dz * lz) * sgn
 	if best >= blend_r * blend_r:
 		return hill_y
 	var d: = sqrt(best)
+	# The flat-looking pad beside the road was not really the clamp: the road follows the hill, so
+	# the hill is naturally level right where the road is, and no amount of flattening made it
+	# worse. A road cut into a hill has a BANK behind it. Beyond the cut face the ground climbs
+	# away at about 30 degrees, then hands over to the natural hill, so the verge reads as a cut
+	# and not as a shelf.
+	var bank: = best_y + maxf(0.0, d - 5.6) * 0.55 if best_side > 0.0 else hill_y
+	# Blending back to the natural hill erased the bank, because the hill is level right where the
+	# road is (the road follows it). The bank has to WIN where it is higher than the hill, with a
+	# rounded join instead of a crease - that is a soft maximum, not a lerp.
+	var hi: = hill_y
+	var lo: = bank
+	var soft: = 0.5 * (hi + lo + sqrt((hi - lo) * (hi - lo) + 0.04)) - 0.1
+	var mixed: = soft if d > flat_r else best_y
 	var k: = 0.0
-	if d > flat_r:
-		k = smoothstep(flat_r, blend_r, d)
 	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
 	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
 	# normal up without opening a gap under the cut face.
 	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37)
-	var out: = lerpf(best_y, hill_y, k) + bump * (1.0 - k)
+	var out: = mixed + bump
 	return out
 
 
@@ -6397,7 +6432,7 @@ func _ghat_rock_cut() -> void :
 		sgns.append(sg)
 		# a cut face that you can see from the road is 2.5-4 m tall, not 1.2: at 1.2 m the rider
 		# looks straight over it and it reads as a painted stripe on the verge.
-		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 1.10, 2.2, 6.5))
+		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 1.10, 2.8, 6.5))
 	for pass_i in range(2):
 		for i in range(1, hs.size() - 1):
 			hs[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
