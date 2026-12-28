@@ -944,7 +944,13 @@ func _build_environment() -> void :
 	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == ""
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = float(quality.get("shadow_dist", 80.0))
-	sun.shadow_bias = 0.04
+	# Shadow acne on near-vertical facades: with shadows on, a white wall grew diagonal light
+	# stripes (IBS_NOSHADOWS removed them). Both knobs are measurable from the environment so the
+	# value can be picked from renders instead of guessed.
+	var shb: = OS.get_environment("IBS_SHBIAS")
+	sun.shadow_bias = float(shb) if shb != "" else 0.2
+	var shn: = OS.get_environment("IBS_SHNORM")
+	sun.shadow_normal_bias = float(shn) if shn != "" else 2.0
 	sun.shadow_opacity = 0.76
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_fade_start = 0.9
