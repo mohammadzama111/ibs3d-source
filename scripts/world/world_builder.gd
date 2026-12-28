@@ -1941,12 +1941,12 @@ func _build_city() -> void :
 				_parked_bikes(shop_st, Vector3(px, 0.16, front_z), foot, front_side)
 			# the street face, not the building centre: at the centre a bin ended up inside the shop
 			_street_furniture(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, i == 0)
+			_market_stall(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx)
 
 		_street_lamps_on_block(r)
 		_city_street_detail(r, centre)
-		# Market stalls are OFF for now (parent, 05:27): the plain grey box stood 2.8 m in front of
-		# a shop front and blocked the shot, so no shop fix could be verified past it. They come
-		# back as proper carts with goods, placed near the kerb 4 m off the wall, not before.
+		# Market stalls are back as carts with goods, near the kerb, 3.4 m off the wall: the old one
+		# was a plain grey box 2.8 m in front of a shop front that blocked every shop shot.
 
 	_build_hoardings()
 	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count)
@@ -3595,6 +3595,45 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, 0.2), Vector3(0.46, 0.06, 0.36), tb, Color("#d98324"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.78, - 0.28), Vector3(0.5, 0.22, 0.4), tb, Color("#8a6a42"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
+
+
+func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+	# A thela with a striped canopy, crates of produce and two wheels. The old stall was a grey box
+	# with four posts, which read as a shipping container in the middle of the street; a cart with a
+	# canopy and goods reads as a market from 20 m. It stands 3.4 m off the wall, near the kerb, so
+	# it never blocks the shop front it belongs to.
+	if rng.randf() > 0.22:
+		return
+	var sx: float = pos.x + rng.randf_range( - foot * 0.24, foot * 0.24)
+	var base: = Vector3(sx, 0.16, pos.z + side * 3.40)
+	var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 12.0, 12.0)))
+	var wood: = Color("#7a5433")
+	var wood_d: = Color("#5d3f26")
+	var steel: = Color("#4a4d50")
+	# bed and side rails
+	_box_vc(st, base + tb * Vector3(0, 0.74, 0), Vector3(2.20, 0.10, 1.00), tb, wood)
+	for sz: float in [ - 1.0, 1.0]:
+		_box_vc(st, base + tb * Vector3(0, 0.86, sz * 0.48), Vector3(2.20, 0.22, 0.06), tb, wood_d)
+	# wheels on one axle, handles on the other end
+	for wx: float in [ - 0.55, 0.55]:
+		_wheel(st, base + tb * Vector3(wx, 0.34, 0), 0.34, 0.08, tb, Color("#26282a"))
+	_box_vc(st, base + tb * Vector3(0, 0.34, 0), Vector3(0.06, 0.06, 1.10), tb, steel)
+	for hz: float in [ - 1.0, 1.0]:
+		_box_vc(st, base + tb * Vector3(1.32, 0.80, hz * 0.42), Vector3(0.90, 0.07, 0.07), tb, steel)
+	# four poles and a striped canopy, the stripes alternating along the cart
+	for px2: float in [ - 1.0, 1.0]:
+		for pz2: float in [ - 1.0, 1.0]:
+			_box_vc(st, base + tb * Vector3(px2 * 1.02, 1.35, pz2 * 0.62), Vector3(0.07, 1.15, 0.07), tb, steel)
+	var stripes: = [Color("#c9452f"), Color("#f0e6cf")]
+	for si in range(6):
+		var cxp: float = - 1.10 + 0.366 * (float(si) + 0.5)
+		_box_vc(st, base + tb * Vector3(cxp, 1.98, 0), Vector3(0.366, 0.06, 1.55), tb, stripes[si % 2])
+	# goods: crates of produce on the bed, each a box with a bright top
+	var crates: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52")]
+	for ci in range(3):
+		var cx3: float = - 0.62 + 0.62 * float(ci)
+		_box_vc(st, base + tb * Vector3(cx3, 0.98, 0), Vector3(0.52, 0.34, 0.62), tb, Color("#8a6a42"))
+		_box_vc(st, base + tb * Vector3(cx3, 1.17, 0), Vector3(0.46, 0.10, 0.56), tb, crates[(idx + ci) % crates.size()])
 
 
 var _last_pole: Vector3 = Vector3.ZERO
