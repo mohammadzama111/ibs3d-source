@@ -1944,6 +1944,7 @@ func _build_city() -> void :
 				_parked_bikes(shop_st, Vector3(px, 0.16, front_z), foot, front_side)
 			# the street face, not the building centre: at the centre a bin ended up inside the shop
 			_street_furniture(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, i == 0)
+			_shop_stock(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx)
 			_market_stall(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, want_stall)
 
 		_street_lamps_on_block(r)
@@ -3600,6 +3601,30 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
 
 
+func _shop_stock(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+	# A kirana keeps half its stock on the pavement: gunny sacks of atta and dal, and a couple of
+	# crates. Cheap, and it is what makes a row of shop fronts look traded-in rather than built.
+	if rng.randf() > 0.45:
+		return
+	var sx: float = pos.x + rng.randf_range( - foot * 0.30, foot * 0.30)
+	var base: = Vector3(sx, 0.16, pos.z + side * 1.15)
+	var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 18.0, 18.0)))
+	var sack: = [Color("#c9b489"), Color("#b8a276"), Color("#d6c6a0")]
+	var n: int = rng.randi_range(2, 4)
+	for i in range(n):
+		var ox: float = (float(i) - float(n - 1) * 0.5) * 0.62
+		var h: float = rng.randf_range(0.62, 0.82)
+		var sb: = tb * Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 8.0, 8.0)))
+		# a sack is wider at the bottom and slumped at the top, so it is two boxes, not one
+		_box_vc(st, base + tb * Vector3(ox, h * 0.42, 0), Vector3(0.58, h * 0.84, 0.52), sb, sack[i % sack.size()])
+		_box_vc(st, base + tb * Vector3(ox, h * 0.92, 0), Vector3(0.46, h * 0.30, 0.42), sb, sack[i % sack.size()].darkened(0.08))
+	# a stack of two crates on one end
+	var cx4: float = (float(n) * 0.5) * 0.62 + 0.35
+	for ci in range(2):
+		_box_vc(st, base + tb * Vector3(cx4, 0.20 + 0.32 * float(ci), 0), Vector3(0.50, 0.30, 0.44), tb, Color("#8a6a42"))
+		_box_vc(st, base + tb * Vector3(cx4, 0.33 + 0.32 * float(ci), 0), Vector3(0.44, 0.06, 0.38), tb, Color("#3f7a9c") if ci == 0 else Color("#c4553f"))
+
+
 func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, clear: bool) -> void :
 	# A thela with a striped canopy, crates of produce and two wheels. The old stall was a grey box
 	# with four posts, which read as a shipping container in the middle of the street; a cart with a
@@ -3634,6 +3659,10 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 	for si in range(6):
 		var cxp: float = - 1.10 + 0.366 * (float(si) + 0.5)
 		_box_vc(st, base + tb * Vector3(cxp, 1.98, 0), Vector3(0.366, 0.06, 1.55), tb, stripes[si % 2])
+	# IBS_SCALEREF=1 puts a 1.80 m white post beside the cart, so a still can be judged against a
+	# person instead of by eye. Debug only; never on in a build.
+	if OS.get_environment("IBS_SCALEREF") != "":
+		_box_vc(st, base + tb * Vector3(1.75, 0.90, 0.0), Vector3(0.16, 1.80, 0.16), tb, Color("#ffffff"))
 	# goods: crates of produce on the bed, each a box with a bright top
 	var crates: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52")]
 	for ci in range(3):
@@ -3694,6 +3723,10 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 				_box_vc(st, pbase + Vector3(sx, ay + 0.20, 0), Vector3(0.14, 0.30, 0.14), Basis(), Color("#d8d3c4"))
 		if idx % 3 == 0:
 			_cyl_vc(st, pbase + Vector3(0.30, 5.55, 0), 0.26, 0.92, 8, Basis(), Color("#7c8488"))
+		# a junction box and its cable loop: every pole in a bazaar has one
+		if idx % 2 == 0:
+			_box_vc(st, pbase + Vector3(0.16, 3.90, 0), Vector3(0.16, 0.62, 0.44), Basis(), Color("#7e8486"))
+			_bar(st, pbase + Vector3(0.16, 4.20, 0.22), pbase + Vector3(0.16, 4.85, 0.02), 0.03, Color("#2a2c2e"))
 		if _last_pole != Vector3.ZERO and _last_pole.distance_to(pbase) < 46.0:
 			for wy: float in [6.55, 7.25]:
 				for k in range(6):
