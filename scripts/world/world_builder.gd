@@ -467,6 +467,7 @@ func _make_materials() -> void :
 		mat_asphalt = _mat(Color("#00ff00"), 0.0, 1.0)
 	else:
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
+	mat_asphalt.vertex_color_use_as_albedo = true
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -1379,6 +1380,71 @@ func _build_mountain() -> void :
 
 
 
+func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+	# Tyre wear baked into the asphalt itself. It used to be a separate ribbon 2-5 cm above the road,
+	# and a raised strip at a bike's eye level catches the sky: measured 34% LIGHTER than the asphalt
+	# it was supposed to darken. So the wear is vertex colour on the road's own columns - one mesh,
+	# one surface, no depth fight and no ridge. Columns are placed from the road's width, not from
+	# fixed numbers, so a narrower road gets its tracks in the right place.
+	var tracks: Array = []
+	for sgn in [ - 1.0, 1.0]:
+		tracks.append(sgn * hw * 0.55 - sgn * 0.42)
+		tracks.append(sgn * hw * 0.55 + sgn * 0.42)
+	var offs: Array = [ - hw]
+	for t in tracks:
+		offs.append(t - 0.31)
+		offs.append(t)
+		offs.append(t + 0.31)
+	offs.append(hw)
+	offs.sort()
+	var cols: Array = []
+	var tones: Array = []
+	for o in offs:
+		cols.append(float(o))
+		var tone: = 1.0
+		for t in tracks:
+			if absf(float(o) - float(t)) < 0.02:
+				tone = 0.80
+		tones.append(tone)
+	for i in range(pts.size() - 1):
+		var a: = pts[i]
+		var b: = pts[i + 1]
+		var d: = (b - a)
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		var n: = Vector3( - d.z, 0.0, d.x).normalized()
+		for k in range(cols.size() - 1):
+			var o0: = clampf(float(cols[k]), - hw, hw)
+			var o1: = clampf(float(cols[k + 1]), - hw, hw)
+			if o1 - o0 < 0.02:
+				continue
+			var p0: = Vector3(a.x, y, a.z) + n * o0
+			var p1: = Vector3(a.x, y, a.z) + n * o1
+			var p2: = Vector3(b.x, y, b.z) + n * o1
+			var p3: = Vector3(b.x, y, b.z) + n * o0
+			var c0: = Color(float(tones[k]), float(tones[k]), float(tones[k]))
+			var c1: = Color(float(tones[k + 1]), float(tones[k + 1]), float(tones[k + 1]))
+			st.set_normal(Vector3.UP)
+			# wound the same way as every other ground quad (_wind3), colours travelling with their
+			# vertex: without this the quads came out as back faces and the road material culled
+			# them, which is why a tone of 0.0 changed nothing on screen.
+			var tri: Array = [[p0, c0], [p1, c1], [p2, c1], [p0, c0], [p2, c1], [p3, c0]]
+			var t1: Array = [tri[0], tri[1], tri[2]]
+			var t2: Array = [tri[3], tri[4], tri[5]]
+			for t in [t1, t2]:
+				var pa: Vector3 = t[0][0]
+				var pb: Vector3 = t[1][0]
+				var pc: Vector3 = t[2][0]
+				if (pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z) < 0.0:
+					var tmp: Array = t[1]
+					t[1] = t[2]
+					t[2] = tmp
+				for v in t:
+					st.set_color(v[1])
+					st.add_vertex(v[0])
+
+
 func _wear_band(st: SurfaceTool, pts: PackedVector3Array, hw: float, off: float, half: float, y: float) -> void :
 	# A road surface with nothing on it reads as a painted strip, and the road is the biggest single
 	# surface the player looks at. Two tyre tracks per lane cost two triangles per segment and give
@@ -1500,16 +1566,16 @@ func _build_roads() -> void :
 				# are drawn there (see _lane_soft) - ruts drawn here sat under it and never showed.
 				_ribbon_mitre(target, run, hw * 0.62, yo + 0.0026)
 		else:
-			_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
+			if surface == "asphalt":
+				_ribbon_tracks(target, samples, float(road["width"]) * 0.5, 0.02)
+			else:
+				_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
 
 			_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
 			# tyre tracks: two per lane, offset a quarter of the width from the centre line, 0.62 m
 			# wide and 4 mm above the asphalt so they never fight it
-			var hw_r: float = float(road["width"]) * 0.5
-			if hw_r >= 3.2:
-				for sgn in [ - 1.0, 1.0]:
-					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 - sgn * 0.42, 0.31, 0.05)
-					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 + sgn * 0.42, 0.31, 0.05)
+			# tyre wear is baked into the asphalt columns above (mat_asphalt vertex colours); the old
+			# raised ribbon is gone - it lost the depth test at 2 cm and read 34% lighter at 5 cm.
 			# Lane markings are a highway thing. Gating them on width alone painted a dashed centre
 			# line and an edge line on the 9 m village road and the 10 m ghat road too, which is
 			# most of why every road on the map read as the same road.
@@ -1984,6 +2050,10 @@ func _ribbon(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y_off:
 		var uv_scale: = 0.1
 		for v in _wind3(a, b, c) + _wind3(a, c, d):
 			st.set_uv(Vector2(v.x * uv_scale, v.z * uv_scale))
+			# every vertex in a surface carries a colour, even a white one: SurfaceTool takes the
+			# vertex format from the first vertex it sees, so one uncoloured surface sharing a tool
+			# with the tyre-track columns would drop the whole colour array.
+			st.set_color(Color(1, 1, 1))
 			st.add_vertex(v)
 
 
