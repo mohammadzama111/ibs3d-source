@@ -473,7 +473,14 @@ func _make_materials() -> void :
 	mat_slab.cull_mode = BaseMaterial3D.CULL_DISABLED
 # A concrete road's joint is a groove in the same concrete, not a strip of asphalt: the wear
 # colour (#31363d) is the other road's colour, and it read as a black line wherever two slabs met.
-	mat_joint_slab = _mat(Color("#6e7174"), 0.0, 1.0)
+	# A joint is a groove, but it is drawn as a strip 1 mm above the slab so it cannot z-fight. A
+	# raised strip catches the sun, so the material has to be dark enough to beat that light: at
+	# #6e7174 the joints came out PALE against the slab. This is 50% darker than the concrete with
+	# full roughness, which is what a shadowed groove actually reads as.
+	if OS.get_environment("IBS_JOINTRED") != "":
+		mat_joint_slab = _mat(Color("#ff00ff"), 0.0, 1.0)
+	else:
+		mat_joint_slab = _mat(Color("#454648"), 0.0, 1.0)
 	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
