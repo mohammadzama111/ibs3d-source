@@ -3,6 +3,16 @@ extends Node
 ## exact spawn pose and nothing has moved. godot --path . scenes/abstill.tscn -- <tag> <quality> <hour>
 ## Saves res://build/ab_<tag>.png
 
+func _find_env(n: Node) -> WorldEnvironment:
+	if n is WorldEnvironment:
+		return n as WorldEnvironment
+	for c in n.get_children():
+		var r: = _find_env(c)
+		if r != null:
+			return r
+	return null
+
+
 func _ready() -> void :
 	var a: = OS.get_cmdline_user_args()
 	var tag: = String(a[0]) if a.size() > 0 else "ab"
@@ -18,6 +28,13 @@ func _ready() -> void :
 	while world.get("bike") == null and guard < 2000:
 		guard += 1
 		await get_tree().process_frame
+	if OS.get_environment("IBS_CLEARMAG") != "":
+		# Is a bad pixel a surface or a hole? Nothing drawn means the clear colour shows through.
+		# Paint it magenta: a hole turns magenta, a surface keeps its own colour.
+		var we: = _find_env(world)
+		if we != null and we.environment != null:
+			we.environment.background_mode = Environment.BG_COLOR
+			we.environment.background_color = Color(1.0, 0.0, 1.0)
 	if world.get("hud"):
 		world.hud.visible = false
 	if world.get("clock"):

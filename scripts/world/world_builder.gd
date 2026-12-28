@@ -1578,8 +1578,11 @@ func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
 	var col: = Color("#8a7350")
 	for k in range(3):
 		var t: float = float(k) / 3.0
-		var rr: float = r * (1.0 - t * 0.5)
-		_box_vc(st, c + Vector3(0, h * (0.16 + 0.30 * float(k)), 0), Vector3(rr * 2.0, h * 0.42, rr * 1.7), 
+		# the slabs overlap a lot in height and shrink only a little in plan: a big step shows its
+		# own underside, and an underside faces away from the sun, which reads as a black band on a
+		# heap that is knee high.
+		var rr: float = r * (1.0 - t * 0.25)
+		_box_vc(st, c + Vector3(0, h * (0.14 + 0.26 * float(k)), 0), Vector3(rr * 2.0, h * 0.50, rr * 1.7), 
 			Basis(Vector3.UP, rng.randf_range(0.0, TAU)), col.darkened(0.05 * float(k)))
 
 
@@ -3542,8 +3545,12 @@ func _box_vc(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, col:
 		centre + basis * Vector3(h.x, h.y, h.z), centre + basis * Vector3( - h.x, h.y, h.z), 
 	]
 	var faces: = [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]
+	# Wound so the face looks OUT of the box. It used to be wound the other way round, which is
+	# invisible while a box hides its own far side but not when a box is small and open: the mitti
+	# ke dher showed the sky through its own faces as a black patch (the clear colour), and every
+	# material test failed on it because no material was drawing there at all.
 	for f in faces:
-		_quad_vc(st, corners[f[0]], corners[f[1]], corners[f[2]], corners[f[3]], col)
+		_quad_vc(st, corners[f[0]], corners[f[3]], corners[f[2]], corners[f[1]], col)
 
 
 func _shop_name(i: int) -> String :
