@@ -1322,8 +1322,6 @@ func _build_roads() -> void :
 	road_skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wear_st: = SurfaceTool.new()
 	wear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var ruts_st: = SurfaceTool.new()
-	ruts_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# per-slab tone: one quad per concrete slab, tinted a few percent either way
 	var slab_st: = SurfaceTool.new()
 	slab_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1390,13 +1388,10 @@ func _build_roads() -> void :
 				run.append(q0)
 			if run.size() >= 2:
 				_ribbon_mitre(target, run, hw, yo + 0.002)
-				# pahiyon ka gehra track: two worn strips down the middle of the road
+				# pahiyon ka gehra track: two worn strips down the middle of the road. The visible
+				# lane surface in the village is the village lane mesh (VillageLanes*), so the ruts
+				# are drawn there (see _lane_soft) - ruts drawn here sat under it and never showed.
 				_ribbon_mitre(target, run, hw * 0.62, yo + 0.0026)
-				# A kachcha lane is not a brown carpet: every village lane on earth has two ruts
-				# where the same wheels go year after year, and the middle and edges stay high.
-				# Two 0.56 m ruts at half the half-width, 2 mm under the joints.
-				for sgn in [ - 1.0, 1.0]:
-					_wear_band(ruts_st, run, hw, sgn * hw * 0.52, 0.28, yo + 0.0044)
 		else:
 			_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
 
@@ -1470,7 +1465,6 @@ func _build_roads() -> void :
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
-	_finish_surface(ruts_st, mat_rut, "LaneRuts")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
@@ -2693,13 +2687,13 @@ func _build_village() -> void :
 	# lanes and the chowk get their own mesh on the grass material: they were sharing vmat, whose
 	# albedo is brown, so the "grass" skirt multiplied down to brown and the edge never faded
 	var lanes: Array = []
-	for b3 in range(4):
+	for b3 in range(5):
 		var lst: = SurfaceTool.new()
 		lst.begin(Mesh.PRIMITIVE_TRIANGLES)
 		lanes.append(lst)
 	_village_lanes(lanes, pads)
-	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend]
-	for b3 in range(4):
+	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend, mat_rut]
+	for b3 in range(5):
 		var lst2: SurfaceTool = lanes[b3]
 		var lmesh: = lst2.commit()
 		if lmesh.get_surface_count() == 0:
@@ -2963,7 +2957,9 @@ func _village_fill() -> void :
 		var pb: = Basis(Vector3.UP, deg_to_rad(float(plots[i]["yaw"])))
 		var pw: float = float(plots[i]["w"])
 		var pd: float = float(plots[i]["d"])
-		_box_mesh(wall_st, pc + pb * Vector3(0, 0.28, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.56, 0.45), pb)
+		# a field boundary is a low mud ridge too. At 0.56 m with a vertical face it was the second
+		# black band along the lane: hiding this node alone turned (33,31,26) into (123,93,65).
+		_med_ridge(wall_st, pc + pb * Vector3(0, 0.15, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.30, 0.45), pb, 0.12)
 
 	var soil_mat: = _mat(Color("#7d6446"), 0.0, 0.97)
 	# sun-baked mud on a med reads lighter than the soil of the bed it bounds
@@ -3084,11 +3080,16 @@ func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, varian
 		var w1: = w * (0.84 + 0.16 * sin(ph + t1 * 4.2))
 		var o0: Array = _lane_offsets(w0)
 		var o1: Array = _lane_offsets(w1)
-		var pairs: Array = [[0, 1, core], [2, 3, 2], [4, 5, 2], [6, 7, 2], [8, 9, 2], [10, 11, 3], [12, 13, 3]]
+		# the two ruts are their own surface now: they were drawn in the same material as the rim,
+		# so a lane had ruts on paper and none on screen
+		var pairs: Array = [[0, 1, core], [2, 3, 4], [4, 5, 4], [6, 7, 2], [8, 9, 2], [10, 11, 3], [12, 13, 3]]
 		for pr in pairs:
 			var i: int = pr[0]
 			var j: int = pr[1]
 			var band: int = pr[2]
+			# _village_infill passes a 4 surface array without the rut layer
+			if band >= lanes.size():
+				band = 2
 			var st: SurfaceTool = lanes[band]
 			var q0: = p0 + side * float(o0[i])
 			var q1: = p0 + side * float(o0[j])
