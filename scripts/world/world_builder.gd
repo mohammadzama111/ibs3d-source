@@ -468,6 +468,8 @@ func _make_materials() -> void :
 	else:
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
+	if OS.get_environment("IBS_VCWHITE") != "":
+		mat_asphalt.albedo_color = Color(1, 1, 1)
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -1404,7 +1406,7 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 		var tone: = 1.0
 		for t in tracks:
 			if absf(float(o) - float(t)) < 0.02:
-				tone = 0.80
+				tone = 0.0 if OS.get_environment("IBS_VCWHITE") != "" else 0.85
 		tones.append(tone)
 	for i in range(pts.size() - 1):
 		var a: = pts[i]
@@ -1629,13 +1631,6 @@ func _build_roads() -> void :
 		_disc(road_skirt_st, nd, 11.6, 0.0045, true)
 		_disc(dirt_st, nd, 9.0, 0.0062, false)
 	_finish_surface(asphalt_st, mat_asphalt, "RoadsAsphalt")
-	_finish_surface(wear_st, mat_road_wear, "RoadsWear")
-	_finish_surface(concrete_st, mat_concrete, "RoadsConcrete")
-	_finish_surface(kerb_face, mat_kerb, "RoadKerbFaces")
-	_finish_surface(kerb_top, mat_footpath, "RoadFootpaths")
-	_finish_surface(road_skirt_st, mat_ground_blend, "RoadDirtSkirt")
-	_finish_surface(road_mid_st, mat_lane_mid, "RoadDirtMid")
-	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
