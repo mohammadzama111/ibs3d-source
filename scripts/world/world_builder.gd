@@ -75,6 +75,8 @@ var _facade_trim: Dictionary = {}
 ## One entry per building placed with a facade: {pos, quads}. A building with 0 quads has no
 ## windows at all, which is the regression that shipped once and nobody caught.
 var window_report: Array = []
+var _last_face_counts: Array = [0, 0, 0, 0]
+var _face_violations: int = 0
 var _frame_mesh: QuadMesh = null
 var _frame_mat: StandardMaterial3D = null
 var _win_mesh: QuadMesh = null
@@ -418,26 +420,33 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
 	if wsize.y < 3.0:
 		return 0
 	var placed: = 0
+	var faces_n: = [0, 0, 0, 0]
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	# face, along-the-wall axis, wall width, HALF DEPTH. The half depth is always positive: the
+	# outward direction is the normal. It used to be negative on the -z and -x faces, and then
+	# n * (half + 0.07) multiplied two negatives and put those quads on the OPPOSITE wall - the two
+	# faces that point away from the road got no windows at all, while the count said 35 each.
 	var faces: = [
 		[Vector3(0, 0, 1), Vector3(1, 0, 0), wsize.x, wsize.z * 0.5],
-		[Vector3(0, 0, -1), Vector3(-1, 0, 0), wsize.x, -wsize.z * 0.5],
+		[Vector3(0, 0, -1), Vector3(-1, 0, 0), wsize.x, wsize.z * 0.5],
 		[Vector3(1, 0, 0), Vector3(0, 0, -1), wsize.z, wsize.x * 0.5],
-		[Vector3(-1, 0, 0), Vector3(0, 0, 1), wsize.z, -wsize.x * 0.5],
+		[Vector3(-1, 0, 0), Vector3(0, 0, 1), wsize.z, wsize.x * 0.5],
 	]
 	# low buildings (village houses, 4 m) used to get no windows at all: the first row started at
 	# 2.4 m and the loop needed a metre and a half above it. Start lower on a short wall.
 	var y0: = 2.4 if wsize.y >= 5.0 else 1.55
 	var y: = y0
 	while y < wsize.y - 1.2:
+		var fi: = -1
 		for f in faces:
+			fi += 1
 			var n: Vector3 = f[0]
 			var u: Vector3 = f[1]
 			var width: float = f[2]
 			var half: float = f[3]
-			var cols: = int(floor((width - 2.0) / 2.9))
-			if cols < 1:
-				continue
+			# a narrow wall (a 4.4 m village house face) still gets one window: rounding down to 0
+			# left three of its four faces bare, which is exactly what the strict gate now flags
+			var cols: = maxi(1, int(floor((width - 2.0) / 2.9)))
 			var span: = float(cols - 1) * 2.9
 			for c in range(cols):
 				var off: = -span * 0.5 + float(c) * 2.9
@@ -446,10 +455,16 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
 				if seed_i % 10 < 3:
 					continue
 				var p_local: Vector3 = u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0)
+				# self-check: a quad must sit OUTSIDE the wall it belongs to. Two negatives in this
+				# expression once put a whole face's windows on the opposite wall and nothing caught it.
+				if n.dot(p_local) <= 0.0:
+					_face_violations += 1
 				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
 				_batcher.add(_win_mesh, _win_mat, xf)
 				placed += 1
+				faces_n[fi] += 1
 		y += 3.15
+	_last_face_counts = faces_n
 	return placed
 
 
@@ -1385,7 +1400,12 @@ func window_failures() -> Array :
 	# every building that ended up with no window quads at all
 	var bad: Array = []
 	for e in window_report:
-		if int(e["quads"]) <= 0:
+		var fc: Array = e["faces"]
+		var empty_face: = false
+		for c in fc:
+			if int(c) <= 0:
+				empty_face = true
+		if int(e["quads"]) <= 0 or empty_face or int(e.get("violations", 0)) > 0:
 			bad.append(e)
 	return bad
 
@@ -1434,7 +1454,8 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 
 	if facade != null:
 		var quads: int = _add_windows(pos + Vector3(0, y_offset, 0) + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * c_offset, yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul)
-		window_report.append({"pos": pos, "quads": quads, "size": size * scale_mul})
+		window_report.append({"pos": pos, "quads": quads, "size": size * scale_mul, "faces": _last_face_counts.duplicate(), "violations": _face_violations})
+		_face_violations = 0
 
 	var body: = StaticBody3D.new()
 	body.set_meta("surface", "concrete")

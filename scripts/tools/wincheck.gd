@@ -31,6 +31,11 @@ func _ready() -> void:
 	print("WINDOWCHECK bare list:")
 	for e in bad:
 		print("WINDOWCHECK   bare2 pos=", e["pos"], " size=", e["size"], " quads=", e["quads"])
+	print("WINDOWCHECK within 40m of the spawn camera (0, 43.15):")
+	for e in all:
+		var p2: Vector3 = e["pos"]
+		if Vector2(p2.x, p2.z).distance_to(Vector2(0, 43.15)) < 40.0:
+			print("WINDOWCHECK   near pos=", p2, " size=", e["size"], " quads=", e["quads"], " faces[+z,-z,+x,-x]=", e["faces"])
 	print("WINDOWCHECK nearest to spawn:")
 	for i in range(mini(10, near.size())):
 		print("WINDOWCHECK   d=", snappedf(near[i][0], 0.1), " pos=", near[i][1], " quads=", near[i][2], " size=", near[i][3])
