@@ -134,6 +134,24 @@ func _build_world() -> void :
 	builder.win_batch.visible = builder.win_batch != null
 	builder.fix_flat_winding()
 	builder.check_all_winding()
+	if OS.get_environment("IBS_ROADDBG") != "":
+		for c in get_children():
+			var mi: = c as MeshInstance3D
+			if mi == null or mi.mesh == null or not String(mi.name).begins_with("RoadsAsphalt"):
+				continue
+			print("ROADDBG %s surfaces=%d override=%s" % [mi.name, mi.mesh.get_surface_count(), str(mi.material_override)])
+			for si in range(mi.mesh.get_surface_count()):
+				var fmt: int = mi.mesh.surface_get_format(si)
+				var has_c: bool = (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0
+				var sm: = mi.mesh.surface_get_material(si)
+				var arr: = mi.mesh.surface_get_arrays(si)
+				var dark: int = 0
+				if has_c and arr[Mesh.ARRAY_COLOR] != null:
+					for col in arr[Mesh.ARRAY_COLOR]:
+						if col.r < 0.95:
+							dark += 1
+				print("ROADDBG   dark_colour_verts=%d" % dark)
+				print("ROADDBG   surf %d colour=%s verts=%d mat=%s vcol=%s" % [si, str(has_c), mi.mesh.surface_get_array_len(si), str(sm.get_instance_id() if sm != null else 0), str((sm as StandardMaterial3D).vertex_color_use_as_albedo if sm is StandardMaterial3D else false)])
 	# Isolation switch for stills: IBS_HIDE=<substring> hides every node whose name contains it, so
 	# a suspect layer can be taken out and the same camera angle shot again. Without this, "which of
 	# these five stacked meshes is the dark band" is a guess.

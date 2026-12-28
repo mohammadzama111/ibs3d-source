@@ -1484,12 +1484,16 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			var o1: = clampf(float(cols[k + 1]), - hw, hw)
 			if o1 - o0 < 0.02:
 				continue
-			var p0: = Vector3(a.x, y, a.z) + n * o0
-			var p1: = Vector3(a.x, y, a.z) + n * o1
-			var p2: = Vector3(b.x, y, b.z) + n * o1
-			var p3: = Vector3(b.x, y, b.z) + n * o0
+			var p0: = Vector3(a.x, a.y + y, a.z) + n * o0
+			var p1: = Vector3(a.x, a.y + y, a.z) + n * o1
+			var p2: = Vector3(b.x, b.y + y, b.z) + n * o1
+			var p3: = Vector3(b.x, b.y + y, b.z) + n * o0
 			var c0: = Color(float(tones[k]), float(tones[k]), float(tones[k]))
 			var c1: = Color(float(tones[k + 1]), float(tones[k + 1]), float(tones[k + 1]))
+			if OS.get_environment("IBS_TRKRED") != "":
+				# paint the columns red: if red never appears, the columns are not on screen at all
+				c0 = Color(1, 0, 0) if OS.get_environment("IBS_TRKALL") != "" else (Color(1, 0, 0) if float(tones[k]) < 0.95 else Color(1, 1, 1))
+				c1 = Color(1, 0, 0) if OS.get_environment("IBS_TRKALL") != "" else (Color(1, 0, 0) if float(tones[k + 1]) < 0.95 else Color(1, 1, 1))
 			st.set_normal(Vector3.UP)
 			# wound the same way as every other ground quad (_wind3), colours travelling with their
 			# vertex: without this the quads came out as back faces and the road material culled
