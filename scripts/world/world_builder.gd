@@ -46,6 +46,10 @@ var _dbg_labels: int = 0
 var _dbg_label_tag: String = OS.get_environment("IBS_PROPLABEL")
 
 const HUMAN_M: float = 1.80
+# A standing crop in December is dry olive, not lawn green; the paler tone is the sun-bleached
+# patch a field always has. Each kataar carries one of these in its vertex colour.
+const CROP_DRY: = Color("#6f7a35")
+const CROP_PALE: = Color("#8d8747")
 
 func _dbg_begin(tag: String) -> void :
 	if not _dbg_on:
@@ -2881,6 +2885,25 @@ func _tuft(st: SurfaceTool, pos: Vector3, h: float, w: float, yaw: float) -> voi
 		_quad(st, pos - d, pos + d, pos + d + up, pos - d + up)
 
 
+func _crop_row(st: SurfaceTool, centre: Vector3, length: float, width: float, height: float, basis: Basis, tone: Color) -> void :
+	# One kataar: a ridge of soil with the crop standing on it. Top face plus two sloped sides, no
+	# end caps (a row's end is under the med or inside the next segment). Explicit normals so the
+	# top stays flat and each sloped side keeps its own shading.
+	var hl: = length * 0.5
+	var hw: = width * 0.5
+	var tw: = hw * 0.55
+	var bl: = [
+		centre + basis * Vector3( - hl, 0.0, - hw), centre + basis * Vector3(hl, 0.0, - hw), 
+		centre + basis * Vector3(hl, 0.0, hw), centre + basis * Vector3( - hl, 0.0, hw), 
+		centre + basis * Vector3( - hl, height, - tw), centre + basis * Vector3(hl, height, - tw), 
+		centre + basis * Vector3(hl, height, tw), centre + basis * Vector3( - hl, height, tw), 
+	]
+	_quad_vcn(st, bl[4], bl[5], bl[6], bl[7], tone, (basis * Vector3.UP).normalized())
+	var side: = tone.darkened(0.07)
+	_quad_vcn(st, bl[0], bl[1], bl[5], bl[4], side, (basis * Vector3(0.0, height, - (hw - tw))).normalized())
+	_quad_vcn(st, bl[2], bl[3], bl[7], bl[6], side, (basis * Vector3(0.0, height, (hw - tw))).normalized())
+
+
 func _med_ridge(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float, axis: int, tone: Color) -> void :
 	# A box with a flat vertical side is the one shape that goes black on this sun angle. A ridge
 	# whose top is inset by `taper` on both sides has two sloped faces, and a sloped face always
@@ -3033,15 +3056,40 @@ func _village_fill() -> void :
 			# 0.55 m base, 0.35 m top, 0.18 m high: a trapezoid, not a pipe
 			_med_run(med_st, tuft_st, c2 + b * Vector3(0, 0.0, d * 0.5 * side), Vector3(w + 0.55, 0.18, 0.55), b, 0.10, 1)
 			_med_run(med_st, tuft_st, c2 + b * Vector3(w * 0.5 * side, 0.0, 0), Vector3(0.55, 0.18, d + 0.55), b, 0.10, 0)
-		# standing crop rows
-		var rows: = int(d / 1.7)
+		# standing crop rows (kataarein)
+		# Flat identical bands at one height and one colour read as a printed grid, not a field. A
+		# real row is a ridge of heaped soil with the crop on it: it has two sloped sides, so it
+		# shades instead of printing; it wanders a few centimetres over its length; it is not the
+		# same width as its neighbour; it dries to a lighter tone in patches; and a farmer leaves
+		# rows out. Each row is three segments so the wander can bend, and a segment occasionally
+		# drops to leave a gap.
+		# 1.7 m apart read as a plantation: at eye height the field was a barcode of planks. A sown
+		# field is 1.1 m apart with a 0.5 m row, so the gaps are what you see and the green is texture.
+		var rows: = int(d / 1.1)
+		var row_h: = 0.11
 		for r2 in range(rows):
-			var z2: float = - d * 0.5 + (float(r2) + 0.5) * 1.7
-			var c0: = c2 + b * Vector3( - w * 0.5 + 0.5, 0.10, z2 - 0.45)
-			var c1: = c2 + b * Vector3(w * 0.5 - 0.5, 0.10, z2 - 0.45)
-			var c3: = c2 + b * Vector3(w * 0.5 - 0.5, 0.10, z2 + 0.45)
-			var c4: = c2 + b * Vector3( - w * 0.5 + 0.5, 0.10, z2 + 0.45)
-			_quad(crop, c0, c1, c3, c4)
+			if rng.randf() < 0.05:
+				continue
+			var z2: float = - d * 0.5 + (float(r2) + 0.5) * 1.1 + rng.randf_range( - 0.10, 0.10)
+			var rw: float = rng.randf_range(0.38, 0.62)
+			# vertex colour is read as linear, same as albedo
+			var tone: Color = CROP_DRY.lerp(CROP_PALE, rng.randf() * rng.randf()).srgb_to_linear()
+			var x0: float = - w * 0.5 + 0.5
+			var x1: float = w * 0.5 - 0.5
+			# a bend every 4-5 m, so a 30 m kataar is not one straight line
+			var segs: = clampi(int((x1 - x0) / 4.5), 2, 8)
+			for s2 in range(segs):
+				if rng.randf() < 0.05:
+					continue
+				var sx0: float = lerpf(x0, x1, float(s2) / float(segs))
+				var sx1: float = lerpf(x0, x1, float(s2 + 1) / float(segs))
+				var wz: float = z2 + rng.randf_range( - 0.09, 0.09)
+				var seg_tone: Color = tone * rng.randf_range(0.94, 1.07)
+				seg_tone.a = 1.0
+				# the row's base ring used to sit exactly on the bed plane, so at distance the two
+				# fought and every row grew a row of black dashes along its foot. 6 mm clear.
+				_crop_row(crop, c2 + b * Vector3((sx0 + sx1) * 0.5, 0.051, wz), sx1 - sx0 + 0.12, rw, 
+					row_h, b, seg_tone)
 
 	# low mud walls on some plot edges, the way a field boundary actually looks
 	for i in range(plots.size()):
@@ -3070,17 +3118,15 @@ func _village_fill() -> void :
 	var tuft_mat: = _mat(Color("#7f8a46"), 0.0, 0.98)
 	tuft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_commit_named(tuft_st, tuft_mat, "VillageMedTufts")
-	crop.generate_normals()
-	var cmesh: = crop.commit()
-	if cmesh.get_surface_count() > 0:
-		# Fasal is green, but not lawn green: a solid #7ba03c next to khaki ground read as the one
-		# neon strip in the frame. Dry olive, the colour of a standing crop in December.
-		cmesh.surface_set_material(0, _mat(Color("#6f7a35"), 0.0, 0.96))
-		var cmi: = MeshInstance3D.new()
-		cmi.name = "VillageCrops"
-		cmi.mesh = cmesh
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(cmi)
+	# Fasal is green, but not lawn green: a solid #7ba03c next to khaki ground read as the one
+	# neon strip in the frame. Dry olive, the colour of a standing crop in December, and each row
+	# carries its own tone in the vertex colour so a field is not one flat slab of green.
+	# Normals are explicit per face (a ridge's sloped side must not be smoothed into its top), so
+	# the commit keeps them instead of regenerating.
+	var crop_mat: = _mat(Color("#ffffff"), 0.0, 0.96)
+	crop_mat.vertex_color_use_as_albedo = true
+	crop_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_commit_named(crop, crop_mat, "VillageCrops", true)
 
 	# cattle near the plots and huts
 	var an: = SurfaceTool.new()
