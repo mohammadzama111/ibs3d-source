@@ -1876,6 +1876,9 @@ func _build_city() -> void :
 			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
 				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))), front_side)
 			_bld_boxes.append([Vector3(px, 0.0, pz), foot, height, path])
+			if OS.get_environment("IBS_BUILDPROBE") != "" and _bld_probe_count < 8:
+				_bld_probe_count += 1
+				print("BUILDPROBE p=(%.2f,0,%.2f) foot=%.2f h=%.2f front=%.0f path=%s" % [px, pz, foot, height, front_side, path.get_file()])
 			var mh: float = _model_height(path, foot)
 			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),
@@ -3148,6 +3151,9 @@ func _model_height(path: String, target_foot: float) -> float :
 	return maxf(3.0, box.size.y * sm)
 
 
+var _bld_probe_count: int = 0
+
+
 func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h: float, idx: int) -> void :
 	# A flat pastel box reads as cardboard no matter how clean its texture is, and the fix cannot be
 	# more texture (that is what produced the moire). These are all cheap boxes: a parapet that
@@ -3170,6 +3176,12 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph, pw), b, conc)
 		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + ph * 0.5, 0), Vector3(pw, ph, foot - pw * 2.0), b, conc)
 
+	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
+	# the roof ends as a flat cut and the building reads as a box with the lid off.
+	for sx5: float in ([ - 1.0, 1.0] if (idx % 2) == 0 else []):
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, conc_d)
+		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, conc_d)
+
 	# cornice above the shop board: the building leans out over the street a little
 	# the cornice used to be foot + 0.6, so at a block corner it hung 0.3 m into empty air as a bright
 	# slab; 0.26 keeps it as a trim on the building instead of a tray sticking out
@@ -3184,6 +3196,20 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# frontage, at a different position each time.
 	var floors: int = maxi(1, int(round(h / 2.9)))
 	var floor_h: float = h / float(floors)
+	# Floor shadow line. A wall that is one pastel panel from the shop board to the parapet has no
+	# storeys in it, which is most of why the block reads as a carton. This is a 12 cm band standing
+	# 10 cm proud at every floor line, all round: thin enough to read as the slab edge and its shadow,
+	# where the old 0.46 m ledge read as a railing running round the building.
+	# SAMPLE GATE: only every other building gets the floor lines and the roof cap until the parent has
+	# seen them side by side. Remove the idx test to put them on the whole city.
+	var sample_on: bool = (idx % 2) == 0
+	for fl2 in range(1, floors) if sample_on else []:
+		var ly2: float = floor_h * float(fl2)
+		if ly2 < 5.45 or ly2 > top - 1.5:
+			continue
+		for sx4: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(0, ly2, sx4 * (half + 0.05)), Vector3(foot + 0.10, 0.12, 0.10), b, conc_d)
+			_box_vc(st, pos + b * Vector3(sx4 * (half + 0.05), ly2, 0), Vector3(0.10, 0.12, foot + 0.10), b, conc_d)
 	for fl in range(1, floors):
 		if rng.randf() < 0.42:
 			continue
@@ -3192,7 +3218,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			continue
 		# which face: the street face most often, sometimes a side
 		var face_sgn: float = 1.0 if rng.randf() < 0.6 else - 1.0
-		var bw: float = foot * rng.randf_range(0.40, 0.62)
+		# A balcony is 2-3 m wide whatever the building is. Scaled off the footprint it came out 8-12 m
+		# wide on a 19 m block: a full floor slab hanging off the wall, which is exactly the "grey slab
+		# floating in the air" that was reported. Capped, it reads as a balcony.
+		var bw: float = clampf(foot * rng.randf_range(0.40, 0.62), 1.9, 3.3)
 		var bx: float = rng.randf_range( - (half - bw * 0.5 - 0.2), (half - bw * 0.5 - 0.2))
 		var bd: float = rng.randf_range(0.85, 1.15)
 		var slab_y: float = fy2
@@ -3207,8 +3236,15 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				Vector3(0.12, 0.88, bd), b, conc.darkened(0.10))
 		# a chhajja over the balcony: a thin concrete eyebrow that throws a shadow line
 		if OS.get_environment("IBS_NOCHHAJJA") == "":
-			_box_vc(st, pos + b * Vector3(bx, slab_y + 2.05, face_sgn * (half + bd * 0.45)), 
-				Vector3(bw + 0.5, 0.12, bd * 1.15), b, conc)
+			# The eyebrow used to be a 12 cm slab reaching bd * 1.15 (over a metre) out of the wall with
+			# nothing under it. It is now 10 cm, 55 cm out, only as wide as the balcony, and it carries
+			# two brackets down to the wall so it reads as built rather than floating.
+			var cj_d: float = minf(bd * 0.55, 0.62)
+			_box_vc(st, pos + b * Vector3(bx, slab_y + 2.05, face_sgn * (half + cj_d * 0.5)), 
+				Vector3(bw + 0.30, 0.10, cj_d), b, conc)
+			for sxe3: float in [ - 1.0, 1.0]:
+				_box_vc(st, pos + b * Vector3(bx + sxe3 * (bw * 0.5 - 0.12), slab_y + 1.92, face_sgn * (half + cj_d * 0.42)), 
+					Vector3(0.11, 0.34, 0.11), b, conc.darkened(0.12))
 		# laundry line under the chhajja: two thin poles and a sagging wire with cloth on it
 		if rng.randf() < 0.55:
 			for sxe2: float in [ - 1.0, 1.0]:
