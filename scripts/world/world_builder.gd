@@ -5857,22 +5857,29 @@ func _build_highway_props() -> void :
 
 
 func _median_hedge() -> void :
-	# A 24 m highway has a median, and an Indian median is a kikar/jhaadi strip, not a painted
-	# line. Without it the two carriageways read as one 24 m runway from the saddle. Built as short
-	# clumps with gaps, so it reads as a hedge and not as a wall, and cheap enough for the phone.
+	# A 24 m highway has a median, and an Indian median is a jhaadi strip, not a painted line.
+	# Each clump is THREE offset boxes at different yaws and heights, not one: a single box reads as
+	# a green peanut - smooth silhouette, one tone, no leaves. Three facets give it an angular edge,
+	# a darker base and a lighter top, and the clumps are short with wide gaps so they read as
+	# separate bushes instead of a wall.
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng2: = RandomNumberGenerator.new()
 	rng2.seed = 7717
 	var z: float = 470.0
 	while z < 1400.0:
-		var run: = rng2.randf_range(3.0, 6.0)
-		var h: = rng2.randf_range(0.55, 0.95)
-		var w: = rng2.randf_range(0.55, 0.85)
-		var tone: = Color(0.30, 0.40, 0.22).lerp(Color(0.42, 0.52, 0.28), rng2.randf())
-		_box_vc(st, Vector3(rng2.randf_range( - 0.15, 0.15), h * 0.5 + 0.03, z + run * 0.5), 
-			Vector3(w, h, run), Basis(Vector3.UP, rng2.randf_range( - 0.06, 0.06)), tone)
-		z += run + rng2.randf_range(1.2, 3.4)
+		var run: = rng2.randf_range(1.4, 2.6)
+		var tall: = rng2.randf_range(0.55, 1.15)
+		var base: = Color(0.255, 0.305, 0.185).lerp(Color(0.335, 0.375, 0.215), rng2.randf())
+		for k in range(3):
+			var hh: = tall * rng2.randf_range(0.45, 0.75)
+			var ww: = rng2.randf_range(0.42, 0.70)
+			var off: = Vector3(rng2.randf_range( - 0.30, 0.30), hh * 0.5 + 0.02 + float(k) * tall * 0.22, 
+				rng2.randf_range( - 0.35, 0.35))
+			var tone: = base.darkened(0.16 - 0.08 * float(k))
+			_box_vc(st, Vector3(0, 0, z + run * 0.5) + off, Vector3(ww, hh, run * rng2.randf_range(0.6, 1.0)), 
+				Basis(Vector3.UP, rng2.randf_range(0.0, TAU)), tone)
+		z += run + rng2.randf_range(2.0, 4.2)
 	# a kerbed soil strip under the hedge, so the clumps do not float on asphalt
 	var kerb: = SurfaceTool.new()
 	kerb.begin(Mesh.PRIMITIVE_TRIANGLES)
