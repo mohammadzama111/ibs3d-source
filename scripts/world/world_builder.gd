@@ -3886,7 +3886,7 @@ func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float, at_x
 	_bike_wheel(st, front_hub, r, 0.045, wside, tyre, rim)
 	_bike_wheel(st, rear_hub, r, 0.045, wside, tyre, rim)
 	var bb: Vector3 = base + b * Vector3(0, 0.30, 0.0)
-	var saddle: Vector3 = base + b * Vector3(0, 0.86, - 0.28)
+	var saddle: Vector3 = base + b * Vector3(0, 0.90, - 0.28)
 	var head: Vector3 = base + b * Vector3(0, 0.92, 0.40)
 	# frame: seat tube, down tube, and either the top tube (roadster) or the step-through curve
 	_bar(st, bb, saddle, 0.045, c)
@@ -3916,15 +3916,18 @@ func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float, at_x
 		_box_vc(st, head + b * Vector3(sx * 0.26, 0.06, 0), Vector3(0.07, 0.05, 0.05), b, dark)
 	# chainring, cranks and pedals: one pedal down at the ground, one up, the way a standing
 	# cycle always is
-	_wheel(st, bb, 0.105, 0.02, wside, steel, 14)
+	# the drive side sits 5 cm outboard of the frame, the way a real chainring does: built on the
+	# frame centre line it disappeared behind the down tube and seat tube from the side
+	var drive: Vector3 = bb + wside * Vector3(0, 0, 0.055)
+	_wheel(st, drive, 0.115, 0.03, wside, Color("#7d8388"), 18)
 	for k in range(2):
 		var ang: float = deg_to_rad(35.0 + 180.0 * float(k))
-		var pedal_at: Vector3 = bb + wside * Vector3(cos(ang) * 0.17, sin(ang) * 0.17, 0)
-		_bar(st, bb, pedal_at, 0.03, steel)
-		_box_vc(st, pedal_at + b * Vector3(0.03, 0, 0), Vector3(0.10, 0.03, 0.07), b, dark)
+		var pedal_at: Vector3 = drive + wside * Vector3(cos(ang) * 0.19, sin(ang) * 0.19, 0)
+		_bar(st, drive, pedal_at, 0.042, steel)
+		_box_vc(st, pedal_at + b * Vector3(0.05, 0, 0), Vector3(0.13, 0.04, 0.09), b, dark)
 	# chain: two runs from the chainring to the rear hub
-	_bar(st, bb + wside * Vector3(0, 0.10, 0), rear_hub + wside * Vector3(0, 0.05, 0), 0.025, Color("#3a3d40"))
-	_bar(st, bb - wside * Vector3(0, 0.10, 0), rear_hub - wside * Vector3(0, 0.05, 0), 0.025, Color("#3a3d40"))
+	_bar(st, drive + wside * Vector3(0, 0.11, 0), rear_hub + wside * Vector3(0, 0.055, 0.055), 0.025, Color("#3a3d40"))
+	_bar(st, drive - wside * Vector3(0, 0.11, 0), rear_hub - wside * Vector3(0, 0.055, 0.055), 0.025, Color("#3a3d40"))
 	# mudguards over both wheels: three short bars each, hugging the tyre at r + 0.05
 	for hub: Vector3 in [front_hub, rear_hub]:
 		for k in range(3):
