@@ -81,7 +81,9 @@ var _last_face_counts: Array = [0, 0, 0, 0]
 var _face_violations: int = 0
 var _frame_mesh: QuadMesh = null
 # window trim: sills, chhajjas and reveals for every window quad, all in one vertex-coloured mesh
-var _win_trim_st: SurfaceTool = null
+var _trim_box: BoxMesh = null
+var _trim_mat: StandardMaterial3D = null
+var _trim_shade_mat: StandardMaterial3D = null
 var _win_bld_n: int = 0
 var _frame_mat: StandardMaterial3D = null
 var _win_mesh: QuadMesh = null
@@ -625,25 +627,33 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 	# A window quad floating 7 cm off a flat wall reads as a dark sticker, because nothing around it
 	# changes depth. Four pieces give it a reveal: a sill under it, a chhajja over it, and two jambs
 	# plus a lintel standing proud of the wall, so the glass sits in a shadowed opening.
-	if _win_trim_st == null:
-		_win_trim_st = SurfaceTool.new()
-		_win_trim_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The trim used to be one merged mesh for the whole city, so it never culled: 883k primitives
+	# submitted every frame whichever way the camera faced. It is now five unit boxes per window
+	# added to the instance batcher as CULLABLE, so it splits into 60 m cells with a distance cutoff
+	# exactly like the vegetation and stops being drawn once the building is far away.
+	if _trim_box == null:
+		_trim_box = BoxMesh.new()
+		_trim_box.size = Vector3.ONE
+		# Cement, not white plastic: #c9c2b3 read as a bright white frame on red plaster.
+		_trim_mat = StandardMaterial3D.new()
+		_trim_mat.albedo_color = Color("#b6ad9c")
+		_trim_mat.roughness = 0.9
+		_trim_shade_mat = StandardMaterial3D.new()
+		_trim_shade_mat.albedo_color = Color("#8b8476")
+		_trim_shade_mat.roughness = 0.9
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
-	# Cement, not white plastic: the first trim was #c9c2b3 and on a red plaster wall it read as a
-	# bright white frame, too clean for a UP facade. A warmer, duller grey sits on red, blue and cream
-	# alike, because it is the colour a chhajja actually gets.
-	var sill: = Color("#b6ad9c")
-	var shade: = Color("#8b8476")
-	# sill: 20 cm wider than the window, 10 cm thick, standing 6 cm out from the wall
-	_win_trim_st.set_uv(Vector2.ZERO)
-	_box_vc(_win_trim_st, base + bb * Vector3(0, - win_h * 0.5 - 0.05, 0.05), Vector3(win_w + 0.20, 0.10, 0.30), bb, sill)
-	# chhajja: a 9 cm eyebrow 26 cm wider than the window, 42 cm deep, so it throws a shadow down the glass
-	_box_vc(_win_trim_st, base + bb * Vector3(0, win_h * 0.5 + 0.11, 0.13), Vector3(win_w + 0.26, 0.09, 0.42), bb, shade)
-	# jambs and lintel: the reveal itself, 10 cm proud of the wall
-	for sxw: float in [ - 1.0, 1.0]:
-		_box_vc(_win_trim_st, base + bb * Vector3(sxw * (win_w * 0.5 + 0.05), 0, 0.02), Vector3(0.10, win_h + 0.04, 0.16), bb, sill)
-	_box_vc(_win_trim_st, base + bb * Vector3(0, win_h * 0.5 + 0.02, 0.02), Vector3(win_w + 0.20, 0.10, 0.16), bb, sill)
+	var pieces: = [
+		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_mat],
+		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_shade_mat],
+		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(- (win_w * 0.5 + 0.05), 0, 0.02), _trim_mat],
+		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(win_w * 0.5 + 0.05, 0, 0.02), _trim_mat],
+		[Vector3(win_w + 0.20, 0.10, 0.16), Vector3(0, win_h * 0.5 + 0.02, 0.02), _trim_mat],
+	]
+	for pc in pieces:
+		var sz: Vector3 = pc[0]
+		var xf: = Transform3D(bb * Basis.from_scale(sz), base + bb * (pc[1] as Vector3))
+		_batcher.add(_trim_box, pc[2], xf, true)
 
 
 func _make_facades() -> void :
@@ -1944,8 +1954,7 @@ func _build_city() -> void :
 		shop_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_finish_surface(awn_st, mat_vc, "CityAwnings")
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
-	if _win_trim_st != null:
-		_finish_surface(_win_trim_st, mat_vc, "CityWindowTrim")
+
 	if _grime_st != null:
 		if OS.get_environment("IBS_NOGRIME") == "":
 			_finish_surface(_grime_st, mat_grime, "CityWallGrime")

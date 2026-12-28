@@ -5,6 +5,8 @@ extends RefCounted
 
 
 var _groups: Dictionary = {}
+# groups that should be split into distance-culled cells even though they are not vegetation
+var _cull: Dictionary = {}
 # stable per-run numbering for textures that carry no resource path: an object id can be reused
 # after the object is freed, so two different textures could collide and merge two props that only
 # look alike by accident - which is exactly what made the batch count differ between runs.
@@ -56,12 +58,14 @@ func _batch_key(mesh: Mesh, material: Material) -> String:
 	return mp + "||" + ms
 
 
-func add(mesh: Mesh, material: Material, xform: Transform3D) -> void :
+func add(mesh: Mesh, material: Material, xform: Transform3D, cull: bool = false) -> void :
 	if mesh == null:
 		return
 	var key: = _batch_key(mesh, material)
 	if not _groups.has(key):
 		_groups[key] = {"mesh": mesh, "material": material, "xforms": []}
+	if cull:
+		_cull[key] = true
 	_groups[key]["xforms"].append(xform)
 
 
@@ -202,9 +206,10 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		# 783 -> 667, primitives -42%) but it has to be redone on a deterministic grid before it can
 		# ship; a reproducible world is worth more than the saving.
 		var mp: = String(g["mesh"].resource_path).to_lower()
-		if xforms.size() > 16 and (mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
+		if xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
 			made += _split_cull(parent, mmi, g["mesh"], xforms, mat, shadows)
 	_groups.clear()
+	_cull.clear()
 	return made
 
 
