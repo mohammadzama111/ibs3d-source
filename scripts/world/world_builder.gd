@@ -6646,10 +6646,14 @@ func _ghat_embankment() -> void :
 		# follow a 5 m fill slope: matching the height FUNCTION at the toe left a slit between the
 		# slope and the drawn ground (magenta clear proved it was a hole). Run the slope well past
 		# the toe and bury its bottom edge in the ground instead of meeting it.
-		var o0: = p0 + down * 8.5
-		var o1: = p1 + down * 8.5
-		var g0: = minf(_ghat_bench_height(o0.x, o0.z, WorldLayout.mountain_height(o0.x, o0.z)), p0.y - 2.6)
-		var g1: = minf(_ghat_bench_height(o1.x, o1.z, WorldLayout.mountain_height(o1.x, o1.z)), p1.y - 2.6)
+		# A perfectly straight toe line is what the eye catches, not the colour. Wander the toe
+		# distance and its depth with a per-point hash so the slope ends in a ragged edge.
+		var w0: = _vn2(p0.x * 0.33, p0.z * 0.33, 91)
+		var w1: = _vn2(p1.x * 0.33, p1.z * 0.33, 91)
+		var o0: = p0 + down * (8.5 + 1.3 * w0)
+		var o1: = p1 + down * (8.5 + 1.3 * w1)
+		var g0: = minf(_ghat_bench_height(o0.x, o0.z, WorldLayout.mountain_height(o0.x, o0.z)), p0.y - 2.6 + 0.55 * w0)
+		var g1: = minf(_ghat_bench_height(o1.x, o1.z, WorldLayout.mountain_height(o1.x, o1.z)), p1.y - 2.6 + 0.55 * w1)
 		if p0.y - g0 < 0.05 and p1.y - g1 < 0.05:
 			continue
 		var a: = p0 + down * 4.9
@@ -6687,6 +6691,18 @@ func _ghat_embankment() -> void :
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
+	# same 2.5 m tile as the cut face, world-space UVs (same trick: SurfaceTool rejects set_uv
+	# after its format is fixed, so the UVs go on the finished arrays).
+	var earr: = mesh.surface_get_arrays(0)
+	var evv: PackedVector3Array = earr[Mesh.ARRAY_VERTEX]
+	var euv: = PackedVector2Array()
+	euv.resize(evv.size())
+	for i in range(evv.size()):
+		euv[i] = Vector2((evv[i].x * 0.8 + evv[i].z * 0.6) / 2.5, evv[i].y / 2.5)
+	earr[Mesh.ARRAY_TEX_UV] = euv
+	var emesh: = ArrayMesh.new()
+	emesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, earr)
+	mesh = emesh
 	if OS.get_environment("IBS_EMBDBG") == "1":
 		var arr: = mesh.surface_get_arrays(0)
 		var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -6704,6 +6720,9 @@ func _ghat_embankment() -> void :
 	# fill slope rendered almost black (the same trap the cut face hit).
 	mat.albedo_color = Color(1.0, 1.0, 1.0)
 	mat.vertex_color_use_as_albedo = true
+	var etex: = load("res://assets/tex/rock_tile_256.png")
+	if etex != null:
+		mat.albedo_texture = etex
 	mesh.surface_set_material(0, mat)
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatEmbankment"
