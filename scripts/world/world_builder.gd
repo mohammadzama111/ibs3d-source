@@ -97,6 +97,7 @@ var _mat_cache: Dictionary = {}
 
 
 var mat_road_wear: StandardMaterial3D
+var mat_rut: StandardMaterial3D
 var mat_asphalt: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
 var mat_slab: StandardMaterial3D
@@ -467,6 +468,8 @@ func _make_materials() -> void :
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
 	mat_road_wear = _mat(Color("#31363d"), 0.0, 0.72)
+	# a rut in a kachcha lane is damp, compacted soil, not asphalt: brown, not blue-grey
+	mat_rut = _mat(Color("#6b5334"), 0.0, 0.98)
 	# the band quads are emitted as flat ribbons over a curving centre line, so their winding flips
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1310,6 +1313,8 @@ func _build_roads() -> void :
 	road_skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wear_st: = SurfaceTool.new()
 	wear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ruts_st: = SurfaceTool.new()
+	ruts_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# per-slab tone: one quad per concrete slab, tinted a few percent either way
 	var slab_st: = SurfaceTool.new()
 	slab_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1378,6 +1383,11 @@ func _build_roads() -> void :
 				_ribbon_mitre(target, run, hw, yo + 0.002)
 				# pahiyon ka gehra track: two worn strips down the middle of the road
 				_ribbon_mitre(target, run, hw * 0.62, yo + 0.0026)
+				# A kachcha lane is not a brown carpet: every village lane on earth has two ruts
+				# where the same wheels go year after year, and the middle and edges stay high.
+				# Two 0.56 m ruts at half the half-width, 2 mm under the joints.
+				for sgn in [ - 1.0, 1.0]:
+					_wear_band(ruts_st, run, hw, sgn * hw * 0.52, 0.28, yo + 0.0044)
 		else:
 			_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
 
@@ -1401,6 +1411,7 @@ func _build_roads() -> void :
 			# concrete reads as a runway with a village dropped beside it.
 			if kind == "village" and surface == "concrete":
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
+				_edge_bites(dirt_st, samples, float(road["width"]) * 0.5, 0.024)
 				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026, slab_st)
 				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.028)
 				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
@@ -1450,6 +1461,7 @@ func _build_roads() -> void :
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
+	_finish_surface(ruts_st, mat_rut, "LaneRuts")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
@@ -1488,6 +1500,37 @@ func _road_patches(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float
 				var uy: = nrm * cos(ang) - dir * sin(ang)
 				_quad(st, c - ux * l - uy * wd, c + ux * l - uy * wd, c + ux * l + uy * wd, c - ux * l + uy * wd)
 			t += rng.randf_range(3.5, 7.5)
+
+
+func _edge_bites(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+	# A laid slab edge is never a ruler line: mitti spills over it, corners break off and the
+	# patti creeps onto the slab. Bites of dirt along the edge are what say the road has been
+	# there a while, and they cost two triangles each.
+	for i in range(pts.size() - 1):
+		var a: = pts[i]
+		var b: = pts[i + 1]
+		var d: = (b - a)
+		d.y = 0.0
+		var seg: = d.length()
+		if seg < 0.01:
+			continue
+		var dir: = d / seg
+		var n: = Vector3( - dir.z, 0.0, dir.x)
+		var t: float = rng.randf_range(0.8, 5.0)
+		while t < seg - 1.0:
+			if rng.randf() < 0.62:
+				var sgn: float = 1.0 if rng.randf() < 0.5 else - 1.0
+				var depth: float = rng.randf_range(0.12, 0.42)
+				var ln: float = rng.randf_range(0.5, 1.5)
+				var e0: float = hw - 0.02
+				var e1: float = hw - depth
+				var pa: Vector3 = a + dir * t + n * (sgn * e0) + Vector3(0, y, 0)
+				var pb: Vector3 = a + dir * (t + ln) + n * (sgn * e0) + Vector3(0, y, 0)
+				var pc: Vector3 = a + dir * (t + ln * 0.85) + n * (sgn * e1) + Vector3(0, y, 0)
+				var pd: Vector3 = a + dir * (t + ln * 0.15) + n * (sgn * e1) + Vector3(0, y, 0)
+				st.set_uv(Vector2.ZERO)
+				_quad(st, pa, pb, pc, pd)
+			t += rng.randf_range(2.5, 8.0)
 
 
 func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float, slab_st: SurfaceTool = null) -> void :
@@ -2807,14 +2850,26 @@ func _village_fill() -> void :
 	var crop: = SurfaceTool.new()
 	crop.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spoke: = TAU / 7.0
+	# A khet never sits on a rasta. The rings put plots wherever the spoke fell, and a plot whose
+	# bed crossed a lane painted its 0.10 crop rows straight over the lane surface - green stripes
+	# across the road, which is the same "outside its support" fault as a hoarding in the sky.
+	var lane_pts: PackedVector3Array = PackedVector3Array()
+	for rd in WorldLayout.roads():
+		if String(rd["name"]) == "Village Lanes":
+			lane_pts = rd["points"]
 	var plots: Array = []
 	for ring in [64.0, 104.0, 146.0]:
 		for k in range(7):
 			var a: = spoke * float(k) + 0.4 + spoke * 0.5
 			var r: float = ring + rng.randf_range( - 7.0, 7.0)
 			var c: = centre + Vector3(cos(a) * r, 0.0, sin(a) * r * 0.78)
-			plots.append({"c": c, "yaw": rad_to_deg(a) + 90.0, 
-				"w": rng.randf_range(26.0, 34.0), "d": rng.randf_range(20.0, 26.0)})
+			var pw: float = rng.randf_range(26.0, 34.0)
+			var pdp: float = rng.randf_range(20.0, 26.0)
+			# lane half width 1.6, plus the plot's own half diagonal, plus the med and a metre of
+			# kachcha edge, so the bed and its boundary wall both stay off the lane
+			if lane_pts.size() >= 2 and _poly_dist(c, lane_pts) < maxf(pw, pdp) * 0.5 + 3.6:
+				continue
+			plots.append({"c": c, "yaw": rad_to_deg(a) + 90.0, "w": pw, "d": pdp})
 	for p in plots:
 		var c2: Vector3 = p["c"]
 		var yaw: float = float(p["yaw"])
