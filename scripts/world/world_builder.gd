@@ -6339,6 +6339,28 @@ func _hash01(i: int, salt: int) -> float :
 	return float(h & 0xFFFFFF) / 16777215.0
 
 
+func _hash2(ix: int, iy: int, salt: int) -> float :
+	var h: int = (ix * 374761393 + iy * 668265263 + salt * 40503) & 0x7FFFFFFF
+	h = h ^ (h >> 13)
+	h = (h * 1274126177) & 0x7FFFFFFF
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFFFF) / 16777215.0
+
+
+func _vn2(a: float, b: float, salt: int) -> float :
+	var ia: float = floor(a)
+	var ib: float = floor(b)
+	var ta: float = a - ia
+	var tb: float = b - ib
+	var ka: float = ta * ta * (3.0 - 2.0 * ta)
+	var kb: float = tb * tb * (3.0 - 2.0 * tb)
+	var v00: = _hash2(int(ia), int(ib), salt)
+	var v10: = _hash2(int(ia) + 1, int(ib), salt)
+	var v01: = _hash2(int(ia), int(ib) + 1, salt)
+	var v11: = _hash2(int(ia) + 1, int(ib) + 1, salt)
+	return lerpf(lerpf(v00, v10, ka), lerpf(v01, v11, ka), kb)
+
+
 func _vn(s: float, salt: int) -> float :
 	var fi: float = floor(s / 6.0)
 	var t: float = s / 6.0 - fi
@@ -6399,72 +6421,76 @@ func _ghat_rock_cut() -> void :
 		# tilted a few degrees and their boundaries break up along the road, and every bed is made
 		# of separate blocks whose faces sit at different angles. Without those three things the
 		# face renders as a precast concrete panel whatever colour it is.
+		# The block-stack model could never read as rock: every piece had straight edges and a flat
+		# face, so whatever the colours it looked like tiles or a picket fence. A cut rock face is
+		# ONE surface. Subdivide it every metre along the road and every fifth of its height, then
+		# push each vertex out along its normal by noise: the edges stop being straight, no block
+		# exists to look like a tile, the beds show as tone and offset bands inside the surface, and
+		# the unevenness that bumpiness would have added comes with it.
 		var outn: = Vector3( - left.x * sg, 0.0, - left.z * sg).normalized()
 		var s0: = float(i) * 6.0
-		var hb0: = h0 * (0.86 + 0.52 * _vn(s0, 11))
-		var hb1: = h1 * (0.86 + 0.52 * _vn(s0 + 6.0, 11))
-		var base0: = b0.y - 0.95
-		var base1: = b1.y - 0.95
-		var bands: = [
-			[0.0, 0.17, 0.88], [0.17, 0.35, 1.14], [0.35, 0.52, 0.94],
-			[0.52, 0.70, 1.18], [0.70, 0.86, 0.96], [0.86, 1.0, 1.08]]
-		var bidx: int = 0
-		for bd in bands:
-			var f0: float = bd[0]
-			var f1: float = bd[1]
-			var shade: float = bd[2]
-			# each bed is cut into blocks at different places along the road, so no vertical joint
-			# runs the whole height of the face
-			var shift: = _hash01(bidx, 71) * 0.34
-			var cuts: Array = [0.0, shift, shift + 0.34, 1.0]
-			for pc in range(3):
-				var u0: float = cuts[pc]
-				var u1: float = cuts[pc + 1]
-				if u1 - u0 < 0.05:
-					continue
-				var um: = (u0 + u1) * 0.5
-				var ang: = (_vn(s0 + um * 6.0, 91) - 0.5) * 0.30
-				var til: = (_vn(s0 + um * 6.0, 103) - 0.5) * 0.24
-				var n2: = outn.rotated(Vector3.UP, ang) + Vector3.UP * til
-				n2 = n2.normalized()
-				var yf: Callable = func(u: float, f: float) -> float:
-					var tilt: = (_vn(s0 + u * 6.0, 31 + bidx) - 0.5) * 0.22
-					var ff: = clampf(f + tilt, 0.0, 1.0)
-					return lerpf(base0, base1, u) + lerpf(hb0, hb1, u) * ff
-				var qa: = Vector3.ZERO
-				var qb: = Vector3.ZERO
-				var qc: = Vector3.ZERO
-				var qd: = Vector3.ZERO
-				for kk in range(2):
-					var uu: = u0 if kk == 0 else u1
+		var test_only: = OS.get_environment("IBS_CUTTEST") == "1"
+		if test_only and (i < 60 or i > 62):
+			continue
+		var hb0: = h0 * (0.94 + 0.24 * _vn(s0, 11))
+		var hb1: = h1 * (0.94 + 0.24 * _vn(s0 + 6.0, 11))
+		var cols: int = 6
+		var rows: int = 9
+		for cj in range(cols):
+			var u0: = float(cj) / float(cols)
+			var u1: = float(cj + 1) / float(cols)
+			for rj in range(rows):
+				var f0: = float(rj) / float(rows)
+				var f1: = float(rj + 1) / float(rows)
+				var vs: Array = []
+				for cc in [[u0, f0], [u1, f0], [u1, f1], [u0, f1]]:
+					var uu: float = cc[0]
+					var ff: float = cc[1]
 					var bx: = lerpf(b0.x, b1.x, uu)
 					var bz: = lerpf(b0.z, b1.z, uu)
-					var lean: = lerpf(hb0, hb1, uu) * 0.17
-					# proud is a function of position, not of the block, so two neighbouring blocks
-					# share the same offset at the joint and no gap opens between them
-					var proud: = 0.02 + 0.07 * _vn(s0 + uu * 6.0, 47)
-					var ya: float = yf.call(uu, f0)
-					var yb: float = yf.call(uu, f1)
-					var o0: = proud + lean * f0
-					var o1: = proud + lean * f1
-					var pa: = Vector3(bx + outn.x * o0, ya, bz + outn.z * o0)
-					var pb: = Vector3(bx + outn.x * o1, yb, bz + outn.z * o1)
-					if kk == 0:
-						qa = pa
-						qd = pb
-					else:
-						qb = pa
-						qc = pb
-				if (qb - qa).cross(qc - qa).dot(n2) > 0.0:
-					var tmp: = qb
-					qb = qd
-					qd = tmp
-				var tv: = 0.82 + 0.36 * _vn(s0 + um * 6.0, 137)
-				var bc: = Color("#8b8d84") * (shade * tv)
+					var hh: = lerpf(hb0, hb1, uu)
+					var sl: = s0 + uu * 6.0
+					# beds: the height is split into ledges whose boundaries wander along the road,
+					# so the strata read as beds of rock rather than a painted stripe
+					var ledge_j: = 0.05 * (_vn2(sl * 0.35, ff * 6.0, 5) - 0.5)
+					var ledge: = ff + ledge_j
+					var y: = lerpf(b0.y, b1.y, uu) - 0.95 + hh * ledge
+					var disp: = 0.085 * (_vn2(sl * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, ff * 11.0, 33) - 0.5)
+					disp += 0.05 * (fmod(ledge * 6.0, 1.0) - 0.5)
+					var off: = 0.03 + hh * 0.17 * ff + disp
+					vs.append(Vector3(bx + outn.x * off, y, bz + outn.z * off))
+				var um2: = (u0 + u1) * 0.5
+				var fm2: = (f0 + f1) * 0.5
+				var sl2: = s0 + um2 * 6.0
+				var hh2: = lerpf(hb0, hb1, um2)
+				# strata: six beds of rock, each a slightly different tone, with the bed boundaries
+				# wandering along the road so they never read as a painted stripe
+				var bedv: = fm2 + 0.05 * (_vn2(sl2 * 0.35, fm2 * 6.0, 5) - 0.5)
+				var bedi: int = int(floor(bedv * 6.0))
+				var bed_tone: = 0.90 + 0.20 * _hash01(bedi, 301)
+				var tone: = bed_tone * (1.0 + 0.045 * (_vn2(sl2 * 0.5, fm2 * 4.0, 7) - 0.5))
+				tone += 0.04 * (_vn2(sl2 * 0.16, fm2 * 1.6, 13) - 0.5)
+				var bc: = Color("#8d8880") * tone
 				bc.a = 1.0
 				bc = bc.srgb_to_linear()
-				_quad_vcn(st, qa, qb, qc, qd, bc, n2)
-			bidx += 1
+				# the face is shaded by its own bumpiness: tilt the normal by the local slope of the
+				# displacement in both directions, so beds and lumps catch light instead of the whole
+				# face sitting at one flat tone. A leaning face also catches sky, which a plumb one
+				# never does.
+				var d_here: = 0.085 * (_vn2(sl2 * 0.75, fm2 * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl2 * 2.3, fm2 * 11.0, 33) - 0.5)
+				var d_up: = 0.085 * (_vn2(sl2 * 0.75, (fm2 + 0.12) * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl2 * 2.3, (fm2 + 0.12) * 11.0, 33) - 0.5)
+				var d_right: = 0.085 * (_vn2((sl2 + 0.6) * 0.75, fm2 * 4.5, 21) - 0.5) + 0.02 * (_vn2((sl2 + 0.6) * 2.3, fm2 * 11.0, 33) - 0.5)
+				var slope_v: = (d_up - d_here) / (0.12 * hh2 + 0.001)
+				var slope_u: = (d_right - d_here) / 0.6
+				var nrm: = (outn + Vector3.UP * (0.30 + clampf(slope_v, -0.5, 0.5))).normalized()
+				nrm = nrm.rotated(Vector3.UP, clampf(slope_u, -0.35, 0.35))
+				# Godot's front face is the opposite of the cross product of this vertex order, so
+				# swap the far corners to keep the face pointing at the road instead of at the hill
+				if (vs[1] - vs[0]).cross(vs[2] - vs[0]).dot(nrm) > 0.0:
+					var tvv: Vector3 = vs[1]
+					vs[1] = vs[3]
+					vs[3] = tvv
+				_quad_vcn(st, vs[0], vs[1], vs[2], vs[3], bc, nrm)
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
@@ -6479,6 +6505,11 @@ func _ghat_rock_cut() -> void :
 		var ab: = mesh.get_aabb()
 		print("CUTDBG aabb=", ab.position, " size=", ab.size, " segs=", hs.size())
 		var probe: = Vector2(190.0, -1120.0)
+		var penv: = OS.get_environment("IBS_CUTPROBE")
+		if penv != "":
+			var pp: = penv.split(",")
+			if pp.size() == 2:
+				probe = Vector2(float(pp[0]), float(pp[1]))
 		var bd: float = 1e9
 		var bi: int = 0
 		for i in range(pts.size() - 1):
