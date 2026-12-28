@@ -528,10 +528,9 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 		return 0
 	var placed: = 0
 	var faces_n: = [0, 0, 0, 0]
-	# SAMPLE GATE: every other building gets the window dressing until the parent has seen it. Remove
-	# the modulo to put sills and chhajjas on the whole city.
+	# Approved by the parent on a before/after pair: every window gets a sill, a chhajja and a reveal.
 	_win_bld_n += 1
-	var trim_on: bool = (_win_bld_n % 2) == 0
+	var trim_on: bool = true
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	# face, along-the-wall axis, wall width, HALF DEPTH. The half depth is always positive: the
 	# outward direction is the normal. It used to be negative on the -z and -x faces, and then
@@ -631,8 +630,11 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 		_win_trim_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
-	var sill: = Color("#c9c2b3")
-	var shade: = Color("#9a9384")
+	# Cement, not white plastic: the first trim was #c9c2b3 and on a red plaster wall it read as a
+	# bright white frame, too clean for a UP facade. A warmer, duller grey sits on red, blue and cream
+	# alike, because it is the colour a chhajja actually gets.
+	var sill: = Color("#b6ad9c")
+	var shade: = Color("#8b8476")
 	# sill: 20 cm wider than the window, 10 cm thick, standing 6 cm out from the wall
 	_win_trim_st.set_uv(Vector2.ZERO)
 	_box_vc(_win_trim_st, base + bb * Vector3(0, - win_h * 0.5 - 0.05, 0.05), Vector3(win_w + 0.20, 0.10, 0.30), bb, sill)
@@ -3213,7 +3215,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 
 	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
 	# the roof ends as a flat cut and the building reads as a box with the lid off.
-	for sx5: float in ([ - 1.0, 1.0] if (idx % 2) == 0 else []):
+	for sx5: float in [ - 1.0, 1.0]:
 		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, conc_d)
 		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, conc_d)
 
@@ -3235,9 +3237,8 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# storeys in it, which is most of why the block reads as a carton. This is a 12 cm band standing
 	# 10 cm proud at every floor line, all round: thin enough to read as the slab edge and its shadow,
 	# where the old 0.46 m ledge read as a railing running round the building.
-	# SAMPLE GATE: only every other building gets the floor lines and the roof cap until the parent has
-	# seen them side by side. Remove the idx test to put them on the whole city.
-	var sample_on: bool = (idx % 2) == 0
+	# Approved by the parent on a before/after pair: floor lines and the roof cap are on every building.
+	var sample_on: bool = true
 	for fl2 in range(1, floors) if sample_on else []:
 		var ly2: float = floor_h * float(fl2)
 		if ly2 < 5.45 or ly2 > top - 1.5:
