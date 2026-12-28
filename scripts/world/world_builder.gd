@@ -466,7 +466,9 @@ func _make_materials() -> void :
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
 	mat_slab.vertex_color_use_as_albedo = true
-	# the overlay quads are emitted in whichever order the road runs, so no back-face cull
+	# the overlay quads are emitted in whichever order the road runs - the winding is normalised in
+	# _wind3 instead of drawing both faces, because a back face shades from its flipped normal and
+	# that is what painted dark lines across the slab.
 	mat_slab.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
@@ -1701,7 +1703,7 @@ func _ribbon_mitre(st: SurfaceTool, pts: PackedVector3Array, half_width: float, 
 		var b: Vector3 = pts[i] - lefts[i] + Vector3(0, y, 0)
 		var c: Vector3 = pts[i + 1] - lefts[i + 1] + Vector3(0, y, 0)
 		var d: Vector3 = pts[i + 1] + lefts[i + 1] + Vector3(0, y, 0)
-		for v in [a, c, b, a, d, c]:
+		for v in _wind3(a, c, b) + _wind3(a, d, c):
 			st.set_uv(Vector2(v.x * uv_scale, v.z * uv_scale))
 			st.add_vertex(v)
 
@@ -1734,12 +1736,30 @@ func _disc(st: SurfaceTool, c: Vector3, r: float, y: float, grass: bool) -> void
 			_tri_flat(st, c, p0, p1, y)
 
 
+func _dump_meshes() -> void :
+	if OS.get_environment("IBS_DUMPMESH") == "":
+		return
+	for c in root.get_children():
+		var mi: = c as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var a: = mi.get_aabb()
+		var g: = mi.global_transform
+		var o: = g * a.get_center()
+		print("MESH %s centre=(%.0f,%.0f,%.0f) size=(%.0f,%.0f,%.0f)" % [mi.name, o.x, o.y, o.z, a.size.x, a.size.y, a.size.z])
+
+
 func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	st.generate_normals()
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
 	mesh.surface_set_material(0, mat)
+	if OS.get_environment("IBS_DUMPMESH") != "":
+		var ab: = mesh.get_aabb()
+		var p0: = ab.position
+		var p1: = ab.position + ab.size
+		print("SURF %s x %.0f..%.0f y %.1f..%.1f z %.0f..%.0f" % [name, p0.x, p1.x, p0.y, p1.y, p0.z, p1.z])
 	var mi: = MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = mesh
@@ -1804,18 +1824,9 @@ func _ribbon(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y_off:
 		var c: = p1 - left * half_width + Vector3(0, y_off, 0)
 		var d: = p1 + left * half_width + Vector3(0, y_off, 0)
 		var uv_scale: = 0.1
-		st.set_uv(Vector2(a.x * uv_scale, a.z * uv_scale))
-		st.add_vertex(a)
-		st.set_uv(Vector2(b.x * uv_scale, b.z * uv_scale))
-		st.add_vertex(b)
-		st.set_uv(Vector2(c.x * uv_scale, c.z * uv_scale))
-		st.add_vertex(c)
-		st.set_uv(Vector2(a.x * uv_scale, a.z * uv_scale))
-		st.add_vertex(a)
-		st.set_uv(Vector2(c.x * uv_scale, c.z * uv_scale))
-		st.add_vertex(c)
-		st.set_uv(Vector2(d.x * uv_scale, d.z * uv_scale))
-		st.add_vertex(d)
+		for v in _wind3(a, b, c) + _wind3(a, c, d):
+			st.set_uv(Vector2(v.x * uv_scale, v.z * uv_scale))
+			st.add_vertex(v)
 
 
 func _ribbon_mesh(pts: PackedVector3Array, half_width: float) -> ArrayMesh:
@@ -1856,8 +1867,19 @@ func _markings(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
 			p1 + left * (hw - 0.15) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.15) + Vector3(0, 0.035, 0))
 
 
+func _wind3(a: Vector3, b: Vector3, c: Vector3) -> Array:
+	# Every ground triangle is wound the same way seen from above. A ribbon laid along a path that
+	# turns or reverses could be wound the other way; with culling off the material draws it anyway
+	# and the back face is lit from its flipped normal, which is how a slab joint turns into a black
+	# line. Culling off is never the cure - fixing the winding is. Vertical quads have zero XZ area
+	# and pass through untouched.
+	if (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z) < 0.0:
+		return [a, c, b]
+	return [a, b, c]
+
+
 func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
-	for v in [a, b, c, a, c, d]:
+	for v in _wind3(a, b, c) + _wind3(a, c, d):
 		st.set_uv(Vector2.ZERO)
 		st.add_vertex(v)
 
