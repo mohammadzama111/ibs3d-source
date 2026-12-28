@@ -3606,6 +3606,9 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 		return
 	var sx: float = pos.x + rng.randf_range( - foot * 0.24, foot * 0.24)
 	var base: = Vector3(sx, 0.16, pos.z + side * 3.40)
+	_stall_count += 1
+	if OS.get_environment("IBS_PROP") != "" and _stall_count < 5:
+		print("STALLPOS ", base)
 	var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 12.0, 12.0)))
 	var wood: = Color("#7a5433")
 	var wood_d: = Color("#5d3f26")
@@ -3638,6 +3641,7 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 
 var _last_pole: Vector3 = Vector3.ZERO
 var _bin_count: int = 0
+var _stall_count: int = 0
 var _pole_count: int = 0
 
 
