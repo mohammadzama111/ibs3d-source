@@ -2842,6 +2842,17 @@ func _build_clouds() -> void :
 	print("CLOUDS mm count=", mm.instance_count, " aabb=", mmi.get_aabb(), " parent=", mmi.get_parent().name)
 
 
+func _quad_vcn(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, n: Vector3) -> void :
+	# Same as _quad_vc but with an explicit face normal. SurfaceTool.generate_normals() smooths
+	# across identical vertex positions, which turned a four-sided trapezoid into a cylinder: the
+	# geometry was flat and the shading was round.
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2.ZERO)
+		st.set_color(col)
+		st.set_normal(n)
+		st.add_vertex(v)
+
+
 func _tuft(st: SurfaceTool, pos: Vector3, h: float, w: float, yaw: float) -> void :
 	# Two crossed quads is the cheapest thing that reads as a clump of grass, and a med without
 	# anything growing on it is a pipe. Four triangles a tuft.
@@ -2866,11 +2877,18 @@ func _med_ridge(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, t
 		centre + basis * Vector3(h.x - (t if axis == 0 else 0.0), h.y, h.z - (0.0 if axis == 0 else t)), 
 		centre + basis * Vector3( - h.x + (t if axis == 0 else 0.0), h.y, h.z - (0.0 if axis == 0 else t)), 
 	]
-	_quad_vc(st, b[4], b[5], b[6], b[7], tone)
-	_quad_vc(st, b[0], b[1], b[5], b[4], tone)
-	_quad_vc(st, b[1], b[2], b[6], b[5], tone)
-	_quad_vc(st, b[2], b[3], b[7], b[6], tone)
-	_quad_vc(st, b[3], b[0], b[4], b[7], tone)
+	var faces: Array = [[b[4], b[5], b[6], b[7]], [b[0], b[1], b[5], b[4]], [b[1], b[2], b[6], b[5]], 
+		[b[2], b[3], b[7], b[6]], [b[3], b[0], b[4], b[7]]]
+	for f in faces:
+		var p0: Vector3 = f[0]
+		var p1: Vector3 = f[1]
+		var p2: Vector3 = f[2]
+		var p3: Vector3 = f[3]
+		# this winding runs clockwise seen from outside, so the cross product has to be flipped
+		var n: = (p2 - p0).cross(p1 - p0)
+		if n.length() < 0.000001:
+			continue
+		_quad_vcn(st, p0, p1, p2, p3, tone, n.normalized())
 
 
 func _med_run(st: SurfaceTool, tuft_st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float, axis: int) -> void :
@@ -2914,11 +2932,12 @@ func _med_run(st: SurfaceTool, tuft_st: SurfaceTool, centre: Vector3, size: Vect
 			pass
 
 
-func _commit_named(st: SurfaceTool, mat: Material, node_name: String) -> void :
+func _commit_named(st: SurfaceTool, mat: Material, node_name: String, keep_normals: bool = false) -> void :
 	# One place that commits a surface, names the node and - under IBS_SURFDBG - prints exactly what
 	# the renderer will use for it. "The band is dark" is not an answer until the material, its
 	# albedo in both spaces, cull mode and shading mode are on the record.
-	st.generate_normals()
+	if not keep_normals:
+		st.generate_normals()
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
@@ -3028,8 +3047,8 @@ func _village_fill() -> void :
 	if OS.get_environment("IBS_MEDRED") != "":
 		med_mat = _mat(Color("#ff0000"), 0.0, 1.0)
 	_commit_named(soil, soil_mat, "VillagePlotsBed")
-	_commit_named(med_st, med_mat if med_mat != soil_mat else mud_mat, "VillagePlotsMed")
-	_commit_named(wall_st, mud_mat, "VillagePlotsWall")
+	_commit_named(med_st, med_mat if med_mat != soil_mat else mud_mat, "VillagePlotsMed", true)
+	_commit_named(wall_st, mud_mat, "VillagePlotsWall", true)
 	var tuft_mat: = _mat(Color("#7f8a46"), 0.0, 0.98)
 	tuft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_commit_named(tuft_st, tuft_mat, "VillageMedTufts")
