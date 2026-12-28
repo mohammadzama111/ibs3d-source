@@ -133,6 +133,12 @@ func _build_world() -> void :
 	# every building look bare after the facade change.
 	builder.win_batch.visible = builder.win_batch != null
 	builder.fix_flat_winding()
+	# Isolation switch for stills: IBS_HIDE=<substring> hides every node whose name contains it, so
+	# a suspect layer can be taken out and the same camera angle shot again. Without this, "which of
+	# these five stacked meshes is the dark band" is a guess.
+	var hide: = OS.get_environment("IBS_HIDE")
+	if hide != "":
+		_hide_named(self, hide)
 	await _step("Spawning the bike", 0.92)
 
 	_spawn_bike()
@@ -244,6 +250,14 @@ func _update_street_lights(delta: float) -> void :
 		else:
 			l.light_energy = 0.0
 			l.visible = false
+
+
+func _hide_named(n: Node, s: String) -> void :
+	for ch in n.get_children():
+		if ch.name.contains(s):
+			(ch as Node3D).visible = false
+			print("HIDE ", ch.name)
+		_hide_named(ch, s)
 
 
 func _spawn_bike() -> void :
