@@ -3859,14 +3859,19 @@ func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> v
 	var lean: float = deg_to_rad(5.0) * (1.0 if rng.randf() < 0.5 else - 1.0)
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.MODEL_FRONT, lean)
 	var wb: = Basis(Vector3.UP, deg_to_rad(yaw))
+	# The wheel's disc is built in its local XY plane with the axle along local Z, so the basis
+	# handed to _wheel must be turned 90 degrees about Y: without that the axle runs along the
+	# frame and both wheels read as thin black plates from the side (that is what the parked
+	# motorcycles have been doing all along - reported, not fixed here).
+	var wside: = wb * Basis(Vector3.UP, deg_to_rad(90.0))
 	var base: = Vector3(bx, 0.16, pos.z + side * 2.55)
 	_dbg_begin("cycle")
 	if OS.get_environment("IBS_PROP") != "" and _cycle_count < 5:
 		_cycle_count += 1
 		print("CYCLEPOS ", base)
 	var r: float = 0.33
-	_wheel(st, base + b * Vector3(0, r, 0.53), r, 0.045, wb, tyre)
-	_wheel(st, base + b * Vector3(0, r, - 0.53), r, 0.045, wb, tyre)
+	_wheel(st, base + b * Vector3(0, r, 0.53), r, 0.045, wside, tyre)
+	_wheel(st, base + b * Vector3(0, r, - 0.53), r, 0.045, wside, tyre)
 	var bb: Vector3 = base + b * Vector3(0, 0.29, 0.0)
 	var saddle: Vector3 = base + b * Vector3(0, 0.86, - 0.26)
 	var head: Vector3 = base + b * Vector3(0, 0.90, 0.40)
