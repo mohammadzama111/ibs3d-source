@@ -546,12 +546,22 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 	var gap_y: = 1.45
 	var edge: = 0.85
 	var top: = 1.10
-	var usable_h: = maxf(win_h, wsize.y - top - 1.00)
-	var n_rows: = maxi(1, int(floor((usable_h + gap_y) / (win_h + gap_y))))
-	var rows_span: = float(n_rows) * win_h + float(n_rows - 1) * gap_y
-	var y_first: = top + (usable_h - rows_span) * 0.5 + win_h * 0.5
-	for r in range(n_rows):
-		var y: = y_first + float(r) * (win_h + gap_y)
+	# Rows sit in FLOOR BANDS, not centred in whatever height is left over. _building_extras puts a
+	# balcony slab and a chhajja on the floor lines, and a row centred on its own cut straight through
+	# them - the parent saw the slab crossing the glass. Floor lines first, then the window goes into
+	# the band that is left, with its sill 0.55 m above the line like a real sill.
+	var floors_w: int = maxi(1, int(round(wsize.y / 2.9)))
+	var floor_h_w: float = wsize.y / float(floors_w)
+	var row_ys: Array = []
+	for fl in range(1, floors_w):
+		var yb: float = floor_h_w * float(fl) + 0.55
+		if yb + win_h > wsize.y - 0.35:
+			continue
+		row_ys.append(yb + win_h * 0.5)
+	if row_ys.is_empty():
+		var usable_h: = maxf(win_h, wsize.y - top - 1.00)
+		row_ys.append(top + usable_h * 0.5)
+	for y: float in row_ys:
 		# The shop board covers 4.30-7.00 m of the street face. A window behind it would read as
 		# glass floating inside the sign, so the board wins that band on that one face.
 		var band_hit: = board_side != 0.0 and (y + win_h * 0.5) > 4.30 and (y - win_h * 0.5) < 7.00
