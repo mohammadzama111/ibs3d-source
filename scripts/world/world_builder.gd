@@ -2842,23 +2842,79 @@ func _build_clouds() -> void :
 	print("CLOUDS mm count=", mm.instance_count, " aabb=", mmi.get_aabb(), " parent=", mmi.get_parent().name)
 
 
-func _med_ridge(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float) -> void :
+func _tuft(st: SurfaceTool, pos: Vector3, h: float, w: float, yaw: float) -> void :
+	# Two crossed quads is the cheapest thing that reads as a clump of grass, and a med without
+	# anything growing on it is a pipe. Four triangles a tuft.
+	for k in range(2):
+		var a2: = yaw + float(k) * PI * 0.5
+		var d: = Vector3(cos(a2), 0.0, sin(a2)) * (w * 0.5)
+		var up: = Vector3(0.0, h, 0.0)
+		_quad(st, pos - d, pos + d, pos + d + up, pos - d + up)
+
+
+func _med_ridge(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float, axis: int, tone: Color) -> void :
 	# A box with a flat vertical side is the one shape that goes black on this sun angle. A ridge
 	# whose top is inset by `taper` on both sides has two sloped faces, and a sloped face always
-	# catches some of a 54 degree sun.
+	# catches some of a 54 degree sun. `axis` is the thickness axis: 0 = x, 1 = z.
 	var h: = size * 0.5
-	var t: = minf(taper, h.x * 0.45)
+	var t: = minf(taper, (h.x if axis == 0 else h.z) * 0.45)
 	var b: = [
 		centre + basis * Vector3( - h.x, - h.y, - h.z), centre + basis * Vector3(h.x, - h.y, - h.z), 
 		centre + basis * Vector3(h.x, - h.y, h.z), centre + basis * Vector3( - h.x, - h.y, h.z), 
-		centre + basis * Vector3( - h.x + t, h.y, - h.z), centre + basis * Vector3(h.x - t, h.y, - h.z), 
-		centre + basis * Vector3(h.x - t, h.y, h.z), centre + basis * Vector3( - h.x + t, h.y, h.z), 
+		centre + basis * Vector3( - h.x + (t if axis == 0 else 0.0), h.y, - h.z + (0.0 if axis == 0 else t)), 
+		centre + basis * Vector3(h.x - (t if axis == 0 else 0.0), h.y, - h.z + (0.0 if axis == 0 else t)), 
+		centre + basis * Vector3(h.x - (t if axis == 0 else 0.0), h.y, h.z - (0.0 if axis == 0 else t)), 
+		centre + basis * Vector3( - h.x + (t if axis == 0 else 0.0), h.y, h.z - (0.0 if axis == 0 else t)), 
 	]
-	_quad(st, b[4], b[5], b[6], b[7])
-	_quad(st, b[0], b[1], b[5], b[4])
-	_quad(st, b[1], b[2], b[6], b[5])
-	_quad(st, b[2], b[3], b[7], b[6])
-	_quad(st, b[3], b[0], b[4], b[7])
+	_quad_vc(st, b[4], b[5], b[6], b[7], tone)
+	_quad_vc(st, b[0], b[1], b[5], b[4], tone)
+	_quad_vc(st, b[1], b[2], b[6], b[5], tone)
+	_quad_vc(st, b[2], b[3], b[7], b[6], tone)
+	_quad_vc(st, b[3], b[0], b[4], b[7], tone)
+
+
+func _med_run(st: SurfaceTool, tuft_st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float, axis: int) -> void :
+	# A med is not one extruded sausage: it is heaped on in armfuls, so its height, width and line
+	# wander every few metres and the colour changes as the mud dries. One 30 m ridge read as a
+	# plastic pipe; 3-5 m heaps with a break here and there read as a field boundary.
+	var long_len: float = size.z if axis == 0 else size.x
+	var thick: float = size.x if axis == 0 else size.z
+	var pos: float = - long_len * 0.5
+	while pos < long_len * 0.5 - 0.8:
+		var seg_len: float = rng.randf_range(3.0, 5.0)
+		if pos + seg_len > long_len * 0.5:
+			seg_len = long_len * 0.5 - pos
+		if seg_len < 0.8:
+			break
+		var mid: float = pos + seg_len * 0.5
+		pos += seg_len
+		# a med has gaps where a cart went through or a corner fell away
+		if rng.randf() < 0.12:
+			continue
+		var h: float = maxf(0.12, size.y + rng.randf_range( - 0.03, 0.03))
+		var th: float = thick * rng.randf_range(0.9, 1.1)
+		var jitter: float = rng.randf_range( - 0.05, 0.05)
+		var off: Vector3
+		var sz: Vector3
+		if axis == 0:
+			off = Vector3(jitter, h * 0.5, mid)
+			sz = Vector3(th, h, seg_len - 0.1)
+		else:
+			off = Vector3(mid, h * 0.5, jitter)
+			sz = Vector3(seg_len - 0.1, h, th)
+		var k: float = rng.randf_range(0.94, 1.06)
+		var tone: = Color(k, k * rng.randf_range(0.97, 1.02), k * rng.randf_range(0.94, 1.04))
+		var yaw: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 3.0, 3.0)))
+		var seg_centre: Vector3 = centre + basis * off
+		_med_ridge(st, seg_centre, sz, basis * yaw, taper, axis, tone)
+		# ghaas aur jhaadi ugti hai med par: bare mud reads as a pipe however good the profile is
+		var along: float = 0.0
+		while along < seg_len - 0.2:
+			along += rng.randf_range(0.22, 0.55)
+			if along >= seg_len - 0.15:
+				break
+			var tp: Vector3 = seg_centre + basis * yaw * (Vector3(0, h * 0.5, along - seg_len * 0.5) if axis == 0 else Vector3(along - seg_len * 0.5, h * 0.5, 0))
+			_tuft(tuft_st, tp, rng.randf_range(0.05, 0.11), rng.randf_range(0.10, 0.20), rng.randf() * TAU)
 
 
 func _commit_named(st: SurfaceTool, mat: Material, node_name: String) -> void :
@@ -2877,6 +2933,7 @@ func _commit_named(st: SurfaceTool, mat: Material, node_name: String) -> void :
 	root.add_child(mi)
 	if OS.has_environment("IBS_SURFDBG"):
 		var sm: = mat as StandardMaterial3D
+		print("AABB ", node_name, " size=", mi.get_aabb().size)
 		print("MAT ", node_name, " verts=", mesh.surface_get_array_len(0), 
 			" albedo_lin=", sm.albedo_color, " albedo_srgb=", sm.albedo_color.linear_to_srgb(), 
 			" cull=", sm.cull_mode, " shading=", sm.shading_mode, 
@@ -2897,6 +2954,8 @@ func _village_fill() -> void :
 	med_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wall_st: = SurfaceTool.new()
 	wall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tuft_st: = SurfaceTool.new()
+	tuft_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var crop: = SurfaceTool.new()
 	crop.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spoke: = TAU / 7.0
@@ -2937,8 +2996,9 @@ func _village_fill() -> void :
 			# A khet ki med is a 15-20 cm ridge of mud, not a 34 cm curb: at 34 cm its shaded side
 			# was a long near-black band along every field edge. 0.18 m with the top drawn 9 cm in
 			# from each side gives a sloped face that catches the sun instead of standing dark.
-			_med_ridge(med_st, c2 + b * Vector3(0, 0.09, d * 0.5 * side), Vector3(w + 0.7, 0.18, 0.7), b, 0.09)
-			_med_ridge(med_st, c2 + b * Vector3(w * 0.5 * side, 0.09, 0), Vector3(0.7, 0.18, d + 0.7), b, 0.09)
+			# 0.55 m base, 0.35 m top, 0.18 m high: a trapezoid, not a pipe
+			_med_run(med_st, tuft_st, c2 + b * Vector3(0, 0.0, d * 0.5 * side), Vector3(w + 0.55, 0.18, 0.55), b, 0.10, 1)
+			_med_run(med_st, tuft_st, c2 + b * Vector3(w * 0.5 * side, 0.0, 0), Vector3(0.55, 0.18, d + 0.55), b, 0.10, 0)
 		# standing crop rows
 		var rows: = int(d / 1.7)
 		for r2 in range(rows):
@@ -2959,11 +3019,12 @@ func _village_fill() -> void :
 		var pd: float = float(plots[i]["d"])
 		# a field boundary is a low mud ridge too. At 0.56 m with a vertical face it was the second
 		# black band along the lane: hiding this node alone turned (33,31,26) into (123,93,65).
-		_med_ridge(wall_st, pc + pb * Vector3(0, 0.15, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.30, 0.45), pb, 0.12)
+		_med_run(wall_st, tuft_st, pc + pb * Vector3(0, 0.0, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.24, 0.50), pb, 0.12, 1)
 
 	var soil_mat: = _mat(Color("#7d6446"), 0.0, 0.97)
 	# sun-baked mud on a med reads lighter than the soil of the bed it bounds
-	var mud_mat: = _mat(Color("#9c8259"), 0.0, 0.98)
+	var mud_mat: = _mat(Color("#7f6849"), 0.0, 0.98)
+	mud_mat.vertex_color_use_as_albedo = true
 	# isolation colour: IBS_MEDRED=1 paints only the med bright red, so a dark band can be told
 	# apart from something else drawn on top of the med
 	var med_mat: = soil_mat
@@ -2972,6 +3033,9 @@ func _village_fill() -> void :
 	_commit_named(soil, soil_mat, "VillagePlotsBed")
 	_commit_named(med_st, med_mat if med_mat != soil_mat else mud_mat, "VillagePlotsMed")
 	_commit_named(wall_st, mud_mat, "VillagePlotsWall")
+	var tuft_mat: = _mat(Color("#7f8a46"), 0.0, 0.98)
+	tuft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_commit_named(tuft_st, tuft_mat, "VillageMedTufts")
 	crop.generate_normals()
 	var cmesh: = crop.commit()
 	if cmesh.get_surface_count() > 0:
