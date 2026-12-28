@@ -2854,12 +2854,24 @@ func _shop_name(i: int) -> String :
 func _shop_kind(idx: int) -> int :
 	# 0 open counter, 1 rolling shutter, 2 glass showroom, 3 small kiosk. A steel or paint shop
 	# behind plate glass is not a shop anyone in this city has seen.
+	# The names are Devanagari, so the English keyword test below never matched a single one and every
+	# shop in the city came out as a glass showroom - no shutter, no open counter, no dark interior.
+	# Match the Devanagari word (and keep the English words for any older name list).
 	var n: String = _shop_name(idx)
-	if n.contains("STEEL") or n.contains("HARDWARE") or n.contains("PAINT") or n.contains("AUTO") or n.contains("CYCLE") or n.contains("FURNITURE") or n.contains("TYRE"):
+	if n.contains("स्टील") or n.contains("हार्डवेयर") or n.contains("पेंट") or n.contains("ऑटो") \
+			or n.contains("साइकिल") or n.contains("फर्नीचर") or n.contains("टायर") or n.contains("इलेक्ट्रिक") \
+			or n.contains("STEEL") or n.contains("HARDWARE") or n.contains("PAINT") or n.contains("AUTO") \
+			or n.contains("CYCLE") or n.contains("FURNITURE") or n.contains("TYRE"):
 		return 1 if idx % 2 == 0 else 0
-	if n.contains("MEDICAL") or n.contains("MOBILE") or n.contains("OPTICAL") or n.contains("STUDIO") or n.contains("CLOTH") or n.contains("TAILORS") or n.contains("BOOK"):
+	if n.contains("मेडिकल") or n.contains("मोबाइल") or n.contains("ऑप्टिकल") or n.contains("स्टूडियो") \
+			or n.contains("कपड़ा") or n.contains("दर्जी") or n.contains("बुक डिपो") \
+			or n.contains("MEDICAL") or n.contains("MOBILE") or n.contains("OPTICAL") or n.contains("STUDIO") \
+			or n.contains("CLOTH") or n.contains("TAILORS") or n.contains("BOOK"):
 		return 2
-	if n.contains("TEA") or n.contains("SWEETS") or n.contains("PAN") or n.contains("DAIRY") or n.contains("KIRANA") or n.contains("PROVISION"):
+	if n.contains("चाय") or n.contains("मिठाई") or n.contains("पान") or n.contains("डेयरी") \
+			or n.contains("किराना") or n.contains("प्रोविजन") or n.contains("जनरल स्टोर") or n.contains("सलून") \
+			or n.contains("TEA") or n.contains("SWEETS") or n.contains("PAN") or n.contains("DAIRY") \
+			or n.contains("KIRANA") or n.contains("PROVISION"):
 		return 3 if idx % 3 == 0 else 0
 	return 2
 
@@ -2951,6 +2963,9 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# Indian bazaar boards do cover the shopfront like this; a 1.16 m strip was a nameplate, not a sign.
 	var bh: float = 2.70
 	var by: float = 4.30
+	if OS.get_environment("IBS_SHOPPROBE") != "" and _shop_label_count < 4:
+		# board centre and its outward normal, so a still camera can stand in front of a real shop
+		print("SHOPPROBE p=", pos + Vector3(0, by, zf + side * 0.2), " n=", Vector3(0, 0, side), " kind=", kind, " name=", _shop_name(idx))
 	_box_vc(shop_st, pos + Vector3(0, by, zf), Vector3(w + 0.5, bh, 0.18), Basis(), bc)
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
@@ -3011,11 +3026,13 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 			big.font = _shop_font
 		big.font_size = 64
 		# line box 64 * 0.0275 = 1.76 m, glyph ~1.24 m: 46% of the 2.70 m board, 2.7x the name
-		big.pixel_size = 0.0275
+		# The first size put the big word at 1.76 m of line box on a 2.70 m board and it spilled over the
+		# board's top edge. 0.017 gives a 1.09 m line box, ~0.77 m glyph: 28% of the board height.
+		big.pixel_size = 0.017
 		big.modulate = ink
 		big.outline_size = 0
 		big.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		big.position = pos + Vector3(0, by + 0.72, zf + side * 0.12)
+		big.position = pos + Vector3(0, by + 0.46, zf + side * 0.12)
 		big.rotation.y = 0.0 if side > 0.0 else PI
 		root.add_child(big)
 		if two.size() > 1:
@@ -3025,11 +3042,12 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 				small.font = _shop_font
 			small.font_size = 64
 			# line box 64 * 0.0101 = 0.65 m, glyph ~0.47 m: measured 20 px at 15 m, 15 px at 20 m
-			small.pixel_size = 0.0101
+			small.pixel_size = 0.0072
 			small.modulate = ink
 			small.outline_size = 0
 			small.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-			small.position = pos + Vector3(0, by - 0.88, zf + side * 0.12)
+			# the awning covers the board from about 3.3 m up, so the name line sits just above it
+			small.position = pos + Vector3(0, by - 0.22, zf + side * 0.12)
 			small.rotation.y = 0.0 if side > 0.0 else PI
 			root.add_child(small)
 
