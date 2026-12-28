@@ -98,6 +98,9 @@ var sun: DirectionalLight3D
 var sky_material: ProceduralSkyMaterial
 
 
+## DEAD CODE - nothing calls this. The world is assembled by World._build_world(), which calls the
+## steps below one per frame so the loading bar can move. Do not add probes or fixes here; they will
+## never run. Kept only as the list of steps.
 func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -> void :
 	root = parent
 	quality = quality_preset
@@ -1753,8 +1756,7 @@ func _build_city() -> void :
 			var yaw_b: = rng.randf_range( - 2.0, 2.0)
 			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
 				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))), front_side)
-			if OS.get_environment("IBS_BLDBOX") == "1":
-				_bld_boxes.append([Vector3(px, 0.0, pz), foot, height, path])
+			_bld_boxes.append([Vector3(px, 0.0, pz), foot, height, path])
 			var mh: float = _model_height(path, foot)
 			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),

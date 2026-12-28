@@ -7,11 +7,15 @@ func _ready() -> void :
 	var world: Node = load("res://scenes/world.tscn").instantiate()
 	add_child(world)
 	var guard: = 0
-	while world.get("bike") == null and guard < 900:
+	while not bool(world.get("_world_ready")) and guard < 4000:
 		guard += 1
 		await get_tree().process_frame
 	for i in range(20):
 		await get_tree().process_frame
+	var bld: = 0
+	if world.get("builder") and world.builder.get("_bld_boxes"):
+		bld = world.builder._bld_boxes.size()
+	print("SANITY ready=%s frames_waited=%d buildings=%d" % [bool(world.get("_world_ready")), guard, bld])
 	# per-mesh triangle accounting over the whole tree (no culling), keyed by mesh resource path
 	var by_path: = {}
 	var by_class: = {}

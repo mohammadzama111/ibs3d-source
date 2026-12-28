@@ -1,5 +1,12 @@
 extends Node3D
 
+## Emitted when the world is completely assembled. Tools that measure the world must wait for THIS,
+## not for `bike != null`: the bike spawns at the 0.92 step, so anything that waited for it measured a
+## world missing the street lights, traffic, coins, systems and the static batcher.
+signal world_ready
+
+var _world_ready: = false
+
 
 
 var quality: Dictionary = {}
@@ -139,6 +146,12 @@ func _build_world() -> void :
 		_loading = null
 	# Spawn hint: down by the buttons, Hinglish, one line, once per save (see HUD.hint_once).
 	hud.hint_once("Naya sheher? MAP kholo", 4.0)
+	_world_ready = true
+	world_ready.emit()
+
+
+func is_world_ready() -> bool:
+	return _world_ready
 
 
 var _facade_lit: = false
