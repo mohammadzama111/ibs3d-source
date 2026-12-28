@@ -1639,12 +1639,13 @@ func _build_roads() -> void :
 				# are drawn there (see _lane_soft) - ruts drawn here sat under it and never showed.
 				_ribbon_mitre(target, run, hw * 0.62, yo + 0.0026)
 		else:
-			if surface == "asphalt":
+			if surface == "asphalt" and OS.get_environment("IBS_TRKOFF") == "":
 				_ribbon_tracks(target, samples, float(road["width"]) * 0.5, 0.02)
 			else:
 				_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
 
-			_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
+			if OS.get_environment("IBS_NOTSH") == "":
+				_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
 			# tyre tracks: two per lane, offset a quarter of the width from the centre line, 0.62 m
 			# wide and 4 mm above the asphalt so they never fight it
 			# tyre wear is baked into the asphalt columns above (mat_asphalt vertex colours); the old
