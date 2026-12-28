@@ -1371,8 +1371,12 @@ func _build_roads() -> void :
 				for sgn in [ - 1.0, 1.0]:
 					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 - sgn * 0.42, 0.31, 0.024)
 					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 + sgn * 0.42, 0.31, 0.024)
-			if float(road["width"]) >= 9.0:
-				_markings(mark_st, samples)
+			# Lane markings are a highway thing. Gating them on width alone painted a dashed centre
+			# line and an edge line on the 9 m village road and the 10 m ghat road too, which is
+			# most of why every road on the map read as the same road.
+			var kind_m: = String(road["kind"])
+			if kind_m == "highway" or kind_m == "ring":
+				_markings(mark_st, samples, float(road["width"]) * 0.5)
 			var kind: = String(road["kind"])
 			if kind == "city" or kind == "ring" or kind == "industrial":
 				# 4.2 m: the strip a pedestrian actually walks on. At 1.5 m the paving stopped at the
@@ -1581,7 +1585,7 @@ func _ribbon_mesh(pts: PackedVector3Array, half_width: float) -> ArrayMesh:
 	return mesh
 
 
-func _markings(st: SurfaceTool, pts: PackedVector3Array) -> void :
+func _markings(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
 
 	var acc: = 0.0
 	for i in range(pts.size() - 1):
@@ -1602,12 +1606,10 @@ func _markings(st: SurfaceTool, pts: PackedVector3Array) -> void :
 			var w: = 0.12
 			_quad(st, a - left * w, b - left * w, b + left * w, a + left * w)
 
-		var hw: = 0.0
-		for r in road_rects:
-			pass
-		hw = 6.5
-		_quad(st, p0 + left * (hw - 0.25) + Vector3(0, 0.035, 0), p1 + left * (hw - 0.25) + Vector3(0, 0.035, 0), 
-			p1 + left * (hw - 0.05) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.05) + Vector3(0, 0.035, 0))
+		# the edge line sits at the road's own edge now. It used to be a hard 6.5 m, so on a 24 m
+		# highway it floated a lane and a half in from the shoulder.
+		_quad(st, p0 + left * (hw - 0.35) + Vector3(0, 0.035, 0), p1 + left * (hw - 0.35) + Vector3(0, 0.035, 0), 
+			p1 + left * (hw - 0.15) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.15) + Vector3(0, 0.035, 0))
 
 
 func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
@@ -3247,9 +3249,12 @@ func _wheel(st: SurfaceTool, centre: Vector3, r: float, w: float, b: Basis, col:
 func _bike_wheel(st: SurfaceTool, centre: Vector3, r: float, w: float, b: Basis, tyre: Color, rim: Color) -> void :
 	# Three discs, each a hair wider than the one under it, so the tyre, the rim and the hub read
 	# as separate rings instead of one black octagon: tyre 0.66 m, rim at 0.78 of it, hub small.
+	# Each layer is meaningfully wider than the one under it. At 5% wider the rim cap sat 1 mm
+	# proud of the tyre cap and the two z-fought: that white wedge on the hub was the rim
+	# punching through the tyre, not a notch in the wheel.
 	_wheel(st, centre, r, w, b, tyre, 20)
-	_wheel(st, centre, r * 0.78, w * 1.05, b, rim, 20)
-	_wheel(st, centre, r * 0.17, w * 2.2, b, Color("#4f5357"), 10)
+	_wheel(st, centre, r * 0.78, w + 0.014, b, rim, 20)
+	_wheel(st, centre, r * 0.17, w + 0.055, b, Color("#4f5357"), 10)
 
 
 func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b: Basis, col: Color) -> void :
@@ -3916,18 +3921,30 @@ func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float, at_x
 		_box_vc(st, head + b * Vector3(sx * 0.26, 0.06, 0), Vector3(0.07, 0.05, 0.05), b, dark)
 	# chainring, cranks and pedals: one pedal down at the ground, one up, the way a standing
 	# cycle always is
-	# the drive side sits 5 cm outboard of the frame, the way a real chainring does: built on the
-	# frame centre line it disappeared behind the down tube and seat tube from the side
-	var drive: Vector3 = bb + wside * Vector3(0, 0, 0.055)
-	_wheel(st, drive, 0.115, 0.03, wside, Color("#7d8388"), 18)
+	# The drive side sits 5.5 cm outboard of the frame, and on the STREET side: the axle runs along
+	# b.x, and the first version put the chainring on the wall side, so no side shot from the street
+	# could ever see it. The chainring is measured on its own (IBS_PROPSIZE prints chainring D).
+	var drive_off: float = - 0.055 if side > 0.0 else 0.055
+	var drive: Vector3 = bb + b * Vector3(drive_off, 0, 0)
+	var save_tag: String = _dbg_tag
+	var save_min: Vector3 = _dbg_min
+	var save_max: Vector3 = _dbg_max
+	var save_have: bool = _dbg_have
+	_dbg_begin("chainring")
+	_wheel(st, drive, 0.115, 0.03, wside, Color("#8d9298"), 18)
+	_dbg_end()
+	_dbg_tag = save_tag
+	_dbg_min = save_min
+	_dbg_max = save_max
+	_dbg_have = save_have
 	for k in range(2):
 		var ang: float = deg_to_rad(35.0 + 180.0 * float(k))
 		var pedal_at: Vector3 = drive + wside * Vector3(cos(ang) * 0.19, sin(ang) * 0.19, 0)
 		_bar(st, drive, pedal_at, 0.042, steel)
-		_box_vc(st, pedal_at + b * Vector3(0.05, 0, 0), Vector3(0.13, 0.04, 0.09), b, dark)
+		_box_vc(st, pedal_at + b * Vector3(drive_off * 0.8, 0, 0), Vector3(0.17, 0.05, 0.11), b, dark)
 	# chain: two runs from the chainring to the rear hub
-	_bar(st, drive + wside * Vector3(0, 0.11, 0), rear_hub + wside * Vector3(0, 0.055, 0.055), 0.025, Color("#3a3d40"))
-	_bar(st, drive - wside * Vector3(0, 0.11, 0), rear_hub - wside * Vector3(0, 0.055, 0.055), 0.025, Color("#3a3d40"))
+	_bar(st, drive + wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, 0.055, 0), 0.032, Color("#33363a"))
+	_bar(st, drive - wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, - 0.055, 0), 0.032, Color("#33363a"))
 	# mudguards over both wheels: three short bars each, hugging the tyre at r + 0.05
 	for hub: Vector3 in [front_hub, rear_hub]:
 		for k in range(3):
