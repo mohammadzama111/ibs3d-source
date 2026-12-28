@@ -2907,14 +2907,11 @@ func _med_run(st: SurfaceTool, tuft_st: SurfaceTool, centre: Vector3, size: Vect
 		var yaw: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 3.0, 3.0)))
 		var seg_centre: Vector3 = centre + basis * off
 		_med_ridge(st, seg_centre, sz, basis * yaw, taper, axis, tone)
-		# ghaas aur jhaadi ugti hai med par: bare mud reads as a pipe however good the profile is
-		var along: float = 0.0
-		while along < seg_len - 0.2:
-			along += rng.randf_range(0.22, 0.55)
-			if along >= seg_len - 0.15:
-				break
-			var tp: Vector3 = seg_centre + basis * yaw * (Vector3(0, h * 0.5, along - seg_len * 0.5) if axis == 0 else Vector3(along - seg_len * 0.5, h * 0.5, 0))
-			_tuft(tuft_st, tp, rng.randf_range(0.05, 0.11), rng.randf_range(0.10, 0.20), rng.randf() * TAU)
+		# tufts were tried here and removed: 5-11 cm crossed quads read as dark bow-ties from a
+		# gameplay camera, and a bare mud med is what a village actually has. The tuft_st parameter
+		# stays so a real grass mesh can be dropped in later without touching the signature.
+		if tuft_st == null:
+			pass
 
 
 func _commit_named(st: SurfaceTool, mat: Material, node_name: String) -> void :
