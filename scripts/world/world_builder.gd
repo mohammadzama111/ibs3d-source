@@ -530,7 +530,7 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 	var faces_n: = [0, 0, 0, 0]
 	# Approved by the parent on a before/after pair: every window gets a sill, a chhajja and a reveal.
 	_win_bld_n += 1
-	var trim_on: bool = true
+	var trim_on: bool = OS.get_environment("IBS_NOTRIM") == ""
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	# face, along-the-wall axis, wall width, HALF DEPTH. The half depth is always positive: the
 	# outward direction is the normal. It used to be negative on the -z and -x faces, and then
