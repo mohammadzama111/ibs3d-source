@@ -52,6 +52,39 @@ func _ready() -> void :
 		print("PRIMROW %-58s tris=%8d inst=%4d worst=%7d" % [rows[i][0].substr(0, 58), rows[i][1], rows[i][2], rows[i][3]])
 	for k in by_class:
 		print("PRIMCLS %s tris=%d" % [k, by_class[k]])
+	# draw-call accounting: which top-level group under the world owns the draws
+	var groups: = {}
+	for n in _walk(get_tree().root):
+		var mi: Node = null
+		var draws: int = 0
+		var tris2: int = 0
+		if n is MeshInstance3D:
+			mi = n
+			draws = maxi(1, n.mesh.get_surface_count()) if n.mesh else 0
+			tris2 = _tris(n.mesh)
+		elif n is MultiMeshInstance3D:
+			mi = n
+			draws = 1 if n.multimesh else 0
+			tris2 = _tris(n.multimesh.mesh) * n.multimesh.instance_count if n.multimesh else 0
+		else:
+			continue
+		var mp: String = ""
+		if n is MeshInstance3D and n.mesh:
+			mp = n.mesh.resource_path.get_file() if n.mesh.resource_path != "" else "<builtin>"
+		elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh:
+			mp = n.multimesh.mesh.resource_path.get_file() if n.multimesh.mesh.resource_path != "" else "<builtin>"
+		var top: String = ("MM " if n is MultiMeshInstance3D else "MI ") + mp
+		var g: Array = groups.get(top, [0, 0, 0])
+		g[0] += draws
+		g[1] += 1
+		g[2] += tris2
+		groups[top] = g
+	var grows: = []
+	for k in groups:
+		grows.append([k, groups[k][0], groups[k][1], groups[k][2]])
+	grows.sort_custom(func(a, b): return a[1] > b[1])
+	for r in grows:
+		print("DRAWGROUP %-26s draws=%4d nodes=%4d tris=%8d" % [r[0], r[1], r[2], r[3]])
 	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
 	await RenderingServer.frame_post_draw
 	var t0: = Time.get_ticks_usec()
@@ -64,6 +97,15 @@ func _ready() -> void :
 		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	get_tree().quit()
+
+
+func _top_group(n: Node, world: Node) -> String:
+	var cur: Node = n
+	while cur != null and cur.get_parent() != null and cur.get_parent() != world:
+		cur = cur.get_parent()
+	if cur == null or cur == world or cur.get_parent() == null:
+		return "<outside world>"
+	return cur.name
 
 
 func _tris(m: Mesh) -> int:
