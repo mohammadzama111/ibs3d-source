@@ -43,6 +43,7 @@ var _dbg_max: Vector3 = Vector3.ZERO
 var _dbg_have: bool = false
 var _dbg_prints: Dictionary = {}
 var _dbg_labels: int = 0
+var _dbg_label_tag: String = OS.get_environment("IBS_PROPLABEL")
 
 const HUMAN_M: float = 1.80
 
@@ -72,7 +73,7 @@ func _dbg_end() -> void :
 	if n <= 3:
 		print("PROPSIZE %-13s h=%.2f w=%.2f d=%.2f y0=%.2f y1=%.2f vs180=%.2f" % [
 			_dbg_tag, h, w, d, _dbg_min.y, _dbg_max.y, h / HUMAN_M])
-	if n <= 2 and root != null and _dbg_labels < 6 and _dbg_tag in ["thela", "rehri"]:
+	if n <= 2 and root != null and _dbg_labels < 6 and (_dbg_label_tag == "" or _dbg_tag == _dbg_label_tag):
 		_dbg_labels += 1
 		var lb: = Label3D.new()
 		lb.text = "%s H %.2f m" % [_dbg_tag, h]
@@ -3756,6 +3757,7 @@ var _last_pole: Vector3 = Vector3.ZERO
 var _bin_count: int = 0
 var _stall_count: int = 0
 var _pole_count: int = 0
+var _pump_count: int = 0
 
 
 func _wire_pt(a: Vector3, b: Vector3, t: float, y: float) -> Vector3 :
@@ -3781,6 +3783,24 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		_cyl_vc(st, Vector3(bx, 0.68, bz), 0.31, 0.84, 10, Basis(), drum)
 		_cyl_vc(st, Vector3(bx, 1.12, bz), 0.34, 0.09, 10, Basis(), drum.darkened(0.28))
 		_cyl_vc(st, Vector3(bx, 0.95, bz), 0.315, 0.11, 10, Basis(), Color("#e8e2d0"))
+		_dbg_end()
+	elif rng.randf() < 0.30:
+		# A public hand pump on its apron: the India Mark II that stands in every UP mohalla and
+		# that no bazaar render ever shows. Head at 1.24 m above the pavement, handle at chest
+		# height, so it reads against a person at 8 m. It takes the bin's strip, never beside it.
+		var hx: float = pos.x + rng.randf_range( - foot * 0.24, foot * 0.24)
+		var hz2: float = pos.z + side * 1.85
+		_dbg_begin("handpump")
+		if OS.get_environment("IBS_PROP") != "" and _pump_count < 5:
+			_pump_count += 1
+			print("PUMPPOS ", Vector3(hx, 0.16, hz2))
+		_box_vc(st, Vector3(hx, 0.29, hz2), Vector3(0.90, 0.26, 0.90), Basis(), Color("#8f8b80"))
+		_box_vc(st, Vector3(hx, 0.55, hz2), Vector3(0.34, 0.28, 0.34), Basis(), Color("#6f6b62"))
+		_cyl_vc(st, Vector3(hx, 0.97, hz2), 0.085, 0.56, 8, Basis(), Color("#5d6b70"))
+		_box_vc(st, Vector3(hx, 1.27, hz2), Vector3(0.26, 0.16, 0.26), Basis(), Color("#4f5a5e"))
+		_bar(st, Vector3(hx - 0.12, 1.30, hz2), Vector3(hx - 0.70, 1.38, hz2), 0.05, Color("#3f4a4e"))
+		_box_vc(st, Vector3(hx - 0.10, 1.33, hz2), Vector3(0.10, 0.14, 0.12), Basis(), Color("#4a5458"))
+		_box_vc(st, Vector3(hx, 1.12, hz2 + side * 0.17), Vector3(0.10, 0.08, 0.34), Basis(), Color("#5d6b70"))
 		_dbg_end()
 
 	# Bijli ka pole: a square concrete post with two cross-arms and insulators, sometimes a transformer
@@ -5005,9 +5025,14 @@ func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
 		[Vector3(0.14, 2.3, 2.3), Vector3(-1.95, 1.15, 0), mat_concrete],   # left wall
 		[Vector3(0.14, 2.3, 2.3), Vector3(1.95, 1.15, 0), mat_concrete],    # right wall
 		[Vector3(4.6, 0.14, 2.8), Vector3(0, 2.42, -0.05), mat_metal],      # roof
-		[Vector3(3.4, 0.12, 0.5), Vector3(0, 0.40, -0.85), mat_dark],       # bench seat, 0.46 m top
-		[Vector3(0.12, 0.31, 0.4), Vector3(-1.4, 0.185, -0.85), mat_metal], # bench leg
-		[Vector3(0.12, 0.31, 0.4), Vector3(1.4, 0.185, -0.85), mat_metal],  # bench leg
+		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -1.04), mat_metal],    # bench slat
+		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -0.80), mat_metal],    # bench slat
+		[Vector3(3.4, 0.05, 0.13), Vector3(0, 0.435, -0.56), mat_metal],    # bench slat
+		[Vector3(0.12, 0.42, 0.4), Vector3(-1.4, 0.25, -0.85), mat_dark],   # bench leg
+		[Vector3(0.12, 0.42, 0.4), Vector3(1.4, 0.25, -0.85), mat_dark],    # bench leg
+		[Vector3(0.08, 0.30, 0.08), Vector3(-1.55, 0.60, -1.09), mat_dark], # bench back post
+		[Vector3(0.08, 0.30, 0.08), Vector3(1.55, 0.60, -1.09), mat_dark],  # bench back post
+		[Vector3(3.4, 0.05, 0.10), Vector3(0, 0.74, -1.09), mat_metal],     # bench back rail
 		[Vector3(5.6, 0.10, 3.4), Vector3(0, 0.05, 0), mat_concrete],       # apron so it is not sitting on grass
 		[Vector3(2.4, 0.55, 0.08), Vector3(0, 2.12, 1.30), mat_dark],       # fascia sign board
 	]
