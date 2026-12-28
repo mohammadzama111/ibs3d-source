@@ -99,6 +99,7 @@ var _mat_cache: Dictionary = {}
 var mat_road_wear: StandardMaterial3D
 var mat_asphalt: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
+var mat_slab: StandardMaterial3D
 var mat_kerb: StandardMaterial3D
 var mat_joint: StandardMaterial3D
 var mat_shade: StandardMaterial3D
@@ -457,6 +458,11 @@ func _emit(step: String, frac: float) -> void :
 func _make_materials() -> void :
 	mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
+	# slab tones: the same concrete, tinted per slab through vertex colours
+	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
+	mat_slab.vertex_color_use_as_albedo = true
+	# the overlay quads are emitted in whichever order the road runs, so no back-face cull
+	mat_slab.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
@@ -1304,6 +1310,9 @@ func _build_roads() -> void :
 	road_skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wear_st: = SurfaceTool.new()
 	wear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# per-slab tone: one quad per concrete slab, tinted a few percent either way
+	var slab_st: = SurfaceTool.new()
+	slab_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	# A junction used to be the place where two road ribbons simply overlapped, so the edges fanned
 	# out into a wedge that no amount of grass skirt could hide. Build the junction as its own disc
@@ -1392,7 +1401,7 @@ func _build_roads() -> void :
 			# concrete reads as a runway with a village dropped beside it.
 			if kind == "village" and surface == "concrete":
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
-				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026)
+				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026, slab_st)
 				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.028)
 				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
 				# knee high, half in the mitti patti. Sized against the 1.80 m reference.
@@ -1440,6 +1449,7 @@ func _build_roads() -> void :
 	_finish_surface(road_mid_st, mat_lane_mid, "RoadDirtMid")
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
+	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
@@ -1480,7 +1490,7 @@ func _road_patches(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float
 			t += rng.randf_range(3.5, 7.5)
 
 
-func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float, slab_st: SurfaceTool = null) -> void :
 	# Transverse joints every 3 m across a concrete road. Two quads per joint, and it is the one
 	# thing that says "slabs" instead of "poured strip" from the saddle.
 	for i in range(pts.size() - 1):
@@ -1494,8 +1504,36 @@ func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float)
 		var dir: = d / seg
 		var side: = Vector3( - dir.z, 0.0, dir.x) * (hw - 0.12)
 		var t: = 0.0
+		var prev: float = - 0.01
 		while t < seg:
 			var p: Vector3 = p0 + dir * t + Vector3(0, y, 0)
+			# the slab between the last joint and this one, tinted: a concrete road is never one
+			# tone, and one flat grey is what made it read as a painted plate
+			if slab_st != null and t - prev > 0.4:
+				var k: float = rng.randf_range(0.96, 1.04)
+				var warm: float = rng.randf_range( - 0.012, 0.012)
+				var tint: = Color(k + warm, k, k - warm * 0.5)
+				var pa: Vector3 = p0 + dir * prev + Vector3(0, y, 0)
+				var pb: Vector3 = p0 + dir * t + Vector3(0, y, 0)
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pa - side + Vector3(0, 0.004, 0))
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pa + side + Vector3(0, 0.004, 0))
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pb + side + Vector3(0, 0.004, 0))
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pa - side + Vector3(0, 0.004, 0))
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pb + side + Vector3(0, 0.004, 0))
+				slab_st.set_color(tint)
+				slab_st.set_uv(Vector2.ZERO)
+				slab_st.add_vertex(pb - side + Vector3(0, 0.004, 0))
+			prev = t
 			# slabs are not laid by a metronome: the joint leans a few degrees and the spacing
 			# wanders between 2.4 and 3.8 m
 			var skew: Vector3 = dir * rng.randf_range( - 0.16, 0.16)
@@ -2825,7 +2863,9 @@ func _village_fill() -> void :
 	crop.generate_normals()
 	var cmesh: = crop.commit()
 	if cmesh.get_surface_count() > 0:
-		cmesh.surface_set_material(0, _mat(Color("#7ba03c"), 0.0, 0.96))
+		# Fasal is green, but not lawn green: a solid #7ba03c next to khaki ground read as the one
+		# neon strip in the frame. Dry olive, the colour of a standing crop in December.
+		cmesh.surface_set_material(0, _mat(Color("#6f7a35"), 0.0, 0.96))
 		var cmi: = MeshInstance3D.new()
 		cmi.name = "VillageCrops"
 		cmi.mesh = cmesh
