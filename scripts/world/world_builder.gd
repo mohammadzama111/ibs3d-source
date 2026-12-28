@@ -465,6 +465,8 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 			var half: float = f[3]
 			var usable_w: = maxf(win_w, width - 2.0 * edge)
 			var cols: = maxi(1, int(floor((usable_w + gap_x) / (win_w + gap_x))))
+			if OS.get_environment("IBS_WINCOLS") == "1":
+				print("WINCOLS c=", centre, " face=", fi, " w=", snappedf(width, 0.1), " cols=", cols, " h=", snappedf(wsize.y, 0.1))
 			var span: = float(cols) * win_w + float(cols - 1) * gap_x
 			var start_off: = - span * 0.5 + win_w * 0.5
 			for c in range(cols):

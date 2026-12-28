@@ -41,9 +41,12 @@ func _ready() -> void :
 				var rr: = rot_s.split(",")
 				if rr.size() == 2:
 					cam.rotation_degrees = Vector3(float(rr[0]), float(rr[1]), 0.0)
-			cam.global_position += d
+			# move the CAMERA, not both: shifting the rig and its child camera moved the view twice
+			# and every framed shot landed somewhere else than the coordinates said.
 			if cam.get("cam"):
 				cam.cam.global_position += d
+			else:
+				cam.global_position += d
 			for i in range(3):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
