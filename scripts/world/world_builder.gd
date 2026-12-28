@@ -473,7 +473,10 @@ func _make_materials() -> void :
 	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
-	mat_road_wear = _mat(Color("#31363d"), 0.0, 0.72)
+	if OS.get_environment("IBS_WEARRED") != "":
+		mat_road_wear = _mat(Color("#ff0000"), 0.0, 1.0)
+	else:
+		mat_road_wear = _mat(Color("#31363d"), 0.0, 0.72)
 	# a rut in a kachcha lane is damp, compacted soil, not asphalt: brown, not blue-grey
 	# A rut is compacted, damp, shaded soil, not a trench: it reads darker than the lane because of
 	# TONE, not depth. #6b5334 was 43% darker than the lane in linear light, which at a junction
@@ -1632,24 +1635,16 @@ func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float,
 				var tint: = Color(k + warm, k, k - warm * 0.5)
 				var pa: Vector3 = p0 + dir * prev + Vector3(0, y, 0)
 				var pb: Vector3 = p0 + dir * t + Vector3(0, y, 0)
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pa - side + Vector3(0, 0.004, 0))
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pa + side + Vector3(0, 0.004, 0))
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pb + side + Vector3(0, 0.004, 0))
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pa - side + Vector3(0, 0.004, 0))
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pb + side + Vector3(0, 0.004, 0))
-				slab_st.set_color(tint)
-				slab_st.set_uv(Vector2.ZERO)
-				slab_st.add_vertex(pb - side + Vector3(0, 0.004, 0))
+				# wound through _wind3 like every other ground quad: these were the last ones
+				# emitted by hand, so a slab laid the other way round drew as a back face
+				var q0: = pa - side + Vector3(0, 0.004, 0)
+				var q1: = pa + side + Vector3(0, 0.004, 0)
+				var q2: = pb + side + Vector3(0, 0.004, 0)
+				var q3: = pb - side + Vector3(0, 0.004, 0)
+				for v in _wind3(q0, q1, q2) + _wind3(q0, q2, q3):
+					slab_st.set_color(tint)
+					slab_st.set_uv(Vector2.ZERO)
+					slab_st.add_vertex(v)
 			prev = t
 			# slabs are not laid by a metronome: the joint leans a few degrees and the spacing
 			# wanders between 2.4 and 3.8 m
