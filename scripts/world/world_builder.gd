@@ -1409,6 +1409,47 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	return out
 
 
+func _mountain_tone(v: Vector3) -> Color :
+	# Extracted from _build_mountain so a finer road-corridor mesh can carry the SAME tone as the
+	# terrain around it; a separate tone there would show as a band at the seam.
+	var h: = clampf(v.y / 200.0, 0.0, 1.0)
+	# the ghat road sits near 118 m (h ~ 0.6), which used to land past the end of the
+	# green ramp and read as bare grey. Push the green and the rock band higher so the
+	# hill road runs through scrub and earth, not concrete-coloured dust.
+	# scrub low down, earth and broken rock through the middle where the ghat road runs,
+	# bare stone only near the tops, and a noisy edge between the bands so a whole
+	# slope is never one flat tone (at road height the old ramp sat at half grey).
+	# A hillside is not one colour on a gradient: it is dry grass, wet earth, green
+	# scrub and bare stone in patches that change every few metres. Two patch fields
+	# at different scales pick the tone, so the slope reads as ground and not as a
+	# smooth green golf course.
+	# patch periods are 45-70 m here, not 300: at 300 m a "patch" is a gradient across
+	# the whole slope, which is exactly the look this is meant to break.
+	# Two sine products gave even horizontal stripes up the slope - a contour map, not
+	# ground. Three incommensurate sines per field at different angles never repeat, so
+	# the patches sit as blobs, and a small grain breaks the cells up at 10 m.
+	var pa: float = sin(v.x * 0.041 + v.z * 0.029) + sin(v.x * 0.017 - v.z * 0.053) * 0.62 + sin(v.x * 0.093 + v.z * 0.071) * 0.34
+	var pb: float = sin(v.x * 0.023 - v.z * 0.037) + sin(v.x * 0.051 + v.z * 0.019) * 0.55 + sin(v.x * 0.011 + v.z * 0.087) * 0.30
+	var patch: float = clampf(0.5 + 0.34 * pa + 0.12 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
+	var broad: float = clampf(0.5 + 0.34 * pb, 0.0, 1.0)
+	# four tones with real separation, not four shades of the same green: dry grass,
+	# green scrub, wet earth, bare stone.
+	# green scrub is the ground here; dry grass, wet earth and stone are the minority
+	# patches in it. The first pass had it the other way round and the ghat turned
+	# into a khaki desert.
+	var dry: = Color("#5d6630").lerp(Color("#72783a"), broad)
+	var green: = Color("#39602a").lerp(Color("#2a4a1c"), patch)
+	var earth: = Color("#5c452c").lerp(Color("#6f5638"), patch)
+	var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
+	var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
+	c = c.lerp(earth, smoothstep(0.68, 0.92, patch) * 0.50)
+	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * 0.75)
+	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
+	# vertex colours are fed to the shader as linear values, so author them linear too -
+	# otherwise the whole slope renders about twice as bright and reads as flat cream.
+	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()
+
+
 func _build_mountain() -> void :
 	var x_min: = -760.0
 	var x_max: = 760.0
@@ -1450,42 +1491,7 @@ func _build_mountain() -> void :
 				if tn.y < 0.0:
 					tv = [ta, tc, tb]
 				for v in tv:
-					var h: = clampf(v.y / 200.0, 0.0, 1.0)
-					# the ghat road sits near 118 m (h ~ 0.6), which used to land past the end of the
-					# green ramp and read as bare grey. Push the green and the rock band higher so the
-					# hill road runs through scrub and earth, not concrete-coloured dust.
-					# scrub low down, earth and broken rock through the middle where the ghat road runs,
-					# bare stone only near the tops, and a noisy edge between the bands so a whole
-					# slope is never one flat tone (at road height the old ramp sat at half grey).
-					# A hillside is not one colour on a gradient: it is dry grass, wet earth, green
-					# scrub and bare stone in patches that change every few metres. Two patch fields
-					# at different scales pick the tone, so the slope reads as ground and not as a
-					# smooth green golf course.
-					# patch periods are 45-70 m here, not 300: at 300 m a "patch" is a gradient across
-					# the whole slope, which is exactly the look this is meant to break.
-					# Two sine products gave even horizontal stripes up the slope - a contour map, not
-					# ground. Three incommensurate sines per field at different angles never repeat, so
-					# the patches sit as blobs, and a small grain breaks the cells up at 10 m.
-					var pa: float = sin(v.x * 0.041 + v.z * 0.029) + sin(v.x * 0.017 - v.z * 0.053) * 0.62 + sin(v.x * 0.093 + v.z * 0.071) * 0.34
-					var pb: float = sin(v.x * 0.023 - v.z * 0.037) + sin(v.x * 0.051 + v.z * 0.019) * 0.55 + sin(v.x * 0.011 + v.z * 0.087) * 0.30
-					var patch: float = clampf(0.5 + 0.34 * pa + 0.12 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
-					var broad: float = clampf(0.5 + 0.34 * pb, 0.0, 1.0)
-					# four tones with real separation, not four shades of the same green: dry grass,
-					# green scrub, wet earth, bare stone.
-					# green scrub is the ground here; dry grass, wet earth and stone are the minority
-					# patches in it. The first pass had it the other way round and the ghat turned
-					# into a khaki desert.
-					var dry: = Color("#5d6630").lerp(Color("#72783a"), broad)
-					var green: = Color("#39602a").lerp(Color("#2a4a1c"), patch)
-					var earth: = Color("#5c452c").lerp(Color("#6f5638"), patch)
-					var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
-					var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
-					c = c.lerp(earth, smoothstep(0.68, 0.92, patch) * 0.50)
-					c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * 0.75)
-					c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
-					# vertex colours are fed to the shader as linear values, so author them linear too -
-					# otherwise the whole slope renders about twice as bright and reads as flat cream.
-					st.set_color(Color(c.r, c.g, c.b, 1.0).srgb_to_linear())
+					st.set_color(_mountain_tone(v))
 					# 0.02 was a 50 m tile: the grain existed but was invisible from a bike, so the
 					# bench read as flat colour. 0.4 puts the same grain on a 2.5 m tile, the scale
 					# the cut face and the fill slope now use.
