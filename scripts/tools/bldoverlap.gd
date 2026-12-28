@@ -29,6 +29,9 @@ func _ready() -> void :
 						String(a[3]).get_file(), a[0].x, a[0].z, String(b[3]).get_file(), b[0].x, b[0].z, - dx, - dz])
 			elif dx < 0.6 and dz < 0.6:
 				near_miss += 1
+				if near_miss <= 6:
+					print("BLDTOUCH %s@(%.1f,%.1f) x %s@(%.1f,%.1f) gap_x=%.2f gap_z=%.2f" % [
+						String(a[3]).get_file(), a[0].x, a[0].z, String(b[3]).get_file(), b[0].x, b[0].z, dx, dz])
 	print("BLDBOX buildings=%d overlapping_pairs=%d worst_overlap=%.2f near_miss=%d ready=%s" % [
 		boxes.size(), hits, worst, near_miss, bool(world.get("_world_ready"))])
 	get_tree().quit()

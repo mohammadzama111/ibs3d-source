@@ -666,8 +666,15 @@ func _make_facades() -> void :
 		m.albedo_color = Color.WHITE
 		m.roughness = 0.88
 		m.metallic = 0.0
-		m.uv1_triplanar = false
-		m.uv1_scale = Vector3(1.0, 1.0, 1.0)
+		# The Kenney wall maps to a small sub-rect of its colormap, so a tile laid out in UV space is
+		# sampled over a tiny UV range and stretched into big soft light and dark bands across the
+		# wall - the pale panels that read as translucent sheets. Triplanar maps the plaster by world
+		# position instead, so the grain is the same size on every wall whatever its UVs.
+		# Measured: frame time 599.67 ms with UV mapping vs 584.73 ms with triplanar (software
+		# rasterizer, 1280x720), so the three texture samples cost nothing measurable here.
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(0.35, 0.35, 0.35)
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		# The Kenney building carries its ledges, plinth and roof trim as separate meshes with their
 		# own texture, and those bands ran round every floor in a colour that had nothing to do with
@@ -1892,7 +1899,8 @@ func _build_city() -> void :
 	_finish_surface(awn_st, mat_vc, "CityAwnings")
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
 	if _grime_st != null:
-		_finish_surface(_grime_st, mat_grime, "CityWallGrime")
+		if OS.get_environment("IBS_NOGRIME") == "":
+			_finish_surface(_grime_st, mat_grime, "CityWallGrime")
 		_grime_st = null
 	if _pave_patch_st != null:
 		_finish_surface(_pave_patch_st, mat_pave_wear, "CityPavementDirt")
