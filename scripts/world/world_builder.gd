@@ -1039,6 +1039,15 @@ func _build_environment() -> void :
 	sky_material = sky_mat
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.24
+	# IBS_AMBIENT lets a still test another value before anything is committed
+	if OS.get_environment("IBS_AMBIENT") != "":
+		env.ambient_light_energy = float(OS.get_environment("IBS_AMBIENT"))
+	# IBS_AMBTEST=1 switches the ambient from sky to a flat colour, to find out whether sky-sourced
+	# ambient reaches a shaded face at all in the compatibility renderer
+	if OS.get_environment("IBS_AMBTEST") != "":
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color("#b8c8d8")
+		env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.78
 	env.fog_enabled = bool(quality.get("fog", true))
@@ -2839,6 +2848,47 @@ func _build_clouds() -> void :
 	print("CLOUDS mm count=", mm.instance_count, " aabb=", mmi.get_aabb(), " parent=", mmi.get_parent().name)
 
 
+func _med_ridge(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, taper: float) -> void :
+	# A box with a flat vertical side is the one shape that goes black on this sun angle. A ridge
+	# whose top is inset by `taper` on both sides has two sloped faces, and a sloped face always
+	# catches some of a 54 degree sun.
+	var h: = size * 0.5
+	var t: = minf(taper, h.x * 0.45)
+	var b: = [
+		centre + basis * Vector3( - h.x, - h.y, - h.z), centre + basis * Vector3(h.x, - h.y, - h.z), 
+		centre + basis * Vector3(h.x, - h.y, h.z), centre + basis * Vector3( - h.x, - h.y, h.z), 
+		centre + basis * Vector3( - h.x + t, h.y, - h.z), centre + basis * Vector3(h.x - t, h.y, - h.z), 
+		centre + basis * Vector3(h.x - t, h.y, h.z), centre + basis * Vector3( - h.x + t, h.y, h.z), 
+	]
+	_quad(st, b[4], b[5], b[6], b[7])
+	_quad(st, b[0], b[1], b[5], b[4])
+	_quad(st, b[1], b[2], b[6], b[5])
+	_quad(st, b[2], b[3], b[7], b[6])
+	_quad(st, b[3], b[0], b[4], b[7])
+
+
+func _commit_named(st: SurfaceTool, mat: Material, node_name: String) -> void :
+	# One place that commits a surface, names the node and - under IBS_SURFDBG - prints exactly what
+	# the renderer will use for it. "The band is dark" is not an answer until the material, its
+	# albedo in both spaces, cull mode and shading mode are on the record.
+	st.generate_normals()
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	if OS.has_environment("IBS_SURFDBG"):
+		var sm: = mat as StandardMaterial3D
+		print("MAT ", node_name, " verts=", mesh.surface_get_array_len(0), 
+			" albedo_lin=", sm.albedo_color, " albedo_srgb=", sm.albedo_color.linear_to_srgb(), 
+			" cull=", sm.cull_mode, " shading=", sm.shading_mode, 
+			" vcol=", sm.vertex_color_use_as_albedo, " tex=", sm.albedo_texture != null)
+
+
 func _village_fill() -> void :
 	# The parent's read from the road was right: between the radial lanes there was bare grass, so
 	# the village looked like an empty field with a few houses on the skyline. Fill the gaps with
@@ -2847,6 +2897,12 @@ func _village_fill() -> void :
 	var centre: = Vector3(-780.0, 0.0, 320.0)
 	var soil: = SurfaceTool.new()
 	soil.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# bed, med and the boundary wall used to share one surface, so when a dark band showed up along
+	# the plot edge there was no way to say which of the three it was. They are separate nodes now.
+	var med_st: = SurfaceTool.new()
+	med_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wall_st: = SurfaceTool.new()
+	wall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var crop: = SurfaceTool.new()
 	crop.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spoke: = TAU / 7.0
@@ -2884,8 +2940,11 @@ func _village_fill() -> void :
 		_quad(soil, q[0], q[1], q[2], q[3])
 		# raised med all the way round: this is the boundary the parent asked for
 		for side in [ - 1.0, 1.0]:
-			_box_mesh(soil, c2 + b * Vector3(0, 0.17, d * 0.5 * side), Vector3(w + 0.7, 0.34, 0.7), b)
-			_box_mesh(soil, c2 + b * Vector3(w * 0.5 * side, 0.17, 0), Vector3(0.7, 0.34, d + 0.7), b)
+			# A khet ki med is a 15-20 cm ridge of mud, not a 34 cm curb: at 34 cm its shaded side
+			# was a long near-black band along every field edge. 0.18 m with the top drawn 9 cm in
+			# from each side gives a sloped face that catches the sun instead of standing dark.
+			_med_ridge(med_st, c2 + b * Vector3(0, 0.09, d * 0.5 * side), Vector3(w + 0.7, 0.18, 0.7), b, 0.09)
+			_med_ridge(med_st, c2 + b * Vector3(w * 0.5 * side, 0.09, 0), Vector3(0.7, 0.18, d + 0.7), b, 0.09)
 		# standing crop rows
 		var rows: = int(d / 1.7)
 		for r2 in range(rows):
@@ -2904,17 +2963,19 @@ func _village_fill() -> void :
 		var pb: = Basis(Vector3.UP, deg_to_rad(float(plots[i]["yaw"])))
 		var pw: float = float(plots[i]["w"])
 		var pd: float = float(plots[i]["d"])
-		_box_mesh(soil, pc + pb * Vector3(0, 0.28, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.56, 0.45), pb)
+		_box_mesh(wall_st, pc + pb * Vector3(0, 0.28, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.56, 0.45), pb)
 
-	soil.generate_normals()
-	var smesh: = soil.commit()
-	if smesh.get_surface_count() > 0:
-		smesh.surface_set_material(0, _mat(Color("#7d6446"), 0.0, 0.97))
-		var smi: = MeshInstance3D.new()
-		smi.name = "VillagePlots"
-		smi.mesh = smesh
-		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(smi)
+	var soil_mat: = _mat(Color("#7d6446"), 0.0, 0.97)
+	# sun-baked mud on a med reads lighter than the soil of the bed it bounds
+	var mud_mat: = _mat(Color("#9c8259"), 0.0, 0.98)
+	# isolation colour: IBS_MEDRED=1 paints only the med bright red, so a dark band can be told
+	# apart from something else drawn on top of the med
+	var med_mat: = soil_mat
+	if OS.get_environment("IBS_MEDRED") != "":
+		med_mat = _mat(Color("#ff0000"), 0.0, 1.0)
+	_commit_named(soil, soil_mat, "VillagePlotsBed")
+	_commit_named(med_st, med_mat if med_mat != soil_mat else mud_mat, "VillagePlotsMed")
+	_commit_named(wall_st, mud_mat, "VillagePlotsWall")
 	crop.generate_normals()
 	var cmesh: = crop.commit()
 	if cmesh.get_surface_count() > 0:
