@@ -1939,6 +1939,8 @@ func _build_city() -> void :
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			if rng.randf() < 0.95:
 				_parked_bikes(shop_st, Vector3(px, 0.16, front_z), foot, front_side)
+			# the street face, not the building centre: at the centre a bin ended up inside the shop
+			_street_furniture(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, i == 0)
 
 		_street_lamps_on_block(r)
 		_city_street_detail(r, centre)
@@ -1947,7 +1949,7 @@ func _build_city() -> void :
 		# back as proper carts with goods, placed near the kerb 4 m off the wall, not before.
 
 	_build_hoardings()
-	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count)
+	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count)
 	_finish_surface(shop_st, mat_vc, "CityShopFronts")
 	var shop_node: = root.get_node_or_null("CityShopFronts") as MeshInstance3D
 	if shop_node:
@@ -3590,6 +3592,61 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, 0.2), Vector3(0.46, 0.06, 0.36), tb, Color("#d98324"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.78, - 0.28), Vector3(0.5, 0.22, 0.4), tb, Color("#8a6a42"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
+
+
+var _last_pole: Vector3 = Vector3.ZERO
+var _bin_count: int = 0
+var _pole_count: int = 0
+
+
+func _wire_pt(a: Vector3, b: Vector3, t: float, y: float) -> Vector3 :
+	# a span between two poles, sagging in the middle: a straight wire between two posts reads as a
+	# pipe, and every street in a UP kasba has these hanging in a catenary
+	var p: Vector3 = a.lerp(b, t)
+	p.y = y - 0.85 * 4.0 * t * (1.0 - t)
+	return p
+
+
+func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, first_in_block: bool) -> void :
+	# Kachra-dan: a municipal drum on a plinth at the kerb, with a painted band so it is not a green
+	# cylinder. Two colours, because a row of identical bins reads as street furniture from a catalogue.
+	if rng.randf() < 0.42:
+		var bx: float = pos.x + rng.randf_range( - foot * 0.26, foot * 0.26)
+		var bz: float = pos.z + side * 1.90
+		var drum: Color = Color("#2f5d3a") if rng.randf() < 0.55 else Color("#2f4f7a")
+		_bin_count += 1
+		if OS.get_environment("IBS_PROP") != "" and _bin_count < 5:
+			print("BINPOS ", Vector3(bx, 0.6, bz))
+		_box_vc(st, Vector3(bx, 0.21, bz), Vector3(0.74, 0.12, 0.74), Basis(), Color("#6f6f6a"))
+		_cyl_vc(st, Vector3(bx, 0.68, bz), 0.31, 0.84, 10, Basis(), drum)
+		_cyl_vc(st, Vector3(bx, 1.12, bz), 0.34, 0.09, 10, Basis(), drum.darkened(0.28))
+		_cyl_vc(st, Vector3(bx, 0.95, bz), 0.315, 0.11, 10, Basis(), Color("#e8e2d0"))
+
+	# Bijli ka pole: a square concrete post with two cross-arms and insulators, sometimes a transformer
+	# drum, and the wires to the pole before it. The wire is drawn as six sagging spans, so the street
+	# gets the tangle of cable that is the first thing you see in an Indian bazaar.
+	if first_in_block:
+		_last_pole = Vector3.ZERO
+	if rng.randf() < 0.55:
+		var pbase: = Vector3(pos.x - foot * 0.5 - 0.7, 0.0, pos.z + side * 1.55)
+		_pole_count += 1
+		if OS.get_environment("IBS_PROP") != "" and _pole_count < 5:
+			print("POLEPOS ", pbase)
+		_box_vc(st, pbase + Vector3(0, 3.9, 0), Vector3(0.22, 7.8, 0.22), Basis(), Color("#9a958a"))
+		_box_vc(st, pbase + Vector3(0, 0.35, 0), Vector3(0.34, 0.7, 0.34), Basis(), Color("#8b8579"))
+		for ay: float in [6.55, 7.25]:
+			_box_vc(st, pbase + Vector3(0, ay, 0), Vector3(1.55, 0.09, 0.12), Basis(), Color("#5b5f62"))
+			for sx: float in [ - 0.62, 0.0, 0.62]:
+				_box_vc(st, pbase + Vector3(sx, ay + 0.13, 0), Vector3(0.08, 0.17, 0.08), Basis(), Color("#cfcabb"))
+		if idx % 3 == 0:
+			_cyl_vc(st, pbase + Vector3(0.30, 5.55, 0), 0.26, 0.92, 8, Basis(), Color("#7c8488"))
+		if _last_pole != Vector3.ZERO and _last_pole.distance_to(pbase) < 46.0:
+			for wy: float in [6.55, 7.25]:
+				for k in range(6):
+					var t0: float = float(k) / 6.0
+					var t1: float = float(k + 1) / 6.0
+					_bar(st, _wire_pt(_last_pole, pbase, t0, wy), _wire_pt(_last_pole, pbase, t1, wy), 0.07, Color("#2a2c2e"))
+		_last_pole = pbase
 
 
 func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
