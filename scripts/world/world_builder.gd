@@ -5837,6 +5837,7 @@ func _build_highway_props() -> void :
 	_bus_shelter(Vector3(18.6, 0, 640.0), -90.0)
 	_zone_board(Vector3(17.8, 0, 452.0), 180.0, "NH-44 HIGHWAY")
 	_zone_board(Vector3(-17.8, 0, -884.0), 0.0, "GHAT MOUNTAINS")
+	_km_stone_big(Vector3(17.2, 0, 1000.0), 180.0, "NH-44\n1024 km")
 	var km: = 0
 	var kz: = 500.0
 	while kz < 1380.0:
@@ -5844,6 +5845,7 @@ func _build_highway_props() -> void :
 		km += 1
 		kz += 200.0
 
+	_median_hedge()
 	_bus_shelter(Vector3(-18.6, 0, -560.0), 90.0)
 	_highway_verge()
 
@@ -5852,6 +5854,53 @@ func _build_highway_props() -> void :
 		_place_lamp(Vector3(-15.5, 0, z2), 0.0)
 		_place_lamp(Vector3(15.5, 0, z2 - 40.0), 180.0)
 		z2 -= 80.0
+
+
+func _median_hedge() -> void :
+	# A 24 m highway has a median, and an Indian median is a kikar/jhaadi strip, not a painted
+	# line. Without it the two carriageways read as one 24 m runway from the saddle. Built as short
+	# clumps with gaps, so it reads as a hedge and not as a wall, and cheap enough for the phone.
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng2: = RandomNumberGenerator.new()
+	rng2.seed = 7717
+	var z: float = 470.0
+	while z < 1400.0:
+		var run: = rng2.randf_range(3.0, 6.0)
+		var h: = rng2.randf_range(0.55, 0.95)
+		var w: = rng2.randf_range(0.55, 0.85)
+		var tone: = Color(0.30, 0.40, 0.22).lerp(Color(0.42, 0.52, 0.28), rng2.randf())
+		_box_vc(st, Vector3(rng2.randf_range( - 0.15, 0.15), h * 0.5 + 0.03, z + run * 0.5), 
+			Vector3(w, h, run), Basis(Vector3.UP, rng2.randf_range( - 0.06, 0.06)), tone)
+		z += run + rng2.randf_range(1.2, 3.4)
+	# a kerbed soil strip under the hedge, so the clumps do not float on asphalt
+	var kerb: = SurfaceTool.new()
+	kerb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_ribbon(kerb, PackedVector3Array([Vector3(0, 0.03, 450), Vector3(0, 0.03, 1400)]), 0.75, 0.012)
+	_finish_surface(kerb, mat_dirt, "HighwayMedian")
+	_finish_surface(st, mat_vc, "HighwayHedge")
+
+
+func _km_stone_big(pos: Vector3, yaw: float, label: String) -> void :
+	# The 1 km stone: a proper milestone, not the 200 m marker. White with a coloured cap, the way
+	# NH milestones are, and tall enough to read from the saddle at 20 m.
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw))
+	_box_vc(st, pos + Vector3(0, 0.42, 0), Vector3(0.34, 0.84, 0.18), b, Color("#e8e4d8"))
+	_box_vc(st, pos + Vector3(0, 0.88, 0), Vector3(0.34, 0.10, 0.18), b, Color("#c8552b"))
+	_finish_surface(st, mat_vc, "KmStoneBig")
+	var lbl: = Label3D.new()
+	lbl.text = label
+	lbl.font_size = 96
+	lbl.pixel_size = 0.0022
+	lbl.modulate = Color(0.08, 0.09, 0.10)
+	lbl.outline_size = 0
+	lbl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	lbl.no_depth_test = false
+	lbl.position = pos + Vector3(0, 0.55, 0) + b * Vector3(0, 0, 0.10)
+	lbl.rotation = Vector3(0, deg_to_rad(yaw), 0)
+	root.add_child(lbl)
 
 
 func _highway_verge() -> void :

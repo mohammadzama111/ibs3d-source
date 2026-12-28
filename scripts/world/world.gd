@@ -151,6 +151,9 @@ func _build_world() -> void :
 						if col.r < 0.95:
 							dark += 1
 				print("ROADDBG   dark_colour_verts=%d" % dark)
+				var vv: int = arr[Mesh.ARRAY_VERTEX].size() if arr[Mesh.ARRAY_VERTEX] != null else 0
+				var cc: int = arr[Mesh.ARRAY_COLOR].size() if arr[Mesh.ARRAY_COLOR] != null else 0
+				print("ROADDBG   verts_array=%d colours_array=%d equal=%s" % [vv, cc, str(vv == cc)])
 				print("ROADDBG   surf %d colour=%s verts=%d mat=%s vcol=%s" % [si, str(has_c), mi.mesh.surface_get_array_len(si), str(sm.get_instance_id() if sm != null else 0), str((sm as StandardMaterial3D).vertex_color_use_as_albedo if sm is StandardMaterial3D else false)])
 	# Isolation switch for stills: IBS_HIDE=<substring> hides every node whose name contains it, so
 	# a suspect layer can be taken out and the same camera angle shot again. Without this, "which of
