@@ -1355,20 +1355,20 @@ func _build_mountain() -> void :
 					# the patches sit as blobs, and a small grain breaks the cells up at 10 m.
 					var pa: float = sin(v.x * 0.041 + v.z * 0.029) + sin(v.x * 0.017 - v.z * 0.053) * 0.62 + sin(v.x * 0.093 + v.z * 0.071) * 0.34
 					var pb: float = sin(v.x * 0.023 - v.z * 0.037) + sin(v.x * 0.051 + v.z * 0.019) * 0.55 + sin(v.x * 0.011 + v.z * 0.087) * 0.30
-					var patch: float = clampf(0.5 + 0.26 * pa + 0.10 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
-					var broad: float = clampf(0.5 + 0.26 * pb, 0.0, 1.0)
+					var patch: float = clampf(0.5 + 0.34 * pa + 0.12 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
+					var broad: float = clampf(0.5 + 0.34 * pb, 0.0, 1.0)
 					# four tones with real separation, not four shades of the same green: dry grass,
 					# green scrub, wet earth, bare stone.
 					# green scrub is the ground here; dry grass, wet earth and stone are the minority
 					# patches in it. The first pass had it the other way round and the ghat turned
 					# into a khaki desert.
-					var dry: = Color("#6d6832").lerp(Color("#827a3e"), broad)
+					var dry: = Color("#5d6630").lerp(Color("#72783a"), broad)
 					var green: = Color("#39602a").lerp(Color("#2a4a1c"), patch)
 					var earth: = Color("#5c452c").lerp(Color("#6f5638"), patch)
 					var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
 					var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
-					c = c.lerp(earth, smoothstep(0.70, 0.92, patch) * 0.60)
-					c = c.lerp(stone, smoothstep(0.78, 0.96, patch * broad * 1.5) * 0.60)
+					c = c.lerp(earth, smoothstep(0.68, 0.92, patch) * 0.50)
+					c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * 0.75)
 					c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
 					# vertex colours are fed to the shader as linear values, so author them linear too -
 					# otherwise the whole slope renders about twice as bright and reads as flat cream.
