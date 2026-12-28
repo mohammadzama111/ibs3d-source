@@ -3231,17 +3231,21 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				_box_vc(st, pos + b * Vector3(ax0 + sxe4 * 0.38, ay - 0.30, az0 - sgn * 0.12), 
 					Vector3(0.05, 0.24, 0.05), b, Color("#6f7579"))
 			# louvres: five thin slats across the face, slightly proud of it
-			for li in range(6):
-				var ly: float = ay - 0.24 + 0.082 * float(li)
+			# upper band: the louvres the air comes out of. lower band: the darker grille panel.
+			for li in range(4):
+				var ly: float = ay + 0.02 + 0.072 * float(li)
 				_box_vc(st, pos + b * Vector3(ax0, ly, az0 + sgn * 0.27), 
 					Vector3(0.78, 0.045, 0.035), b, Color("#6d7478"))
+			_box_vc(st, pos + b * Vector3(ax0, ay - 0.16, az0 + sgn * 0.265), 
+				Vector3(0.72, 0.22, 0.025), b, Color("#8d9498"))
 			# drain pipe down the wall from the low corner, with a small elbow into the unit
 			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 0.36, az0 + sgn * 0.10), 
 				Vector3(0.05, 0.14, 0.05), b, Color("#d8d8d2"))
 			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 1.10, az0 + sgn * 0.10), 
 				Vector3(0.05, 1.40, 0.05), b, Color("#d8d8d2"))
 	if OS.get_environment("IBS_ACPROBE") != "" and ac_points.size() > 0:
-		print("ACPROBE first=", ac_points[0][0], " n=", ac_points[0][1], " count=", ac_points.size())
+		for ap2 in ac_points:
+			print("ACPROBE p=", ap2[0], " n=", ap2[1])
 	if idx % 5 == 0:
 		var jy: float = h * 0.28
 		if jy > 5.4 and jy < top - 0.6:

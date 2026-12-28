@@ -62,7 +62,10 @@ func _ready() -> void :
 			var nrm: = Vector3(float(v[3]), float(v[4]), float(v[5])).normalized()
 			var dist: = float(v[6]) if v.size() > 6 else 3.4
 			var c3: Camera3D = cam.get("cam") if cam.get("cam") else cam
-			c3.global_position = tgt + nrm * dist
+			# optional 8th value drops the camera below the target, which is how the brackets under a
+			# wall unit get into frame instead of hiding behind a railing at the same height
+			var drop: = float(v[7]) if v.size() > 7 else 0.0
+			c3.global_position = tgt + nrm * dist - Vector3(0.0, drop, 0.0)
 			c3.look_at(tgt, Vector3.UP)
 			print("CAMAT tgt=", tgt, " pos=", c3.global_position)
 			for i in range(3):
