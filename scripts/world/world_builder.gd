@@ -6612,8 +6612,7 @@ func _ghat_embankment() -> void :
 		return
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col: = Color("#6f6047")
-	col = col.srgb_to_linear()
+	var earth: = Color("#6f6047").srgb_to_linear()
 	for i in range(pts.size() - 1):
 		var p0: Vector3 = pts[i]
 		var p1: Vector3 = pts[i + 1]
@@ -6645,11 +6644,29 @@ func _ghat_embankment() -> void :
 		# A fill slope faces out and DOWN, and a downward normal catches no sun: the first version
 		# rendered as a black wall. Tilt the normal up so the slope lights like the cut face does.
 		var nrm: = (down * 0.55 + Vector3.UP * 0.45).normalized()
+		# One flat brown apron over 30 m of road reads as a ramp, not as ground. Take the ground's
+		# own tone (the same corners the terrain grid blends) and pull it toward earth, and darken
+		# it toward the toe, so the slope sits in the verge instead of on top of it.
+		# _ground_tone_at already returns a linear colour - converting it again turned the slope
+		# sand-yellow (the same srgb double-conversion trap as the cut face).
+		# _ground_tone_at is a near-WHITE modulation of the terrain's own albedo, not a colour: used
+		# directly as albedo it turned the slope sand-yellow. Keep the earth albedo and use the
+		# ground tone only as a +-10% brightness variation along the road.
+		var gt: = _ground_tone_at(p0.x + down.x * 6.0, p0.z + down.z * 6.0)
+		var m: = clampf(0.88 + (gt.g - 0.5) * 0.4, 0.78, 1.06)
+		var col: = Color(earth.r * m, earth.g * m, earth.b * m)
+		var col_toe: = Color(col.r * 0.80, col.g * 0.78, col.b * 0.74)
 		if (b - a).cross(c - a).dot(nrm) > 0.0:
 			var tmp: = b
 			b = dd
 			dd = tmp
-		_quad_vcn(st, a, b, c, dd, col, nrm)
+		# top edge keeps the verge tone, the toe is darker: two triangles with their own colours
+		var cv: Array = [col, col, col_toe, col, col_toe, col_toe]
+		var vv2: Array = [a, b, c, a, c, dd]
+		for k in range(6):
+			st.set_color(cv[k])
+			st.set_normal(nrm)
+			st.add_vertex(vv2[k])
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
