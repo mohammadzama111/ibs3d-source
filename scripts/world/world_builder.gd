@@ -1486,7 +1486,10 @@ func _build_mountain() -> void :
 					# vertex colours are fed to the shader as linear values, so author them linear too -
 					# otherwise the whole slope renders about twice as bright and reads as flat cream.
 					st.set_color(Color(c.r, c.g, c.b, 1.0).srgb_to_linear())
-					st.set_uv(Vector2(v.x * 0.02, v.z * 0.02))
+					# 0.02 was a 50 m tile: the grain existed but was invisible from a bike, so the
+					# bench read as flat colour. 0.4 puts the same grain on a 2.5 m tile, the scale
+					# the cut face and the fill slope now use.
+					st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
 					st.add_vertex(v)
 	st.index()
 	st.generate_normals()
