@@ -522,8 +522,8 @@ func _make_materials() -> void :
 	mat_lane_dirt2 = _mat(Color("#82634a"), 0.0, 0.96)
 	mat_lane_dirt2.albedo_texture = _dirt_texture()
 	mat_lane_mid = _mat(Color("#74563c"), 0.0, 0.96)
-	mat_lane_edge = _mat(Color("#83ad60"), 0.0, 0.95)
-	mat_ridge = _mat(Color("#7ba45c"), 0.0, 0.98)
+	mat_lane_edge = _mat(Color("#9aa462"), 0.0, 0.95)
+	mat_ridge = _mat(Color("#969f5e"), 0.0, 0.98)
 	for m in [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_lane_edge]:
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_rock = _mat(Color("#6f6657"), 0.0, 0.9)
