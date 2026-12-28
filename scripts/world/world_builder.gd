@@ -5856,6 +5856,23 @@ func _build_highway_props() -> void :
 		z2 -= 80.0
 
 
+func _cone_vc(st: SurfaceTool, c: Vector3, r: float, h: float, yaw: float, col: Color, sides: int = 6) -> void :
+	# A low-poly cone: the shape a bush silhouette actually has. A prism with a flat top reads as a
+	# pillar from close range, however many sides it has.
+	var b: = Basis(Vector3.UP, yaw)
+	var apex: = c + Vector3(0, h, 0)
+	var top: = col.lightened(0.10)
+	var bot: = col.darkened(0.18)
+	for k in range(sides):
+		var a0: = TAU * float(k) / float(sides) + 0.26
+		var a1: = TAU * float(k + 1) / float(sides) + 0.26
+		var p0: = c + b * Vector3(cos(a0) * r, 0.0, sin(a0) * r)
+		var p1: = c + b * Vector3(cos(a1) * r, 0.0, sin(a1) * r)
+		for pair in [[p0, bot], [apex, top], [p1, bot]]:
+			st.set_color(pair[1])
+			st.add_vertex(pair[0])
+
+
 func _prism_vc(st: SurfaceTool, c: Vector3, r: float, h: float, yaw: float, col: Color) -> void :
 	# A six-sided prism instead of a box: same vertex count order, but no flat top and no straight
 	# edges, which is what a bush silhouette needs. Bottom vertices darker than the top, so the
@@ -5896,9 +5913,14 @@ func _median_hedge() -> void :
 		var tall: = rng2.randf_range(0.55, 1.15)
 		var base: = Color(0.175, 0.215, 0.130).lerp(Color(0.245, 0.285, 0.160), rng2.randf())
 		var c0: = Vector3(rng2.randf_range( - 0.15, 0.15), 0.02, z + run * 0.5)
-		_prism_vc(st, c0, rng2.randf_range(0.45, 0.62), tall, rng2.randf_range(0.0, TAU), base)
-		_prism_vc(st, c0 + Vector3(rng2.randf_range( - 0.35, 0.35), tall * 0.55, rng2.randf_range( - 0.40, 0.40)), 
-			rng2.randf_range(0.28, 0.42), tall * rng2.randf_range(0.45, 0.70), rng2.randf_range(0.0, TAU), 
+		# short prism body, then two cones at different heights and yaws: pointed silhouette, no
+		# flat top, and still only ~30 triangles a clump
+		_prism_vc(st, c0, rng2.randf_range(0.45, 0.60), tall * rng2.randf_range(0.30, 0.42), 
+			rng2.randf_range(0.0, TAU), base)
+		_cone_vc(st, c0, rng2.randf_range(0.44, 0.58), tall * rng2.randf_range(0.75, 1.0), 
+			rng2.randf_range(0.0, TAU), base)
+		_cone_vc(st, c0 + Vector3(rng2.randf_range( - 0.30, 0.30), tall * 0.35, rng2.randf_range( - 0.35, 0.35)), 
+			rng2.randf_range(0.26, 0.38), tall * rng2.randf_range(0.55, 0.85), rng2.randf_range(0.0, TAU), 
 			base.darkened(0.08))
 		z += run + rng2.randf_range(2.0, 4.2)
 	# a kerbed soil strip under the hedge, so the clumps do not float on asphalt
