@@ -468,6 +468,8 @@ func _make_materials() -> void :
 	else:
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
+	if OS.get_environment("IBS_TRKNOCULL") != "":
+		mat_asphalt.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -1490,6 +1492,8 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			var p3: = Vector3(b.x, b.y + y, b.z) + n * o0
 			var c0: = Color(float(tones[k]), float(tones[k]), float(tones[k]))
 			var c1: = Color(float(tones[k + 1]), float(tones[k + 1]), float(tones[k + 1]))
+			if OS.get_environment("IBS_TRKCOL") != "" and hw > 10.0 and i == 0 and k < 3:
+				print("TRKCOL hw=%.1f k=%d cols=%s p0.x=%.2f p1.x=%.2f" % [hw, k, str(cols), p0.x, p1.x])
 			if OS.get_environment("IBS_TRKRED") != "":
 				# paint the columns red: if red never appears, the columns are not on screen at all
 				c0 = Color(1, 0, 0) if OS.get_environment("IBS_TRKALL") != "" else (Color(1, 0, 0) if float(tones[k]) < 0.95 else Color(1, 1, 1))
