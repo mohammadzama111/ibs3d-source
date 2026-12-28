@@ -1368,7 +1368,11 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 			var sgn: = _ghat_bench_sg[i] if i < _ghat_bench_sg.size() else 1.0
 			best_side = (dx * lx + dz * lz) * sgn
 	if best >= blend_r * blend_r:
-		return hill_y
+		# The uphill bank fades into the natural hill at 11 m. The valley side must not: a ghat
+		# valley is not a 5 m gutter that ends in a wall of hill again. Let the fall run out to
+		# 60 m and only then hand over to the natural hill.
+		if best_side > 0.0 or best >= 3600.0:
+			return hill_y
 	var d: = sqrt(best)
 	# The flat-looking pad beside the road was not really the clamp: the road follows the hill, so
 	# the hill is naturally level right where the road is, and no amount of flattening made it
@@ -1376,13 +1380,26 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# away at about 30 degrees, then hands over to the natural hill, so the verge reads as a cut
 	# and not as a shelf.
 	var bank: = best_y + maxf(0.0, d - 5.6) * 0.55 if best_side > 0.0 else hill_y
+	# On the valley side the ground has to FALL AWAY past the parapet. It did not: it stayed at
+	# road level, which is why the verge read as a big flat slab beside the road. Take the lower of
+	# the falling ramp and the natural hill, with a rounded join.
+	if best_side <= 0.0 and d > 6.0:
+		var drop: = best_y - (d - 6.0) * 0.55
+		var smin: = 0.5 * (drop + hill_y - sqrt((drop - hill_y) * (drop - hill_y) + 0.04)) + 0.1
+		bank = smin
 	# Blending back to the natural hill erased the bank, because the hill is level right where the
 	# road is (the road follows it). The bank has to WIN where it is higher than the hill, with a
 	# rounded join instead of a crease - that is a soft maximum, not a lerp.
-	var hi: = hill_y
-	var lo: = bank
-	var soft: = 0.5 * (hi + lo + sqrt((hi - lo) * (hi - lo) + 0.04)) - 0.1
-	var mixed: = soft if d > flat_r else best_y
+	# The join with the natural hill has to be a soft MAX on the uphill side (the bank wins where it
+	# is higher) and a soft MIN on the valley side (the falling ground wins where it is lower).
+	# Using the max on both sides silently erased the whole valley drop: bank < hill everywhere out
+	# there, so the max handed back the level hill and the verge stayed a pad.
+	var mixed: = best_y
+	if d > flat_r:
+		if best_side > 0.0:
+			mixed = 0.5 * (hill_y + bank + sqrt((hill_y - bank) * (hill_y - bank) + 0.04)) - 0.1
+		else:
+			mixed = 0.5 * (bank + hill_y - sqrt((bank - hill_y) * (bank - hill_y) + 0.04)) + 0.1
 	var k: = 0.0
 	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
 	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
@@ -6553,6 +6570,19 @@ func _ghat_rock_cut() -> void :
 				bd = dd
 				bi = i
 		print("CUTDBG nearest seg i=", bi, " road=", pts[bi], " h=", hs[bi], " sgn=", sgns[bi], " dist=", bd)
+		var cand: Array = []
+		for i in range(pts.size()):
+			var pp2: Vector3 = pts[i]
+			var j2: int = mini(i + 1, pts.size() - 1)
+			var dd2: = Vector2(pts[j2].x - pp2.x, pts[j2].z - pp2.z).normalized()
+			var l2: = Vector2( - dd2.y, dd2.x)
+			var hl: = WorldLayout.mountain_height(pp2.x + l2.x * 12.0, pp2.z + l2.y * 12.0)
+			var hr: = WorldLayout.mountain_height(pp2.x - l2.x * 12.0, pp2.z - l2.y * 12.0)
+			cand.append([maxf(pp2.y - hl, pp2.y - hr), i, pp2, pp2.y - hl, pp2.y - hr])
+		cand.sort_custom(func(a, b): return a[0] > b[0])
+		for q in cand.slice(0, 4):
+			print("CUTDBG drop cand i=", q[1], " p=", q[2], " dropL=", q[3], " dropR=", q[4])
+		print("CUTDBG probe hill=", WorldLayout.mountain_height(probe.x, probe.y), " bench=", _ghat_bench_height(probe.x, probe.y, WorldLayout.mountain_height(probe.x, probe.y)))
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatRockCut"
 	mi.mesh = mesh
@@ -6567,9 +6597,90 @@ func _ghat_rock_cut() -> void :
 	root.add_child(body)
 
 
+func _ghat_embankment() -> void :
+	# The road sits on terrain+0.25. Once the valley side falls away past the parapet, the road is
+	# a ribbon hanging in the air with nothing underneath - seen from below it floats. Every hill
+	# road carries a fill slope from the road edge down to the ground; this is that slope.
+	var road: = {}
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "mountain":
+			road = r
+	if road.is_empty():
+		return
+	var pts: = _sample_polyline(road["points"], 4.0)
+	if pts.size() < 3:
+		return
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col: = Color("#6f6047")
+	col = col.srgb_to_linear()
+	for i in range(pts.size() - 1):
+		var p0: Vector3 = pts[i]
+		var p1: Vector3 = pts[i + 1]
+		var d: = p1 - p0
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		d = d.normalized()
+		var left: = Vector3( - d.z, 0.0, d.x)
+		var drop_l: = p0.y - WorldLayout.mountain_height(p0.x + left.x * 10.0, p0.z + left.z * 10.0)
+		var drop_r: = p0.y - WorldLayout.mountain_height(p0.x - left.x * 10.0, p0.z - left.z * 10.0)
+		var down: = left if drop_l >= drop_r else - left
+		# The visible ground here is the terrain grid, whose cells are 12.7 m wide, so it cannot
+		# follow a 5 m fill slope: matching the height FUNCTION at the toe left a slit between the
+		# slope and the drawn ground (magenta clear proved it was a hole). Run the slope well past
+		# the toe and bury its bottom edge in the ground instead of meeting it.
+		var o0: = p0 + down * 8.5
+		var o1: = p1 + down * 8.5
+		var g0: = minf(_ghat_bench_height(o0.x, o0.z, WorldLayout.mountain_height(o0.x, o0.z)), p0.y - 2.6)
+		var g1: = minf(_ghat_bench_height(o1.x, o1.z, WorldLayout.mountain_height(o1.x, o1.z)), p1.y - 2.6)
+		if p0.y - g0 < 0.05 and p1.y - g1 < 0.05:
+			continue
+		var a: = p0 + down * 4.9
+		a.y = p0.y - 0.03
+		var b: = p1 + down * 4.9
+		b.y = p1.y - 0.03
+		var c: = Vector3(o1.x, g1, o1.z)
+		var dd: = Vector3(o0.x, g0, o0.z)
+		# A fill slope faces out and DOWN, and a downward normal catches no sun: the first version
+		# rendered as a black wall. Tilt the normal up so the slope lights like the cut face does.
+		var nrm: = (down * 0.55 + Vector3.UP * 0.45).normalized()
+		if (b - a).cross(c - a).dot(nrm) > 0.0:
+			var tmp: = b
+			b = dd
+			dd = tmp
+		_quad_vcn(st, a, b, c, dd, col, nrm)
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return
+	if OS.get_environment("IBS_EMBDBG") == "1":
+		var arr: = mesh.surface_get_arrays(0)
+		var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var aa: = AABB()
+		var first: = true
+		for v in vv:
+			if first:
+				aa = AABB(v, Vector3.ZERO)
+				first = false
+			else:
+				aa = aa.expand(v)
+		print("EMBDBG verts=", vv.size(), " aabb=", aa, " first=", vv[0] if vv.size() > 0 else Vector3.ZERO)
+	var mat: = _mat(Color("#6f6047"), 0.0, 0.95)
+	# vertex colour carries the tone; leaving albedo at the same brown multiplied it twice and the
+	# fill slope rendered almost black (the same trap the cut face hit).
+	mat.albedo_color = Color(1.0, 1.0, 1.0)
+	mat.vertex_color_use_as_albedo = true
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = "GhatEmbankment"
+	mi.mesh = mesh
+	root.add_child(mi)
+
+
 func _build_mountain_props() -> void :
 
 	_ghat_rock_cut()
+	_ghat_embankment()
 	var road: = {}
 	for r in WorldLayout.roads():
 		if String(r["kind"]) == "mountain":
@@ -6602,7 +6713,7 @@ func _build_mountain_props() -> void :
 		# of slabs. One 13.2 m segment per 12 m sample: continuous, overlapping, no gaps.
 		var pw: = Vector3(p.x, p.y, p.z) + down * 5.6
 		wall_pts.append(pw)
-		wall_gnd.append(WorldLayout.mountain_height(pw.x, pw.z))
+		wall_gnd.append(_ghat_bench_height(pw.x, pw.z, WorldLayout.mountain_height(pw.x, pw.z)))
 		wall_top.append(p.y + 0.72)
 
 		if i % 4 == 1:
