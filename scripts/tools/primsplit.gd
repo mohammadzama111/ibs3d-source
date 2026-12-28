@@ -73,7 +73,15 @@ func _ready() -> void :
 			mp = n.mesh.resource_path.get_file() if n.mesh.resource_path != "" else "<builtin>"
 		elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh:
 			mp = n.multimesh.mesh.resource_path.get_file() if n.multimesh.mesh.resource_path != "" else "<builtin>"
-		var top: String = ("MM " if n is MultiMeshInstance3D else "MI ") + mp
+		var col: String = ""
+		var mo: Material = n.material_override
+		if mo == null and n is MeshInstance3D and n.get_surface_override_material_count() > 0:
+			mo = n.get_surface_override_material(0)
+		if mo == null and n is MeshInstance3D and n.mesh and n.mesh.get_surface_count() > 0:
+			mo = n.mesh.surface_get_material(0)
+		if mo is StandardMaterial3D:
+			col = (mo as StandardMaterial3D).albedo_color.to_html(false)
+		var top: String = ("MM " if n is MultiMeshInstance3D else "MI ") + mp + ((" #" + col) if mp == "<builtin>" else "")
 		var g: Array = groups.get(top, [0, 0, 0])
 		g[0] += draws
 		g[1] += 1
@@ -85,6 +93,18 @@ func _ready() -> void :
 	grows.sort_custom(func(a, b): return a[1] > b[1])
 	for r in grows:
 		print("DRAWGROUP %-26s draws=%4d nodes=%4d tris=%8d" % [r[0], r[1], r[2], r[3]])
+	# how much a per-material merge would actually save: one draw per material group instead of one
+	# per node. Counted, not guessed.
+	var bi_draws: = 0
+	var bi_groups: = 0
+	var small_draws: = 0
+	for r in grows:
+		if String(r[0]).contains("<builtin>"):
+			bi_draws += r[1]
+			bi_groups += 1
+			if r[3] < 2000:
+				small_draws += r[1]
+	print("BUILTIN groups=%d draws=%d tiny_group_draws=%d" % [bi_groups, bi_draws, small_draws])
 	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
 	await RenderingServer.frame_post_draw
 	print("FRAMENOW draws=%d objects=%d prims=%d" % [
