@@ -1320,8 +1320,14 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		return hill_y
 	var best: float = 1e9
 	var best_y: float = 0.0
-	var flat_r: = 5.2
-	var blend_r: = 16.0
+	# flat_r is measured from the ROAD CENTRELINE, and the asphalt is 5.0 m half-width, so the
+	# flat part is only 0.2 m of verge beyond the edge - it has to stay just past the cut face at
+	# 5.4 m or the face's base ends up underground again. The wide flat-looking pad on screen was
+	# the 16 m blend, which starts almost level and, being perfectly flat, catches the sky evenly
+	# and reads as a helipad. Shorten the blend and give the shelf a gentle unevenness so its
+	# normals vary like ground.
+	var flat_r: = 5.6
+	var blend_r: = 11.0
 	for i in range(_ghat_bench_pts.size() - 1):
 		var a: Vector3 = _ghat_bench_pts[i]
 		var b: Vector3 = _ghat_bench_pts[i + 1]
@@ -1340,10 +1346,15 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	if best >= blend_r * blend_r:
 		return hill_y
 	var d: = sqrt(best)
-	if d <= flat_r:
-		return best_y
-	var k: = smoothstep(flat_r, blend_r, d)
-	return lerpf(best_y, hill_y, k)
+	var k: = 0.0
+	if d > flat_r:
+		k = smoothstep(flat_r, blend_r, d)
+	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
+	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
+	# normal up without opening a gap under the cut face.
+	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37)
+	var out: = lerpf(best_y, hill_y, k) + bump * (1.0 - k)
+	return out
 
 
 func _build_mountain() -> void :
@@ -6365,42 +6376,76 @@ func _ghat_rock_cut() -> void :
 		var h1: = hs[i + 1] if i + 1 < hs.size() else hs[i]
 		var b0: = p0 + left * (5.4 * sg)
 		var b1: = p1 + left * (5.4 * sg)
-		# One vertical quad per segment is a flat plane: one normal, one tone, one straight top
-		# edge - a wall of painted card, which is exactly how it looked on screen. A cut face is
-		# horizontal beds of rock, each one standing slightly proud or sunk against the next, with
-		# a broken top edge and a face that leans back a little. Build it as three bands.
+		# A cut face is not one plane. Its top edge wanders by a quarter of its height, its beds are
+		# tilted a few degrees and their boundaries break up along the road, and every bed is made
+		# of separate blocks whose faces sit at different angles. Without those three things the
+		# face renders as a precast concrete panel whatever colour it is.
 		var outn: = Vector3( - left.x * sg, 0.0, - left.z * sg).normalized()
 		var s0: = float(i) * 6.0
-		var hb0: = h0 * (1.0 + 0.08 * sin(s0 * 0.13))
-		var hb1: = h1 * (1.0 + 0.08 * sin((s0 + 6.0) * 0.13))
-		# lean the whole face back by 17% of its height (about 10 degrees) - a cut rock face is never
-		# plumb, and a leaning face catches the sky on its beds instead of reading as one flat tone.
-		var lean0: = hb0 * 0.17
-		var lean1: = hb1 * 0.17
-		var bands: = [[0.0, 0.42, 0.90, 0.14], [0.42, 0.74, 1.10, 0.04], [0.74, 1.0, 0.98, 0.09]]
+		var hb0: = h0 * (1.0 + 0.26 * sin(s0 * 0.11) + 0.09 * sin(s0 * 0.031 + 2.1))
+		var hb1: = h1 * (1.0 + 0.26 * sin((s0 + 6.0) * 0.11) + 0.09 * sin((s0 + 6.0) * 0.031 + 2.1))
+		var base0: = b0.y - 0.95
+		var base1: = b1.y - 0.95
+		var yf: Callable = func(u: float, f: float) -> float:
+			var tilt: = 0.13 * sin(s0 * 0.06 + f * 3.4) + 0.06 * sin(s0 * 0.19 + f * 7.0)
+			var ff: = clampf(f + tilt, 0.0, 1.0)
+			var hh: = lerpf(hb0, hb1, u)
+			var bb: = lerpf(base0, base1, u)
+			var yy: = bb + hh * ff
+			if f >= 0.999:
+				yy += 0.07 * sin(u * 9.0 + s0 * 0.9)
+			return yy
+		var bands: = [
+			[0.0, 0.16, 0.93], [0.16, 0.33, 1.07], [0.33, 0.50, 0.96],
+			[0.50, 0.68, 1.10], [0.68, 0.84, 0.98], [0.84, 1.0, 1.04]]
+		var bidx: int = 0
 		for bd in bands:
 			var f0: float = bd[0]
 			var f1: float = bd[1]
 			var shade: float = bd[2]
-			var proud: float = bd[3]
-			var y00: = b0.y - 0.4 + hb0 * f0
-			var y01: = b0.y - 0.4 + hb0 * f1
-			var y10: = b1.y - 0.4 + hb1 * f0
-			var y11: = b1.y - 0.4 + hb1 * f1
-			var o0: = proud + lean0 * f0
-			var o1: = proud + lean0 * f1
-			var p0a: = Vector3(b0.x + outn.x * o0, y00, b0.z + outn.z * o0)
-			var p0b: = Vector3(b0.x + outn.x * o1, y01, b0.z + outn.z * o1)
-			var p1a: = Vector3(b1.x + outn.x * o0, y10, b1.z + outn.z * o0)
-			var p1b: = Vector3(b1.x + outn.x * o1, y11, b1.z + outn.z * o1)
-			# tone drifts slowly along the road, so the beds vary without a seam at every joint
-			var tv: = 1.0 + 0.07 * sin(s0 * 0.09 + float(bd[0]) * 9.0)
-			var bc: = Color("#cbbfa9") * (shade * tv)
-			bc.a = 1.0
-			# vertex colours reach the shader as linear values; authoring them in sRGB turned the
-			# face sky-blue, the same trap the mountain slope hit.
-			bc = bc.srgb_to_linear()
-			_quad_vcn(st, p0a, p1a, p1b, p0b, bc, outn)
+			for half in range(2):
+				var u0: = float(half) * 0.5
+				var u1: = u0 + 0.5
+				var ang: = 0.13 * sin(s0 * 0.23 + float(bidx) * 1.3)
+				var til: = 0.10 * sin(s0 * 0.17 + float(bidx) * 2.1)
+				var n2: = outn.rotated(Vector3.UP, ang) + Vector3.UP * til
+				n2 = n2.normalized()
+				var proud: = 0.03 + 0.05 * sin(s0 * 0.29 + float(bidx) * 1.7)
+				var lean0: = hb0 * 0.17
+				var lean1: = hb1 * 0.17
+				var qa: = Vector3.ZERO
+				var qb: = Vector3.ZERO
+				var qc: = Vector3.ZERO
+				var qd: = Vector3.ZERO
+				for kk in range(2):
+					var uu: = u0 if kk == 0 else u1
+					var bx: = lerpf(b0.x, b1.x, uu)
+					var bz: = lerpf(b0.z, b1.z, uu)
+					var lean: = lerpf(lean0, lean1, uu)
+					var ya: float = yf.call(uu, f0)
+					var yb: float = yf.call(uu, f1)
+					var o0: = proud + lean * f0
+					var o1: = proud + lean * f1
+					var pa: = Vector3(bx + outn.x * o0, ya, bz + outn.z * o0)
+					var pb: = Vector3(bx + outn.x * o1, yb, bz + outn.z * o1)
+					if kk == 0:
+						qa = pa
+						qd = pb
+					else:
+						qb = pa
+						qc = pb
+				# winding must agree with the face normal: with back-face culling on, a quad that
+				# faces inward vanishes instead of shading oddly.
+				if (qb - qa).cross(qc - qa).dot(n2) > 0.0:
+					var tmp: = qb
+					qb = qd
+					qd = tmp
+				var tv: = 1.0 + 0.06 * sin(s0 * 0.37 + float(bidx) * 2.1)
+				var bc: = Color("#9c8f7a") * (shade * tv)
+				bc.a = 1.0
+				bc = bc.srgb_to_linear()
+				_quad_vcn(st, qa, qb, qc, qd, bc, n2)
+			bidx += 1
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
@@ -6410,7 +6455,6 @@ func _ghat_rock_cut() -> void :
 	var mat: = _mat(cut_col, 0.0, 0.95)
 	mat.albedo_color = Color(1.0, 1.0, 1.0)
 	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		var ab: = mesh.get_aabb()
