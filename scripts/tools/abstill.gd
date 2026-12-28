@@ -50,6 +50,24 @@ func _ready() -> void :
 			for i in range(3):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
+	# IBS_CAMAT="x,y,z,nx,ny,nz[,dist]": put the still camera at a world point, looking at it from
+	# dist metres along its outward normal. Absolute, so a probe can print a coordinate and the next
+	# run frames exactly that spot instead of nudging an offset until something lands in view.
+	if cam and OS.get_environment("IBS_CAMAT") != "":
+		var v: = OS.get_environment("IBS_CAMAT").split(",")
+		if v.size() >= 6:
+			cam.set_process(false)
+			cam.set_physics_process(false)
+			var tgt: = Vector3(float(v[0]), float(v[1]), float(v[2]))
+			var nrm: = Vector3(float(v[3]), float(v[4]), float(v[5])).normalized()
+			var dist: = float(v[6]) if v.size() > 6 else 3.4
+			var c3: Camera3D = cam.get("cam") if cam.get("cam") else cam
+			c3.global_position = tgt + nrm * dist
+			c3.look_at(tgt, Vector3.UP)
+			print("CAMAT tgt=", tgt, " pos=", c3.global_position)
+			for i in range(3):
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
 	# IBS_ACCAM=1: aim the still camera at the first AC unit the world builder placed, from 3.4 m
 	# out on its own wall normal, so the unit fills enough pixels to judge its shape.
 	if cam and OS.get_environment("IBS_ACCAM") != "":

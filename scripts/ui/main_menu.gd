@@ -219,7 +219,7 @@ func _panel_base(title_text: String) -> VBoxContainer:
 	_panel.z_index = 20
 	add_child(_panel)
 	var bg: = ColorRect.new()
-	bg.color = Color(0.02, 0.03, 0.05, 0.97)
+	bg.color = Color(0.02, 0.03, 0.05, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.add_child(bg)
 	# The project stretches canvas_items, so the layout is always computed at 1280x720 and only the
@@ -255,6 +255,23 @@ func _panel_base(title_text: String) -> VBoxContainer:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
+	# SETTINGS runs past the bottom edge on a short screen. The scrollbar alone was not readable as
+	# "there is more below", so a hint sits on the panel floor and goes away at the end of the list.
+	var more: = UITheme.dim_label("SCROLL FOR MORE  v", 16, UITheme.ACCENT)
+	more.name = "ScrollHint"
+	more.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	more.position = Vector2( - 260, - 26)
+	more.size = Vector2(220, 20)
+	more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_panel.add_child(more)
+	var upd: = func() -> void :
+		var bar: = scroll.get_v_scroll_bar()
+		var over: bool = bar.max_value > scroll.size.y + 4.0
+		var at_end: bool = bar.value >= bar.max_value - scroll.size.y - 4.0
+		more.visible = over and not at_end
+	scroll.get_v_scroll_bar().value_changed.connect( func(_v: float) -> void : upd.call())
+	scroll.resized.connect( func() -> void : upd.call())
+	upd.call_deferred()
 	return list
 
 

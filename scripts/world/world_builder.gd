@@ -3240,6 +3240,8 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				Vector3(0.05, 0.14, 0.05), b, Color("#d8d8d2"))
 			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 1.10, az0 + sgn * 0.10), 
 				Vector3(0.05, 1.40, 0.05), b, Color("#d8d8d2"))
+	if OS.get_environment("IBS_ACPROBE") != "" and ac_points.size() > 0:
+		print("ACPROBE first=", ac_points[0][0], " n=", ac_points[0][1], " count=", ac_points.size())
 	if idx % 5 == 0:
 		var jy: float = h * 0.28
 		if jy > 5.4 and jy < top - 0.6:
