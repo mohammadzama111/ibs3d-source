@@ -6519,10 +6519,12 @@ func _ghat_rock_cut() -> void :
 				# wandering along the road so they never read as a painted stripe
 				var bedv: = fm2 + 0.05 * (_vn2(sl2 * 0.35, fm2 * 6.0, 5) - 0.5)
 				var bedi: int = int(floor(bedv * 6.0))
-				var bed_tone: = 0.90 + 0.20 * _hash01(bedi, 301)
+				# the texture now carries the stone variation, so a +-10% per-block tone reads as a
+				# second, unrelated patchwork on top of it. Keep the strata as a hint: +-4%.
+				var bed_tone: = 0.96 + 0.08 * _hash01(bedi, 301)
 				var tone: = bed_tone * (1.0 + 0.045 * (_vn2(sl2 * 0.5, fm2 * 4.0, 7) - 0.5))
 				tone += 0.04 * (_vn2(sl2 * 0.16, fm2 * 1.6, 13) - 0.5)
-				var bc: = Color("#8d8880") * tone
+				var bc: = Color("#a09a90") * tone
 				bc.a = 1.0
 				bc = bc.srgb_to_linear()
 				# the face is shaded by its own bumpiness: tilt the normal by the local slope of the
@@ -6559,7 +6561,7 @@ func _ghat_rock_cut() -> void :
 	var rmesh: = ArrayMesh.new()
 	rmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mesh = rmesh
-	var cut_col: = Color("#93867a")
+	var cut_col: = Color("#c0b1a2")
 	if OS.get_environment("IBS_CUTRED") == "1":
 		cut_col = Color(1.0, 0.0, 0.0)
 	var mat: = _mat(cut_col, 0.0, 0.95)
@@ -6630,6 +6632,10 @@ func _ghat_embankment() -> void :
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var earth: = Color("#6f6047").srgb_to_linear()
+	# UVs measured along the slope and down it, not in world XZ: a world-space UV shears on a long
+	# shallow slope and the texture reads as horizontal streaks.
+	var euv_all: Array = []
+	var along: float = 0.0
 	for i in range(pts.size() - 1):
 		var p0: Vector3 = pts[i]
 		var p1: Vector3 = pts[i + 1]
@@ -6650,10 +6656,10 @@ func _ghat_embankment() -> void :
 		# distance and its depth with a per-point hash so the slope ends in a ragged edge.
 		var w0: = _vn2(p0.x * 0.33, p0.z * 0.33, 91)
 		var w1: = _vn2(p1.x * 0.33, p1.z * 0.33, 91)
-		var o0: = p0 + down * (8.5 + 1.3 * w0)
-		var o1: = p1 + down * (8.5 + 1.3 * w1)
-		var g0: = minf(_ghat_bench_height(o0.x, o0.z, WorldLayout.mountain_height(o0.x, o0.z)), p0.y - 2.6 + 0.55 * w0)
-		var g1: = minf(_ghat_bench_height(o1.x, o1.z, WorldLayout.mountain_height(o1.x, o1.z)), p1.y - 2.6 + 0.55 * w1)
+		var o0: = p0 + down * (8.5 + 2.0 * w0)
+		var o1: = p1 + down * (8.5 + 2.0 * w1)
+		var g0: = minf(_ghat_bench_height(o0.x, o0.z, WorldLayout.mountain_height(o0.x, o0.z)), p0.y - 2.6 + 0.8 * w0)
+		var g1: = minf(_ghat_bench_height(o1.x, o1.z, WorldLayout.mountain_height(o1.x, o1.z)), p1.y - 2.6 + 0.8 * w1)
 		if p0.y - g0 < 0.05 and p1.y - g1 < 0.05:
 			continue
 		var a: = p0 + down * 4.9
@@ -6684,22 +6690,26 @@ func _ghat_embankment() -> void :
 		# top edge keeps the verge tone, the toe is darker: two triangles with their own colours
 		var cv: Array = [col, col, col_toe, col, col_toe, col_toe]
 		var vv2: Array = [a, b, c, a, c, dd]
+		var run: float = a.distance_to(b)
+		var drop_len: float = a.distance_to(c)
+		var u0: float = along / 2.5
+		var u1: float = (along + run) / 2.5
+		var v1: float = drop_len / 2.5
+		var uvs6: Array = [Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, v1), Vector2(u0, 0.0), Vector2(u1, v1), Vector2(u0, v1)]
 		for k in range(6):
 			st.set_color(cv[k])
 			st.set_normal(nrm)
 			st.add_vertex(vv2[k])
+			euv_all.append(uvs6[k])
+		along += run
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
 	# same 2.5 m tile as the cut face, world-space UVs (same trick: SurfaceTool rejects set_uv
 	# after its format is fixed, so the UVs go on the finished arrays).
 	var earr: = mesh.surface_get_arrays(0)
-	var evv: PackedVector3Array = earr[Mesh.ARRAY_VERTEX]
-	var euv: = PackedVector2Array()
-	euv.resize(evv.size())
-	for i in range(evv.size()):
-		euv[i] = Vector2((evv[i].x * 0.8 + evv[i].z * 0.6) / 2.5, evv[i].y / 2.5)
-	earr[Mesh.ARRAY_TEX_UV] = euv
+	if euv_all.size() == earr[Mesh.ARRAY_VERTEX].size():
+		earr[Mesh.ARRAY_TEX_UV] = PackedVector2Array(euv_all)
 	var emesh: = ArrayMesh.new()
 	emesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, earr)
 	mesh = emesh
