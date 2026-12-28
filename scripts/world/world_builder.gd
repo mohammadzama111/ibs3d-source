@@ -80,6 +80,9 @@ var window_report: Array = []
 var _last_face_counts: Array = [0, 0, 0, 0]
 var _face_violations: int = 0
 var _frame_mesh: QuadMesh = null
+# window trim: sills, chhajjas and reveals for every window quad, all in one vertex-coloured mesh
+var _win_trim_st: SurfaceTool = null
+var _win_bld_n: int = 0
 var _frame_mat: StandardMaterial3D = null
 var _win_mesh: QuadMesh = null
 var _win_mat: StandardMaterial3D = null
@@ -525,6 +528,10 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 		return 0
 	var placed: = 0
 	var faces_n: = [0, 0, 0, 0]
+	# SAMPLE GATE: every other building gets the window dressing until the parent has seen it. Remove
+	# the modulo to put sills and chhajjas on the whole city.
+	_win_bld_n += 1
+	var trim_on: bool = (_win_bld_n % 2) == 0
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	# face, along-the-wall axis, wall width, HALF DEPTH. The half depth is always positive: the
 	# outward direction is the normal. It used to be negative on the -z and -x faces, and then
@@ -598,6 +605,8 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 					_face_violations += 1
 				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
 				_batcher.add(_win_mesh, _win_mat, xf)
+				if trim_on:
+					_win_trim(centre, b, n, u, half, off, y, win_w, win_h)
 				placed += 1
 				faces_n[fi] += 1
 			if faces_n[fi] == 0:
@@ -605,10 +614,34 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				var p_c: Vector3 = n * (half + 0.07) + Vector3(0.0, y, 0.0)
 				var xf_c: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_c)
 				_batcher.add(_win_mesh, _win_mat, xf_c)
+				if trim_on:
+					_win_trim(centre, b, n, u, half, 0.0, y, win_w, win_h)
 				placed += 1
 				faces_n[fi] += 1
 	_last_face_counts = faces_n
 	return placed
+
+
+func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, off: float, y: float, win_w: float, win_h: float) -> void :
+	# A window quad floating 7 cm off a flat wall reads as a dark sticker, because nothing around it
+	# changes depth. Four pieces give it a reveal: a sill under it, a chhajja over it, and two jambs
+	# plus a lintel standing proud of the wall, so the glass sits in a shadowed opening.
+	if _win_trim_st == null:
+		_win_trim_st = SurfaceTool.new()
+		_win_trim_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
+	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
+	var sill: = Color("#c9c2b3")
+	var shade: = Color("#9a9384")
+	# sill: 20 cm wider than the window, 10 cm thick, standing 6 cm out from the wall
+	_win_trim_st.set_uv(Vector2.ZERO)
+	_box_vc(_win_trim_st, base + bb * Vector3(0, - win_h * 0.5 - 0.05, 0.05), Vector3(win_w + 0.20, 0.10, 0.30), bb, sill)
+	# chhajja: a 9 cm eyebrow 26 cm wider than the window, 42 cm deep, so it throws a shadow down the glass
+	_box_vc(_win_trim_st, base + bb * Vector3(0, win_h * 0.5 + 0.11, 0.13), Vector3(win_w + 0.26, 0.09, 0.42), bb, shade)
+	# jambs and lintel: the reveal itself, 10 cm proud of the wall
+	for sxw: float in [ - 1.0, 1.0]:
+		_box_vc(_win_trim_st, base + bb * Vector3(sxw * (win_w * 0.5 + 0.05), 0, 0.02), Vector3(0.10, win_h + 0.04, 0.16), bb, sill)
+	_box_vc(_win_trim_st, base + bb * Vector3(0, win_h * 0.5 + 0.02, 0.02), Vector3(win_w + 0.20, 0.10, 0.16), bb, sill)
 
 
 func _make_facades() -> void :
@@ -1909,6 +1942,8 @@ func _build_city() -> void :
 		shop_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_finish_surface(awn_st, mat_vc, "CityAwnings")
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
+	if _win_trim_st != null:
+		_finish_surface(_win_trim_st, mat_vc, "CityWindowTrim")
 	if _grime_st != null:
 		if OS.get_environment("IBS_NOGRIME") == "":
 			_finish_surface(_grime_st, mat_grime, "CityWallGrime")
