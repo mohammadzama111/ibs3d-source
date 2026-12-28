@@ -476,7 +476,7 @@ func _make_materials() -> void :
 	# A rut is compacted, damp, shaded soil, not a trench: it reads darker than the lane because of
 	# TONE, not depth. #6b5334 was 43% darker than the lane in linear light, which at a junction
 	# where many lanes converge painted a black blob across the road. This is ~15% darker.
-	mat_rut = _mat(Color("#806345"), 0.0, 0.98)
+	mat_rut = _mat(Color("#543e2b"), 0.0, 0.98)
 	# the band quads are emitted as flat ribbons over a curving centre line, so their winding flips
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
