@@ -1299,6 +1299,53 @@ func _mountain_road_pts() -> PackedVector3Array:
 	return PackedVector3Array()
 
 
+# the ghat road is cut into the hill, but the terrain mesh knew nothing about it: the hill kept
+# rising straight through the road corridor, so the cut face at 5.4 m was buried and only a sliver of
+# its top edge showed - a flat brown stripe where a rock wall should be. Flatten the corridor to the
+# road's own height and blend back to the hill over 11 m, so the face stands in the open and the join
+# is a slope, not a seam.
+var _ghat_bench_pts: PackedVector3Array = PackedVector3Array()
+
+func _ghat_bench_pts_build() -> void :
+	if not _ghat_bench_pts.is_empty():
+		return
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "mountain":
+			_ghat_bench_pts = _sample_polyline(r["points"], 8.0)
+			return
+
+# returns the road height where the corridor is, blended with the hill height outside it
+func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
+	if _ghat_bench_pts.size() < 2:
+		return hill_y
+	var best: float = 1e9
+	var best_y: float = 0.0
+	var flat_r: = 5.2
+	var blend_r: = 16.0
+	for i in range(_ghat_bench_pts.size() - 1):
+		var a: Vector3 = _ghat_bench_pts[i]
+		var b: Vector3 = _ghat_bench_pts[i + 1]
+		var ax: = b.x - a.x
+		var az: = b.z - a.z
+		var ll: = ax * ax + az * az
+		var t: = 0.0
+		if ll > 0.0001:
+			t = clampf(((x - a.x) * ax + (z - a.z) * az) / ll, 0.0, 1.0)
+		var dx: = x - (a.x + ax * t)
+		var dz: = z - (a.z + az * t)
+		var d2: = dx * dx + dz * dz
+		if d2 < best:
+			best = d2
+			best_y = lerpf(a.y, b.y, t)
+	if best >= blend_r * blend_r:
+		return hill_y
+	var d: = sqrt(best)
+	if d <= flat_r:
+		return best_y
+	var k: = smoothstep(flat_r, blend_r, d)
+	return lerpf(best_y, hill_y, k)
+
+
 func _build_mountain() -> void :
 	var x_min: = -760.0
 	var x_max: = 760.0
@@ -1306,6 +1353,7 @@ func _build_mountain() -> void :
 	var z_max: = WorldLayout.MOUNTAIN_START_Z
 	# 60 x 46 over 1520 x 1330 m is a 25 m cell: a vertex-colour patch can only change once every
 	# 25 m, so the slope could only ever read as a smooth gradient. 120 x 92 halves the cell.
+	_ghat_bench_pts_build()
 	var nx: = 120
 	var nz: = 92
 	var st: = SurfaceTool.new()
@@ -1316,7 +1364,9 @@ func _build_mountain() -> void :
 		var x: = lerpf(x_min, x_max, float(i) / float(nx))
 		for j in range(nz + 1):
 			var z: = lerpf(z_min, z_max, float(j) / float(nz))
-			row.append(Vector3(x, WorldLayout.mountain_height(x, z), z))
+			var hy: = WorldLayout.mountain_height(x, z)
+			hy = _ghat_bench_height(x, z, hy)
+			row.append(Vector3(x, hy, z))
 		grid.append(row)
 	for i in range(nx):
 		for j in range(nz):
@@ -6293,7 +6343,9 @@ func _ghat_rock_cut() -> void :
 		var dn_h: = WorldLayout.mountain_height(pts[i].x - lf.x * 12.0, pts[i].z - lf.z * 12.0)
 		var sg: = 1.0 if up_h >= dn_h else - 1.0
 		sgns.append(sg)
-		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 0.85, 1.2, 7.0))
+		# a cut face that you can see from the road is 2.5-4 m tall, not 1.2: at 1.2 m the rider
+		# looks straight over it and it reads as a painted stripe on the verge.
+		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 1.10, 2.2, 6.5))
 	for pass_i in range(2):
 		for i in range(1, hs.size() - 1):
 			hs[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
@@ -6320,9 +6372,24 @@ func _ghat_rock_cut() -> void :
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
-	var mat: = _mat(Color("#93867a"), 0.0, 0.95)
+	var cut_col: = Color("#93867a")
+	if OS.get_environment("IBS_CUTRED") == "1":
+		cut_col = Color(1.0, 0.0, 0.0)
+	var mat: = _mat(cut_col, 0.0, 0.95)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.surface_set_material(0, mat)
+	if OS.get_environment("IBS_CUTDBG") == "1":
+		var ab: = mesh.get_aabb()
+		print("CUTDBG aabb=", ab.position, " size=", ab.size, " segs=", hs.size())
+		var probe: = Vector2(190.0, -1120.0)
+		var bd: float = 1e9
+		var bi: int = 0
+		for i in range(pts.size() - 1):
+			var dd: = Vector2(pts[i].x, pts[i].z).distance_to(probe)
+			if dd < bd:
+				bd = dd
+				bi = i
+		print("CUTDBG nearest seg i=", bi, " road=", pts[bi], " h=", hs[bi], " sgn=", sgns[bi], " dist=", bd)
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatRockCut"
 	mi.mesh = mesh
