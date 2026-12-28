@@ -22,6 +22,8 @@ var _objective: Label
 var _timer: Label
 var _toast: Label
 var _hint: Label
+var _hint_pill: PanelContainer
+var _hint_link: ColorRect
 var _fuel_bar: ProgressBar
 var _cond_bar: ProgressBar
 var _nitro_bar: ProgressBar
@@ -180,15 +182,22 @@ func _build(circuits: Array, pois: Array) -> void :
 	# useful (a new player does not know where the map is), so it lives down by the buttons now:
 	# bottom right, just above the driving cluster, one short line, gone in four seconds, and only
 	# ever shown once per save.
-	_hint = UITheme.title("", 17, UITheme.TEXT)
-	_hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_hint.offset_left = -540.0
-	_hint.offset_top = -392.0
-	_hint.offset_right = -96.0
-	_hint.offset_bottom = -362.0
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint.modulate.a = 0.0
-	root.add_child(_hint)
+	# First-run hint. It used to be the spawn toast, which parked a line of English across the
+	# middle of the screen at the exact moment the player first sees the game. It is a pill now, in
+	# the same style as the objective banner, sitting right beside the MAP button with a thin
+	# connector, so it points at the button instead of floating on the screen.
+	_hint_pill = PanelContainer.new()
+	_hint_pill.add_theme_stylebox_override("panel", UITheme.panel_box(14, Color(0.06, 0.08, 0.11, 0.66), UITheme.BORDER, 1))
+	_hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint = UITheme.dim_label("", 17, UITheme.TEXT)
+	_hint_pill.add_child(_hint)
+	_hint_pill.modulate.a = 0.0
+	root.add_child(_hint_pill)
+	_hint_link = ColorRect.new()
+	_hint_link.color = Color(1.0, 1.0, 1.0, 0.5)
+	_hint_link.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_link.modulate.a = 0.0
+	root.add_child(_hint_link)
 
 
 	touch = TouchControls.new()
@@ -280,10 +289,16 @@ func _process(delta: float) -> void :
 		_toast.modulate.a = 0.0
 	if _hint_time > 0.0:
 		_hint_time -= delta
-		if _hint:
-			_hint.modulate.a = clampf(_hint_time, 0.0, 1.0)
-	elif _hint:
-		_hint.modulate.a = 0.0
+		var ha: = clampf(_hint_time, 0.0, 1.0)
+		if _hint_pill:
+			_hint_pill.modulate.a = ha
+		if _hint_link:
+			_hint_link.modulate.a = ha
+		_place_hint()
+	elif _hint_pill:
+		_hint_pill.modulate.a = 0.0
+		if _hint_link:
+			_hint_link.modulate.a = 0.0
 
 
 func toast(text: String, seconds: = 2.5) -> void :
@@ -292,6 +307,36 @@ func toast(text: String, seconds: = 2.5) -> void :
 	_toast.text = text
 	_toast_time = seconds
 	_toast.modulate.a = 1.0
+
+
+func _place_hint() -> void :
+	# the MAP button's own centre, straight from the touch pad's layout, so the pill stays glued to
+	# it at every screen size and safe-area inset instead of at a hand-picked pixel offset
+	if _hint_pill == null or touch == null:
+		return
+	var btns = touch.get("_buttons")
+	if btns == null:
+		return
+	var mc: = Vector2.ZERO
+	var mr: = 0.0
+	var found: = false
+	for b in btns:
+		if String(b["id"]) == "map":
+			mc = b["pos"]
+			mr = float(b["r"])
+			found = true
+			break
+	if not found:
+		return
+	var sz: = _hint_pill.get_combined_minimum_size()
+	_hint_pill.size = sz
+	var gap: = 30.0
+	var px: = mc.x - mr - gap - sz.x
+	var py: = mc.y - sz.y * 0.5
+	_hint_pill.position = Vector2(px, py)
+	if _hint_link:
+		_hint_link.position = Vector2(px + sz.x + 2.0, mc.y - 1.0)
+		_hint_link.size = Vector2(gap - 6.0, 2.0)
 
 
 func hint_once(text: String, seconds: = 4.0) -> void :
@@ -304,7 +349,9 @@ func hint_once(text: String, seconds: = 4.0) -> void :
 	GameState.set_setting("hint_map_seen", true)
 	_hint.text = text
 	_hint_time = seconds
-	_hint.modulate.a = 1.0
+	_hint_pill.modulate.a = 1.0
+	_hint_link.modulate.a = 1.0
+	_place_hint()
 
 
 func set_steer_visible(v: bool) -> void :
