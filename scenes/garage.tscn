@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://bn4w4c2fvj0ci" path="res://scripts/ui/garage.gd" id="1"]
+
+[node name="Garage" type="Control" unique_id=2001840629]
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("1")

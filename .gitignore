@@ -1,0 +1,7 @@
+.godot/
+build/
+dexopt/
+android/
+web_build/
+*.sparsepck
+*.log

@@ -1,0 +1,5134 @@
+class_name WorldBuilder
+extends RefCounted
+
+
+
+
+
+
+
+
+signal progress(step: String, fraction: float)
+
+const KENNEY: = "res://assets/kenney/"
+
+var quality: Dictionary = {}
+var root: Node3D
+var _lamp_i: = 0
+var circuits: Array = []
+var signals: Array = []
+var lamp_spots: Array = []
+var lamp_pools: Array = []
+var _pool_st: SurfaceTool = null
+var pools_off: bool = false
+var _lamp_st: SurfaceTool = null
+var _lamp_head_st: SurfaceTool = null
+var _joint_st: SurfaceTool = null
+var _pave_st: SurfaceTool = null
+var _pave_patch_st: SurfaceTool = null
+var pumps: Array = []
+var coin_spawns: Array = []
+var road_rects: Array = []
+var rng: = RandomNumberGenerator.new()
+
+var _batcher: = InstanceBatcher.new()
+var _scene_cache: Dictionary = {}
+var _missing_assets: Dictionary = {}
+var win_batch: MultiMeshInstance3D = null
+var _aabb_cache: Dictionary = {}
+var _mat_cache: Dictionary = {}
+
+
+var mat_road_wear: StandardMaterial3D
+var mat_asphalt: StandardMaterial3D
+var mat_concrete: StandardMaterial3D
+var mat_kerb: StandardMaterial3D
+var mat_joint: StandardMaterial3D
+var mat_shade: StandardMaterial3D
+var _shade_st: SurfaceTool = null
+var mat_footpath: StandardMaterial3D
+var mat_dirt: StandardMaterial3D
+var mat_pave_wear: StandardMaterial3D
+var mat_grime: StandardMaterial3D
+var _grime_st: SurfaceTool = null
+var mat_marking: StandardMaterial3D
+var village_pois: Array = []
+var mat_grass: StandardMaterial3D
+var mat_ground_blend: StandardMaterial3D
+var mat_lane_dirt: StandardMaterial3D
+var mat_lane_dirt2: StandardMaterial3D
+var mat_lane_mid: StandardMaterial3D
+var mat_lane_edge: StandardMaterial3D
+var mat_ridge: StandardMaterial3D
+var mat_rock: StandardMaterial3D
+var mat_water: StandardMaterial3D
+var mat_vc: StandardMaterial3D
+var mat_shop_glass: StandardMaterial3D
+var _shop_label_count: int = 0
+var _shop_font: Font = null
+var _parked_count: int = 0
+var _facade_mats: Array[StandardMaterial3D] = []
+var _facade_by_rows: Dictionary = {}
+var _bld_shadow: Array[Transform3D] = []
+var _facade_night: Array[ImageTexture] = []
+var _facade_trim: Dictionary = {}
+var _frame_mesh: QuadMesh = null
+var _frame_mat: StandardMaterial3D = null
+var _win_mesh: QuadMesh = null
+var _win_mat: StandardMaterial3D = null
+var mat_board_glow: StandardMaterial3D
+var mat_board_spill: StandardMaterial3D
+var _spill_st: SurfaceTool = null
+var _board_st: SurfaceTool = null
+var mat_metal: StandardMaterial3D
+var mat_white: StandardMaterial3D
+var mat_dark: StandardMaterial3D
+var mat_red: StandardMaterial3D
+var mat_green: StandardMaterial3D
+var mat_amber: StandardMaterial3D
+var mat_lamp_head: StandardMaterial3D
+var env: Environment
+var sun: DirectionalLight3D
+var sky_material: ProceduralSkyMaterial
+
+
+func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -> void :
+	root = parent
+	quality = quality_preset
+	rng.seed = seed_value
+	_make_materials()
+	_prepare_nature_tints()
+	_emit("Lighting", 0.05)
+	_build_environment()
+	_emit("Ground", 0.12)
+	_build_ground()
+	_emit("Mountains", 0.22)
+	_build_mountain()
+	_emit("Roads", 0.36)
+	_build_roads()
+	_emit("City", 0.52)
+	_build_city()
+	_emit("Village", 0.62)
+	_build_village()
+	_emit("Industrial estate", 0.7)
+	_build_industrial()
+	_emit("Highway", 0.78)
+	_build_highway_props()
+	_emit("Mountain road", 0.84)
+	_build_mountain_props()
+	_emit("Trees and lights", 0.9)
+	_build_scatter()
+	_emit("Traffic signals", 0.94)
+	_build_signals()
+	_emit("Fuel pumps", 0.96)
+	_build_pumps()
+	_emit("Coins", 0.98)
+	_build_coins()
+	_build_boundary()
+	_batcher.flush(root)
+	batch_static_props()
+	_emit("World ready", 1.0)
+
+
+
+func _mesh_has_colours(mesh: Mesh) -> bool:
+	# a mesh whose vertices already carry a colour cannot take a per-instance colour on top: the two
+	# multiply and the prop changes colour. Those keep the per-material batch.
+	for s in range(mesh.get_surface_count()):
+		var arr: Array = mesh.surface_get_arrays(s)
+		var col = arr[Mesh.ARRAY_COLOR]
+		if col != null:
+			for c in col:
+				if c.r < 0.99 or c.g < 0.99 or c.b < 0.99:
+					return true
+	return false
+
+
+func _mat_sig(m: Material) -> String:
+	# two materials that would draw exactly the same thing must land in the same batch, whatever
+	# object they came from: the kit builds a fresh StandardMaterial3D per instance, so keying on the
+	# material object gave one batch per prop even when the materials were identical.
+	if not (m is StandardMaterial3D):
+		return "mat|" + str(m.get_instance_id())
+	var sm: = m as StandardMaterial3D
+	# GLB textures often carry no resource path, and two different textures then look identical to
+	# a path-based key: that merged props with the wrong texture. Key on the texture object instead.
+	var tex: = ""
+	if sm.albedo_texture != null:
+		tex = sm.albedo_texture.resource_path
+		if tex == "":
+			tex = "obj" + str(sm.albedo_texture.get_instance_id())
+	return "sig|%s|%s|%.3f|%.3f|%s|%s" % [tex, sm.albedo_color.to_html(false), sm.metallic, sm.roughness, 
+		sm.emission_enabled, sm.transparency]
+
+
+func _is_plain_colour(m: Material) -> bool:
+	# a material that only tints its mesh: no texture, no glow. Those can share one batch and carry
+	# their colour per instance instead of paying a draw call each.
+	if not (m is StandardMaterial3D):
+		return false
+	var sm: = m as StandardMaterial3D
+	if sm.albedo_texture != null:
+		return false
+	if sm.emission_enabled:
+		return false
+	if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return false
+	return true
+
+
+func batch_static_props() -> void :
+	# Prop scenes arrive as one MeshInstance3D per part: the bus shelters alone were five nodes
+	# each and the map carried 1119 of them, one draw call apiece. Group them into MultiMeshes.
+	# The key is the MESH, not the material: the same building mesh painted fifty different colours
+	# used to make fifty batches and fifty draw calls. Plain-colour materials now share one batch
+	# and carry their tint as a per-instance colour, which is one draw call for the whole set.
+	# Anything under a scripted node is skipped, so traffic, the bike and moving props keep theirs.
+	var groups: Dictionary = {}
+	var doomed: Array = []
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n
+		if not String(mi.name).begins_with("@"):
+			continue
+		if mi.mesh == null or mi.mesh.get_surface_count() != 1:
+			continue
+		var skip: = false
+		var p: Node = mi.get_parent()
+		while p != null and p != root:
+			if p.get_script() != null:
+				skip = true
+				break
+			p = p.get_parent()
+		if skip:
+			continue
+		var mat: Material = mi.material_override
+		if mat == null:
+			mat = mi.mesh.surface_get_material(0)
+		if mat == null:
+			continue
+		var rp: String = mi.mesh.resource_path
+		var key: String = rp if rp != "" else ("gen|" + str(mi.mesh.get_faces().size()) + "|" + str(mi.mesh.get_aabb().size))
+		if not groups.has(key):
+			groups[key] = {"mesh": mi.mesh, "entries": []}
+		var xf: = Transform3D.IDENTITY
+		var q: Node = mi
+		while q != null and q != root:
+			if q is Node3D:
+				xf = (q as Node3D).transform * xf
+			q = q.get_parent()
+		groups[key]["entries"].append({"xf": xf, "mat": mat})
+		doomed.append(mi)
+	if doomed.is_empty():
+		return
+	var made: = 0
+	for key in groups.keys():
+		var g: Dictionary = groups[key]
+		var entries: Array = g["entries"]
+		var buckets: Dictionary = {}
+		var mesh_coloured: = _mesh_has_colours(g["mesh"])
+		for e in entries:
+			var m: Material = e["mat"]
+			var bk: String
+			bk = _mat_sig(m)
+			if not buckets.has(bk):
+				buckets[bk] = {"mat": m, "xf": [], "cols": []}
+			buckets[bk]["xf"].append(e["xf"])
+			buckets[bk]["cols"].append((m as StandardMaterial3D).albedo_color if bk.begins_with("colour") else Color.WHITE)
+		for bk in buckets.keys():
+			var b: Dictionary = buckets[bk]
+			var xforms: Array = b["xf"]
+			var mm: = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			var use_col: = false
+			if use_col:
+				mm.use_colors = true
+			mm.mesh = g["mesh"]
+			mm.instance_count = xforms.size()
+			for i in range(xforms.size()):
+				mm.set_instance_transform(i, xforms[i])
+				if use_col:
+					mm.set_instance_color(i, b["cols"][i])
+			var mmi: = MultiMeshInstance3D.new()
+			mmi.name = "PropBatch%d" % made
+			made += 1
+			mmi.multimesh = mm
+			if use_col:
+				var shared: = (b["mat"] as StandardMaterial3D).duplicate() as StandardMaterial3D
+				shared.albedo_color = Color.WHITE
+				shared.vertex_color_use_as_albedo = true
+				mmi.material_override = shared
+			else:
+				mmi.material_override = b["mat"]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			root.add_child(mmi)
+
+	for mi in doomed:
+		var par: Node = mi.get_parent()
+		if par != null:
+			par.remove_child(mi)
+		mi.queue_free()
+	print("BATCHED props=", doomed.size(), " groups=", made)
+
+
+func _prepare_nature_tints() -> void :
+	# The kit's own material colours are pastel: every leaf surface renders turquoise and every
+	# rock and trunk renders salmon. Hand the batcher palette colours and it swaps them for the
+	# whole map (village palms, ghat scrub, scattered brush, boulders).
+	_batcher.nature_leaf_mats = [_mat(Color("#4f7a33"), 0.0, 0.95), _mat(Color("#648c3f"), 0.0, 0.95)]
+	_batcher.nature_stone_mat = _mat(Color("#86796a"), 0.0, 0.98)
+
+
+func _emit(step: String, frac: float) -> void :
+	progress.emit(step, frac)
+
+
+
+func _make_materials() -> void :
+	mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
+	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
+	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
+	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
+	# tarmac looks like next to untouched tarmac
+	mat_road_wear = _mat(Color("#31363d"), 0.0, 0.72)
+	# the band quads are emitted as flat ribbons over a curving centre line, so their winding flips
+	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
+	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	mat_footpath.albedo_texture = _worn_texture()
+	mat_footpath.set("texture_repeat", 2)  # mirrored: a tiled texture never shows a seam
+	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
+	# grey. Anisotropic filtering keeps it: the grain stays crisp without the repeat showing.
+	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# the paving slab has side faces as well as a top, so it draws from either side
+	mat_footpath.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# concrete is laid in slabs, and the joint between two slabs is the thing that gives a footpath
+	# its scale. Without it the surface reads as one flat grey sheet at any distance.
+	mat_joint = _mat(Color("#5d5d58"), 0.0, 1.0)
+	# Baked shade under an awning. The shadow map is on but a 6 cm canvas is too thin to survive the
+	# depth bias on this renderer (thin casters vanish; lowering the bias puts acne on every facade),
+	# so the shade the awning throws on the footpath is painted as a soft dark quad instead. It is
+	# cheap, it is there at every sun angle, and it is what makes the awning read as depth.
+	mat_shade = StandardMaterial3D.new()
+	mat_shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_shade.albedo_color = Color(0.10, 0.11, 0.13, 0.30)
+	mat_shade.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_kerb.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_dirt = _mat(Color("#9a7a55"), 0.0, 0.96)
+	# footpath wear: dust and paver grime, not village-lane mitti. The lane colour is a warm orange
+	# and along a kerb it read as a painted stripe, so this one is a desaturated grey-brown.
+	mat_pave_wear = _mat(Color("#6d6659"), 0.0, 0.98)
+	# Wall grime. Every Indian building is dirtiest at the bottom (splash from the road, feet, drain
+	# water) and under every ledge (rain streaks). One unshaded alpha material with per-vertex colour
+	# carries the whole gradient for the city in a single draw call.
+	mat_grime = StandardMaterial3D.new()
+	mat_grime.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_grime.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_grime.vertex_color_use_as_albedo = true
+	mat_grime.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_grime.albedo_color = Color(1, 1, 1, 1)
+	# a flat colour reads as paint at a grazing angle; this small procedural mitti grain is free
+	mat_dirt.albedo_texture = _dirt_texture()
+	mat_marking = _mat(Color("#c4c4b8"), 0.0, 0.6)
+	mat_marking.emission_enabled = true
+	mat_marking.emission = Color("#c4c4b8")
+	mat_marking.emission_energy_multiplier = 0.12
+	mat_grass = _mat(Color("#ffffff"), 0.0, 0.95)
+	_apply_grass_texture(mat_grass)
+	# same grass tile, but vertex colours tint it: used by the village ground patches so their
+	# edges fade into the base grass instead of ending on a hard polygon line
+	mat_ground_blend = _mat(Color("#ffffff"), 0.0, 0.95)
+	_apply_grass_texture(mat_ground_blend)
+	mat_ground_blend.vertex_color_use_as_albedo = true
+	mat_ground_blend.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if OS.get_environment("IBS_GROUNDCULL") == "1":
+		mat_ground_blend.cull_mode = BaseMaterial3D.CULL_BACK
+	# lanes are three plain colour bands (dirt, mid, grass) instead of one mesh with vertex colours:
+	# vertex colours on an untextured material came out white, and on the textured grass material the
+	# dirt disappeared into the grass. Three bands give a predictable fade.
+	mat_lane_dirt = _mat(Color("#8a6a4a"), 0.0, 0.96)
+	mat_lane_dirt.albedo_texture = _dirt_texture()
+	mat_lane_dirt2 = _mat(Color("#82634a"), 0.0, 0.96)
+	mat_lane_dirt2.albedo_texture = _dirt_texture()
+	mat_lane_mid = _mat(Color("#74563c"), 0.0, 0.96)
+	mat_lane_edge = _mat(Color("#83ad60"), 0.0, 0.95)
+	mat_ridge = _mat(Color("#7ba45c"), 0.0, 0.98)
+	for m in [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_lane_edge]:
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_rock = _mat(Color("#6f6657"), 0.0, 0.9)
+	# water has to read as water from a distance: a teal that is clearly not the brown-green
+	# ground, low roughness so it catches the sky, and a fine noise normal for ripple shading.
+	mat_water = _mat(Color("#1c4a55"), 0.3, 0.08)
+	mat_water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_water.albedo_color = Color(0.10, 0.30, 0.35, 0.95)
+	mat_water.emission_enabled = true
+	mat_water.emission = Color("#0a2830")
+	mat_water.emission_energy_multiplier = 0.12
+	mat_water.normal_enabled = true
+	mat_water.normal_texture = _water_normal()
+	mat_water.normal_scale = 0.35
+	mat_water.uv1_scale = Vector3(18.0, 18.0, 1.0)
+	# one vertex-coloured material carries every painted shop board, frame and shutter: one mesh
+	# for the whole city instead of a node per shop on a 3 GB phone
+	mat_vc = _mat(Color("#ffffff"), 0.0, 0.9)
+	mat_vc.vertex_color_use_as_albedo = true
+	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_shop_glass = _mat(Color("#3a4a56"), 0.4, 0.18)
+	mat_metal = _mat(Color("#8d939c"), 0.85, 0.35)
+	mat_white = _mat(Color("#e9edf2"), 0.0, 0.7)
+	mat_dark = _mat(Color("#14171c"), 0.0, 0.7)
+	mat_red = _emissive(Color("#ff2b2b"), 1.6)
+	mat_green = _emissive(Color("#2bff62"), 1.6)
+	mat_amber = _emissive(Color("#ffb02b"), 1.4)
+	mat_lamp_head = _emissive(Color("#ffc46a"), 1.15)
+	_make_facades()
+
+
+func _make_windows() -> void :
+	# emission_texture does not mask on this renderer, so lit windows are real quads with an
+	# untextured emissive material: emission without a map cannot bleed onto the wall.
+	_win_mesh = QuadMesh.new()
+	_win_mesh.size = Vector2(1.25, 1.55)
+	_win_mat = StandardMaterial3D.new()
+	_win_mat.albedo_color = Color("#22303f")
+	_win_mat.roughness = 0.25
+	_win_mat.metallic = 0.35
+	_win_mat.emission_enabled = false
+	_win_mat.emission = Color("#ffcf8a")
+	_win_mat.emission_energy_multiplier = 1.5
+	_win_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# a frame quad behind every window: without it a dark rectangle on a flat wall reads as a hole
+	_frame_mesh = QuadMesh.new()
+	_frame_mesh.size = Vector2(1.55, 1.85)
+	_frame_mat = StandardMaterial3D.new()
+	_frame_mat.albedo_color = Color("#efe9dd")
+	_frame_mat.roughness = 0.9
+	_frame_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> void :
+	if _win_mesh == null or _win_mat == null:
+		return
+	if wsize.y < 5.0:
+		return
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var faces: = [
+		[Vector3(0, 0, 1), Vector3(1, 0, 0), wsize.x, wsize.z * 0.5],
+		[Vector3(0, 0, -1), Vector3(-1, 0, 0), wsize.x, -wsize.z * 0.5],
+		[Vector3(1, 0, 0), Vector3(0, 0, -1), wsize.z, wsize.x * 0.5],
+		[Vector3(-1, 0, 0), Vector3(0, 0, 1), wsize.z, -wsize.x * 0.5],
+	]
+	var y: = 2.4
+	while y < wsize.y - 1.8:
+		for f in faces:
+			var n: Vector3 = f[0]
+			var u: Vector3 = f[1]
+			var width: float = f[2]
+			var half: float = f[3]
+			var cols: = int(floor((width - 2.0) / 2.9))
+			if cols < 1:
+				continue
+			var span: = float(cols - 1) * 2.9
+			for c in range(cols):
+				var off: = -span * 0.5 + float(c) * 2.9
+				# a third of the windows stay dark, otherwise the block reads as a grid of LEDs
+				var seed_i: = int(absi(off * 7.0) + absi(y * 13.0) + absi(n.x * 3.0 + n.z * 5.0))
+				if seed_i % 10 < 3:
+					continue
+				var p_local: Vector3 = u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0)
+				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
+				_batcher.add(_win_mesh, _win_mat, xf)
+		y += 3.15
+
+
+func _make_facades() -> void :
+	_facade_mats.clear()
+	_facade_night.clear()
+	_facade_trim.clear()
+	_facade_by_rows.clear()
+	_make_windows()
+	# Indian street colour, not a European office block. A UP kasba is mostly cream, white, halka
+	# peela, terracotta, faded neela with a dark brown trim; the pinks and pistachios are the accent,
+	# not the whole street. Two pastels stay for variety, the rest are the real wall colours.
+	# Order matters: rows = 4 + (ti % 3), so tints 0/3/6/9 land on 4-storey blocks, 1/4/7 on 5 and
+	# 2/5/8 on 6. Each of those groups carries a mix of cream, terracotta/ochre and one cooler wall,
+	# so no height band of the skyline comes out all one colour.
+	var tints: = [Color("#b5654a"), Color("#d9a441"), Color("#8f6b4f"), Color("#cfb98d"),
+		Color("#a35a3f"), Color("#c98a5e"), Color("#9aa9b0"), Color("#d9c8a8"),
+		Color("#b9a888"), Color("#ece7db")]
+	# Window layout is per building, not per city. One identical 6x4 grid of identical windows on
+	# every wall is the single loudest "made by a computer" signal in the frame - no real street has
+	# two buildings with the same window rhythm. Each tint carries its own grid: 3 to 6 windows a
+	# row, 3 or 4 floors, windows jittered in size, some open, some grilled, some curtained, and a
+	# few cells left blank where a stair or a bathroom sits.
+	for ti in range(tints.size()):
+		var t: Color = tints[ti]
+		var rngf: = RandomNumberGenerator.new()
+		rngf.seed = 4100 + ti * 37
+		var n: = 256
+		var img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+		img.fill(t)
+		var plaster: = FastNoiseLite.new()
+		plaster.seed = 7 + ti
+		plaster.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		plaster.frequency = 0.03
+		for py in range(n):
+			for px in range(n):
+				var v: = plaster.get_noise_2d(float(px), float(py))
+				img.set_pixel(px, py, t.lerp(t.darkened(0.05), clampf(0.5 + v * 0.5, 0.0, 1.0)))
+		# The wall texture carries PLASTER ONLY. The Kenney commercial building maps its faces to a
+		# sub-rect of a shared colormap, not to 0..1, so anything painted into this tile - window
+		# rects, sills, floor bands - got sampled as a narrow vertical slice and stretched into
+		# full-width horizontal stripes across the wall. That is what read as a "hospital railing"
+		# on every floor. Windows, sills and ledges are geometry now (_add_windows and
+		# _building_extras), so the tile has nothing to paint and nothing to band.
+		var rows: int = 4 + (ti % 3)
+		var night_img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+		night_img.fill(t.darkened(0.34))
+		night_img.generate_mipmaps()
+		_facade_night.append(ImageTexture.create_from_image(night_img))
+		img.generate_mipmaps()
+		if OS.has_environment("IBS_DUMPFAC"):
+			img.save_png("res://build/fac_%d.png" % ti)
+		var tex: = ImageTexture.create_from_image(img)
+		var m: = StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.set_meta("day_tex", tex)
+		m.albedo_color = Color.WHITE
+		m.roughness = 0.88
+		m.metallic = 0.0
+		m.uv1_triplanar = false
+		m.uv1_scale = Vector3(1.0, 1.0, 1.0)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		# The Kenney building carries its ledges, plinth and roof trim as separate meshes with their
+		# own texture, and those bands ran round every floor in a colour that had nothing to do with
+		# the wall - that is the "hospital railing" on every storey. They get a plain plaster colour
+		# taken from this building's own wall instead, so a band reads as a string course, not a rail.
+		var trim: = StandardMaterial3D.new()
+		trim.albedo_color = t.darkened(0.07)
+		trim.roughness = 0.93
+		trim.metallic = 0.0
+		_facade_trim[m] = trim
+		_facade_mats.append(m)
+		if not _facade_by_rows.has(rows):
+			_facade_by_rows[rows] = []
+		_facade_by_rows[rows].append(m)
+
+
+func set_night_facades(on: bool) -> void :
+	# road paint: the lane dashes carried a small emission for daylight legibility, but at night a dash
+	# right in front of the camera read as a bright hard-edged white shape on a black road (the "beam
+	# trapezoid" the owner saw was this dash, not the headlight). Paint does not glow, so the emission
+	# goes off at night and the real street/head lights do the work.
+	if mat_marking:
+		mat_marking.emission_energy_multiplier = 0.0 if on else 0.12
+	if _win_mat:
+		_win_mat.emission_enabled = on
+	# the wall texture no longer carries painted windows, so the real window quads are the windows
+	# and they stay visible day and night; only their emission switches on at night.
+	if win_batch != null:
+		# the wall texture is plain plaster now, so the window quads are the only windows there
+		# are: they stay visible at night and their emission does the lighting
+		win_batch.visible = true
+	# same reason as the window quads: an unshaded pool disc ignores lighting, so in daylight it
+	# reads as a pale painted circle on the tarmac. Night only.
+	for pool in lamp_pools:
+		pool.visible = on and not pools_off
+	# swap the wall texture, not an emission map: emission_texture is ignored here and painted the
+	# whole building white. Day texture is kept in the material's meta so the swap is reversible.
+	for hn in ["CityHoardingGlow", "CityHoardingSpill"]:
+		var hnode: = root.get_node_or_null(hn)
+		if hnode != null:
+			hnode.visible = on
+	var glow: = root.get_node_or_null("CityShopBoardGlow")
+	if glow != null:
+		glow.visible = on
+	var spill: = root.get_node_or_null("CityShopBoardSpill")
+	if spill != null:
+		spill.visible = on
+	for i in range(_facade_mats.size()):
+		var m: = _facade_mats[i]
+		if on and i < _facade_night.size():
+			m.albedo_texture = _facade_night[i]
+		else:
+			var day_tex = m.get_meta("day_tex", null)
+			if day_tex != null:
+				m.albedo_texture = day_tex
+
+
+func _apply_terrain_texture(m: StandardMaterial3D) -> void :
+	# the mountain mesh carries height-tinted vertex colours and no texture, so a bare slope renders
+	# as smooth plastic. A neutral grain multiplied over the vertex colour gives the slope tooth
+	# without changing its hue (values hover around 1.0, not a grey wash).
+	var n: = FastNoiseLite.new()
+	n.seed = 9137
+	n.frequency = 0.12
+	n.fractal_octaves = 4
+	var n2: = FastNoiseLite.new()
+	n2.seed = 2288
+	n2.frequency = 0.55
+	var img: = Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in range(64):
+		for x in range(64):
+			var a: = n.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var b: = n2.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var v: = 0.72 + a * 0.42 + b * 0.12
+			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.95))
+	img.generate_mipmaps()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.uv1_scale = Vector3(6.0, 6.0, 6.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+func _apply_grass_texture(m: StandardMaterial3D) -> void :
+	# The old tile was sampled straight from 2D noise, so its left/right and top/bottom edges did
+	# not match and every 6.7 m repeat drew a line: from a distance that read as wire mesh or
+	# graph paper over the whole map, louder than any colour detail. Fixed twice over: the noise
+	# is cross-faded with its own shifted copies so the tile is seamless, the contrast inside it
+	# is much lower (vertex colours now carry the large variation), and the tile is bigger
+	# (uv1_scale 1.6 = one tile per 12.5 m) so the eye finds the repeat later. Same one texture,
+	# same one draw call, no cost on a 3 GB phone.
+	var n: = FastNoiseLite.new()
+	n.seed = 7717
+	n.frequency = 0.085
+	n.fractal_octaves = 3
+	var n2: = FastNoiseLite.new()
+	n2.seed = 4412
+	n2.frequency = 0.46
+	var img: = Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in range(64):
+		for x in range(64):
+			var fx: = float(x)
+			var fy: = float(y)
+			var a: = _tile_noise(n, fx, fy)
+			var b: = _tile_noise(n2, fx, fy)
+			var c: = Color(0.30, 0.40, 0.21).lerp(Color(0.24, 0.33, 0.16), a)
+			c = c.lerp(Color(0.40, 0.41, 0.25), pow(b, 3.0) * 0.50)
+			if b > 0.60:
+				c = c.darkened(0.16)
+			img.set_pixel(x, y, c)
+	if OS.get_environment("IBS_NOTEX") == "1":
+		return
+	img.generate_mipmaps()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.uv1_scale = Vector3(1.6, 1.6, 1.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+func _tile_noise(n: FastNoiseLite, x: float, y: float) -> float :
+	# Cross-fade a 64x64 noise patch with the copies shifted by one tile, so column 0 continues
+	# column 63 and the tile has no visible seam.
+	var w: = 64.0
+	var u: = x / w
+	var v: = y / w
+	var a: = n.get_noise_2d(x, y) * (1.0 - u) * (1.0 - v)
+	a += n.get_noise_2d(x - w, y) * u * (1.0 - v)
+	a += n.get_noise_2d(x, y - w) * (1.0 - u) * v
+	a += n.get_noise_2d(x - w, y - w) * u * v
+	return a * 0.5 + 0.5
+
+
+
+const WIND_FIX_NAMES: = ["CityPavementJoints", "VillageYards1", "VillageYards2", "RoadFootpaths", "CityAwningShade"]
+
+
+func fix_flat_winding() -> void :
+	# Half the world's flat meshes were built with their triangles wound clockwise, so their
+	# normals point DOWN. Nothing broke only because their materials had culling switched off:
+	# a mesh that is wrong but double-sided still draws, so the bug stayed hidden for weeks (the
+	# pavement was the one that did not get away with it). Here every triangle whose face points
+	# down is flipped and each material gets culling back ON, so a future mistake shows up in the
+	# very next render instead of hiding.
+	if OS.get_environment("IBS_NOWIND") == "1":
+		print("WIND skipped (IBS_NOWIND=1)")
+		return
+	var total: = 0
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi: = n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var wanted: = false
+		for pre in WIND_FIX_NAMES:
+			if String(mi.name).begins_with(pre):
+				wanted = true
+				break
+		if not wanted:
+			continue
+		var out: = ArrayMesh.new()
+		var flipped: = 0
+		for si in range(mi.mesh.get_surface_count()):
+			var arr: = mi.mesh.surface_get_arrays(si)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var norms = arr[Mesh.ARRAY_NORMAL]
+			var uvs = arr[Mesh.ARRAY_TEX_UV]
+			var cols = arr[Mesh.ARRAY_COLOR]
+			if not (norms is PackedVector3Array) or norms.size() != verts.size():
+				norms = PackedVector3Array()
+				norms.resize(verts.size())
+			var i: = 0
+			while i + 2 < verts.size():
+				var nrm: = (verts[i + 1] - verts[i]).cross(verts[i + 2] - verts[i])
+				if nrm.length() > 0.000001 and nrm.normalized().y > 0.3:
+					var tv: = verts[i + 1]
+					verts[i + 1] = verts[i + 2]
+					verts[i + 2] = tv
+					if uvs is PackedVector2Array:
+						var tu: Vector2 = uvs[i + 1]
+						uvs[i + 1] = uvs[i + 2]
+						uvs[i + 2] = tu
+					if cols is PackedColorArray:
+						var tc: Color = cols[i + 1]
+						cols[i + 1] = cols[i + 2]
+						cols[i + 2] = tc
+					flipped += 1
+				# normals are rebuilt from the (now correct) winding: the old ones still pointed
+				# down, and a mesh lit from below renders as flat grey no matter how right it is
+				var nn: = (verts[i + 1] - verts[i]).cross(verts[i + 2] - verts[i])
+				# Godot's front face is the side the cross product points AWAY from (proven with the
+				# ground: its cross points down and it draws fine with culling on), so the lit normal
+				# is the negated cross. Using the cross itself lit these surfaces from below: black.
+				var nv: = - nn.normalized() if nn.length() > 0.000001 else Vector3.UP
+				norms[i] = nv
+				norms[i + 1] = nv
+				norms[i + 2] = nv
+				i += 3
+			arr[Mesh.ARRAY_VERTEX] = verts
+			arr[Mesh.ARRAY_NORMAL] = norms
+			if uvs is PackedVector2Array:
+				arr[Mesh.ARRAY_TEX_UV] = uvs
+			if cols is PackedColorArray:
+				arr[Mesh.ARRAY_COLOR] = cols
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			var m: Material = mi.mesh.surface_get_material(si)
+			if m != null:
+				var m2: = m.duplicate() as BaseMaterial3D
+				if m2 != null:
+					m2.cull_mode = BaseMaterial3D.CULL_BACK
+					out.surface_set_material(si, m2)
+					print("WINDMAT ", mi.name, " tex=", m2.albedo_texture != null, " vcol=", m2.vertex_color_use_as_albedo, " cull=", m2.cull_mode, " alb=", m2.albedo_color)
+		mi.mesh = out
+		total += flipped
+		print("WIND fixed ", mi.name, " flipped=", flipped)
+	print("WIND total flipped=", total)
+
+
+func _mat(c: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var m: = StandardMaterial3D.new()
+	# albedo_color is read as linear, so a hex colour has to be converted or every custom surface
+	# renders about twice as bright (the village road was coming out white).
+	m.albedo_color = c.srgb_to_linear()
+	m.metallic = metallic
+	m.roughness = roughness
+	return m
+
+
+func _emissive(c: Color, energy: float) -> StandardMaterial3D:
+	var m: = StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c.srgb_to_linear()
+	m.emission_energy_multiplier = energy
+	return m
+
+
+
+func _build_environment() -> void :
+	var we: = WorldEnvironment.new()
+	we.name = "WorldEnvironment"
+	var env: = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky: = Sky.new()
+	var sky_mat: = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#1e4f8f")
+	sky_mat.sky_horizon_color = Color("#b7c9d8")
+	sky_mat.ground_bottom_color = Color("#2a2a26")
+	sky_mat.ground_horizon_color = Color("#8a8377")
+	sky_mat.sun_angle_max = 24.0
+	sky.sky_material = sky_mat
+	env.sky = sky
+	sky_material = sky_mat
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.24
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.78
+	env.fog_enabled = bool(quality.get("fog", true))
+	env.fog_light_color = Color("#8fa4b8")
+	env.fog_density = float(quality.get("fog_density", 0.0018))
+	env.fog_sky_affect = 0.35
+	env.glow_enabled = false
+	we.environment = env
+	self.env = env
+	root.add_child(we)
+
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-54, -35, 0)
+	sun.light_energy = 0.82
+	sun.light_color = Color("#fff3e0")
+	sun.shadow_enabled = bool(quality.get("shadows", true))
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = float(quality.get("shadow_dist", 80.0))
+	sun.shadow_bias = 0.04
+	sun.shadow_opacity = 0.76
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.9
+	root.add_child(sun)
+
+	var fill: = DirectionalLight3D.new()
+	fill.name = "SkyFill"
+	fill.rotation_degrees = Vector3(-20, 140, 0)
+	# shadows read as pure black with one directional light. A stronger blue sky fill is what puts
+	# the sky's colour back into them, which is what makes a shadow look like shade, not a hole.
+	fill.light_energy = 0.26
+	fill.light_color = Color("#9fc4ff")
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	fill.shadow_enabled = false
+	root.add_child(fill)
+
+
+
+func _build_ground() -> void :
+	# One flat colour across 3.2 km is the loudest "this is a game" signal there is: real ground
+	# is patchy - dry where the sun hits, dark under trees, worn where feet and tyres go. Vertex
+	# colours on a 50 m grid tint the grass tile, so the whole map varies without one extra draw
+	# call or texture (the 3 GB phone pays nothing for this).
+	var n_broad: = FastNoiseLite.new()
+	n_broad.seed = 20913
+	n_broad.frequency = 0.0028
+	n_broad.fractal_octaves = 3
+	var n_mid: = FastNoiseLite.new()
+	n_mid.seed = 88117
+	n_mid.frequency = 0.0061
+	n_mid.fractal_octaves = 2
+	var n_worn: = FastNoiseLite.new()
+	n_worn.seed = 5512
+	n_worn.frequency = 0.0105
+	n_worn.fractal_octaves = 2
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half: = WorldLayout.WORLD_HALF
+	var step: = 25.0
+	var x: = - half
+	while x < half:
+		var z: = - half
+		while z < half:
+			var c0: = _ground_tone(n_broad, n_mid, n_worn, x, z)
+			var c1: = _ground_tone(n_broad, n_mid, n_worn, x + step, z)
+			var c2: = _ground_tone(n_broad, n_mid, n_worn, x + step, z + step)
+			var c3: = _ground_tone(n_broad, n_mid, n_worn, x, z + step)
+			_ground_quad(st, x, z, x + step, z + step, c0, c1, c2, c3)
+			z += step
+		x += step
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_ground_blend)
+	var mi: = MeshInstance3D.new()
+	mi.name = "Ground"
+	mi.mesh = mesh
+	if OS.get_environment("IBS_NOGROUND") == "1":
+		mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+	var body: = StaticBody3D.new()
+	body.name = "GroundBody"
+	body.set_meta("surface", "grass")
+	var shape: = CollisionShape3D.new()
+	var box: = BoxShape3D.new()
+	box.size = Vector3(half * 2.0, 1.0, half * 2.0)
+	shape.shape = box
+	shape.position = Vector3(0, -0.5, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNoiseLite, x: float, z: float) -> Color :
+	# Multiplied into the grass tile, so 1.0 is the tile as drawn. Broad octave picks green vs
+	# dry khaki; the mid octave gives mottling; the worn octave darkens patches like bare soil.
+	if OS.get_environment("IBS_FLATGROUND") == "1":
+		return Color(1.0, 1.0, 1.0)
+	var a: = n_broad.get_noise_2d(x, z) * 0.5 + 0.5
+	var b: = n_mid.get_noise_2d(x, z) * 0.5 + 0.5
+	var w: = n_worn.get_noise_2d(x, z) * 0.5 + 0.5
+	var c: = Color(0.80, 0.82, 0.78)
+	c = c.lerp(Color(1.14, 1.02, 0.70), clampf((a - 0.38) * 2.2, 0.0, 1.0))
+	c = c.lerp(Color(0.60, 0.76, 0.56), clampf((0.48 - a) * 2.0, 0.0, 1.0))
+	var k: = 0.70 + b * 0.52
+	c = Color(c.r * k, c.g * k, c.b * k, 1.0)
+	if w > 0.56:
+		var t: = clampf((w - 0.56) * 2.8, 0.0, 1.0) * 0.65
+		c = c.lerp(Color(0.72, 0.66, 0.55, 1.0), t)
+	return c
+
+
+func _ground_quad(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, c0: Color, c1: Color, c2: Color, c3: Color) -> void :
+	var a: = Vector3(x0, 0.0, z0)
+	var b: = Vector3(x1, 0.0, z0)
+	var c: = Vector3(x1, 0.0, z1)
+	var d: = Vector3(x0, 0.0, z1)
+	var pairs: Array = [[a, c0], [b, c1], [c, c2], [a, c0], [c, c2], [d, c3]]
+	for pr in pairs:
+		var v: Vector3 = pr[0]
+		st.set_uv(Vector2(v.x * 0.05, v.z * 0.05))
+		st.set_color(pr[1])
+		st.add_vertex(v)
+
+
+
+func _mountain_road_pts() -> PackedVector3Array:
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "mountain":
+			return _sample_polyline(r["points"], 8.0)
+	return PackedVector3Array()
+
+
+func _build_mountain() -> void :
+	var x_min: = -760.0
+	var x_max: = 760.0
+	var z_min: = -2280.0
+	var z_max: = WorldLayout.MOUNTAIN_START_Z
+	var nx: = 60
+	var nz: = 46
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var grid: Array = []
+	for i in range(nx + 1):
+		var row: Array = []
+		var x: = lerpf(x_min, x_max, float(i) / float(nx))
+		for j in range(nz + 1):
+			var z: = lerpf(z_min, z_max, float(j) / float(nz))
+			row.append(Vector3(x, WorldLayout.mountain_height(x, z), z))
+		grid.append(row)
+	for i in range(nx):
+		for j in range(nz):
+			var p00: Vector3 = grid[i][j]
+			var p10: Vector3 = grid[i + 1][j]
+			var p11: Vector3 = grid[i + 1][j + 1]
+			var p01: Vector3 = grid[i][j + 1]
+
+			for tri in [[p00, p11, p10], [p00, p01, p11]]:
+				# the grid winding left every face pointing DOWN, so the whole mountain was lit only by
+				# ambient and rendered as one flat pale grey no matter what colour the vertex data held.
+				# Order each triangle so its normal points up before it is committed.
+				var ta: Vector3 = tri[0]
+				var tb: Vector3 = tri[1]
+				var tc: Vector3 = tri[2]
+				var tn: Vector3 = (tb - ta).cross(tc - ta)
+				var tv: Array = tri
+				if tn.y < 0.0:
+					tv = [ta, tc, tb]
+				for v in tv:
+					var h: = clampf(v.y / 200.0, 0.0, 1.0)
+					# the ghat road sits near 118 m (h ~ 0.6), which used to land past the end of the
+					# green ramp and read as bare grey. Push the green and the rock band higher so the
+					# hill road runs through scrub and earth, not concrete-coloured dust.
+					# scrub low down, earth and broken rock through the middle where the ghat road runs,
+					# bare stone only near the tops, and a noisy edge between the bands so a whole
+					# slope is never one flat tone (at road height the old ramp sat at half grey).
+					var patch: float = 0.5 + 0.5 * sin(v.x * 0.061 + v.z * 0.043) * sin(v.z * 0.037 - v.x * 0.029)
+					var c: = Color("#3f6b2a").lerp(Color("#7a5236"), smoothstep(0.34, 0.78, h))
+					c = c.lerp(Color("#8f8677"), smoothstep(0.84, 1.0, h) * 0.75)
+					c = c.lerp(Color("#2f5a20"), clampf(patch - 0.45, 0.0, 0.35))
+					c = c.lerp(Color("#5c3f28"), clampf(0.42 - patch, 0.0, 0.30))
+					# vertex colours are fed to the shader as linear values, so author them linear too -
+					# otherwise the whole slope renders about twice as bright and reads as flat cream.
+					st.set_color(Color(c.r, c.g, c.b, 1.0).srgb_to_linear())
+					st.set_uv(Vector2(v.x * 0.02, v.z * 0.02))
+					st.add_vertex(v)
+	st.index()
+	st.generate_normals()
+	var mesh: = st.commit()
+	var mat: = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
+	# the slope that faces away from the sun was rendering blue-black, which with the fog read as
+	# concrete. A small warm self-lift keeps the shaded side earth-coloured instead of blue.
+	mat.emission_enabled = false
+	_apply_terrain_texture(mat)
+	# grid winding left the faces invisible from above; drawing both sides keeps the terrain solid
+	# from any angle and leaves the generated (upward) normals in charge of the lighting.
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = "MountainTerrain"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(mi)
+
+	var body: = StaticBody3D.new()
+	body.name = "MountainBody"
+	body.set_meta("surface", "dirt")
+	var shape: = CollisionShape3D.new()
+	shape.shape = mesh.create_trimesh_shape()
+	body.add_child(shape)
+	root.add_child(body)
+
+
+
+func _wear_band(st: SurfaceTool, pts: PackedVector3Array, hw: float, off: float, half: float, y: float) -> void :
+	# A road surface with nothing on it reads as a painted strip, and the road is the biggest single
+	# surface the player looks at. Two tyre tracks per lane cost two triangles per segment and give
+	# the asphalt the one thing a flat colour cannot: evidence that wheels use it.
+	for i in range(pts.size() - 1):
+		var a: = pts[i]
+		var b: = pts[i + 1]
+		var d: = (b - a)
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		var n: = Vector3( - d.z, 0.0, d.x).normalized()
+		var o0: float = clampf(off - half, - hw + 0.35, hw - 0.35)
+		var o1: float = clampf(off + half, - hw + 0.35, hw - 0.35)
+		if o1 - o0 < 0.05:
+			continue
+		var p0: = Vector3(a.x, y, a.z) + n * o0
+		var p1: = Vector3(a.x, y, a.z) + n * o1
+		var p2: = Vector3(b.x, y, b.z) + n * o1
+		var p3: = Vector3(b.x, y, b.z) + n * o0
+		# winding matches the ground quads: this order draws from above
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
+		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
+
+
+func _build_roads() -> void :
+	var asphalt_st: = SurfaceTool.new()
+	asphalt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var concrete_st: = SurfaceTool.new()
+	concrete_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dirt_st: = SurfaceTool.new()
+	dirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mark_st: = SurfaceTool.new()
+	mark_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var kerb_face: = SurfaceTool.new()
+	kerb_face.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var kerb_top: = SurfaceTool.new()
+	kerb_top.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var road_mid_st: = SurfaceTool.new()
+	road_mid_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var road_skirt_st: = SurfaceTool.new()
+	road_skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wear_st: = SurfaceTool.new()
+	wear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# A junction used to be the place where two road ribbons simply overlapped, so the edges fanned
+	# out into a wedge that no amount of grass skirt could hide. Build the junction as its own disc
+	# and stop every arm at the disc's ring, so no triangle can fan into it.
+	var dirt_lines: Array = []
+	for road in WorldLayout.roads():
+		if String(road["surface"]) != "dirt":
+			continue
+		dirt_lines.append({"pts": _sample_polyline(road["points"], 7.0), "hw": float(road["width"]) * 0.5})
+	var dirt_nodes: Array = []
+	for i in range(dirt_lines.size()):
+		var pi: PackedVector3Array = dirt_lines[i]["pts"]
+		var hwi: float = float(dirt_lines[i]["hw"])
+		for j in range(i + 1, dirt_lines.size()):
+			var pj: PackedVector3Array = dirt_lines[j]["pts"]
+			var lim: float = hwi + float(dirt_lines[j]["hw"]) + 4.0
+			for a in range(pi.size()):
+				if _poly_dist(pi[a], pj) > lim:
+					continue
+				var dup: = false
+				for nd in dirt_nodes:
+					if Vector2(nd.x - pi[a].x, nd.z - pi[a].z).length() < 16.0:
+						dup = true
+						break
+				if not dup:
+					dirt_nodes.append(pi[a])
+
+	var ri: int = 0
+	for road in WorldLayout.roads():
+		ri += 1
+		var surface: = String(road["surface"])
+		var target: SurfaceTool = asphalt_st
+		if surface == "concrete":
+			target = concrete_st
+		elif surface == "dirt":
+			target = dirt_st
+		var samples: = _sample_polyline(road["points"], 7.0)
+		# A dirt road used to be one ribbon at y=0 with a 1.6 m shoulder below ground: it fought the
+		# ground mesh (comb of stripes along every edge) and its edge was a painted straight line.
+		# Now it is a wide grass ribbon, a darker mid band, then the road core, each a few mm apart
+		# and all of them sunk into the field, so the edge dissolves the way the village lanes do.
+		if surface == "dirt":
+			var hw: float = float(road["width"]) * 0.5
+			var yo: float = 0.004 + float(ri % 7) * 0.0007
+			# the grass skirt runs the full length; the road core stops 9 m short of every junction
+			# skirt scale: a narrow village lane must not sit inside a wide grass slab
+			_ribbon_mitre(road_skirt_st, samples, hw + clampf(hw * 0.9, 1.0, 2.4), yo)
+			var run: PackedVector3Array = PackedVector3Array()
+			for si in range(samples.size()):
+				var q0: = samples[si]
+				var cut: = false
+				for nd in dirt_nodes:
+					if Vector2(nd.x - q0.x, nd.z - q0.z).length() < 9.0:
+						cut = true
+						break
+				if cut:
+					if run.size() >= 2:
+						_ribbon_mitre(target, run, hw, yo + 0.002)
+					run = PackedVector3Array()
+					continue
+				run.append(q0)
+			if run.size() >= 2:
+				_ribbon_mitre(target, run, hw, yo + 0.002)
+				# pahiyon ka gehra track: two worn strips down the middle of the road
+				_ribbon_mitre(target, run, hw * 0.62, yo + 0.0026)
+		else:
+			_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
+
+			_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
+			# tyre tracks: two per lane, offset a quarter of the width from the centre line, 0.62 m
+			# wide and 4 mm above the asphalt so they never fight it
+			var hw_r: float = float(road["width"]) * 0.5
+			if hw_r >= 3.2:
+				for sgn in [ - 1.0, 1.0]:
+					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 - sgn * 0.42, 0.31, 0.024)
+					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 + sgn * 0.42, 0.31, 0.024)
+			if float(road["width"]) >= 9.0:
+				_markings(mark_st, samples)
+			var kind: = String(road["kind"])
+			if kind == "city" or kind == "ring" or kind == "industrial":
+				# 4.2 m: the strip a pedestrian actually walks on. At 1.5 m the paving stopped at the
+				# kerb and everything between it and the block edge was grass - the "footpath is
+				# grass" the parent called out.
+				_road_footpath(kerb_face, kerb_top, samples, float(road["width"]) * 0.5 + 1.55, 4.2)
+		var circuit: = WorldLayout.road_circuit(road)
+		if circuit.size() > 3:
+			circuits.append({"name": String(road["name"]), "points": circuit, 
+				"width": float(road["width"]), "kind": String(road["kind"])})
+		var body: = StaticBody3D.new()
+		body.name = "Road_" + String(road["name"]).replace(" ", "_")
+		body.set_meta("surface", surface)
+		var shape: = CollisionShape3D.new()
+		var m: = _ribbon_mesh(samples, float(road["width"]) * 0.5 + 1.6)
+		if m:
+			shape.shape = m.create_trimesh_shape()
+			body.add_child(shape)
+			root.add_child(body)
+		road_rects.append({"name": road["name"], "points": samples, "width": float(road["width"])})
+
+	for nd in dirt_nodes:
+		_disc(road_skirt_st, nd, 11.6, 0.0045, true)
+		_disc(dirt_st, nd, 9.0, 0.0062, false)
+	_finish_surface(asphalt_st, mat_asphalt, "RoadsAsphalt")
+	_finish_surface(wear_st, mat_road_wear, "RoadsWear")
+	_finish_surface(concrete_st, mat_concrete, "RoadsConcrete")
+	_finish_surface(kerb_face, mat_kerb, "RoadKerbFaces")
+	_finish_surface(kerb_top, mat_footpath, "RoadFootpaths")
+	_finish_surface(road_skirt_st, mat_ground_blend, "RoadDirtSkirt")
+	_finish_surface(road_mid_st, mat_lane_mid, "RoadDirtMid")
+	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
+	_finish_surface(mark_st, mat_marking, "RoadMarkings")
+
+
+func _ribbon_mitre(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y: float) -> void :
+	# _ribbon offsets every segment along its own normal, so at a corner the two offsets do not meet
+	# and the surface fans out into a wedge. This offsets each vertex along the mitre of its two
+	# segments (clamped), which keeps the width the same through the turn.
+	if pts.size() < 2:
+		return
+	var n: = pts.size()
+	var lefts: Array = []
+	for i in range(n):
+		var d0: Vector3
+		var d1: Vector3
+		if i == 0:
+			d0 = pts[1] - pts[0]
+			d1 = d0
+		elif i == n - 1:
+			d0 = pts[i] - pts[i - 1]
+			d1 = d0
+		else:
+			d0 = pts[i] - pts[i - 1]
+			d1 = pts[i + 1] - pts[i]
+		d0.y = 0.0
+		d1.y = 0.0
+		if d0.length() < 0.0001:
+			d0 = d1
+		if d1.length() < 0.0001:
+			d1 = d0
+		if d0.length() < 0.0001:
+			lefts.append(Vector3(0, 0, 0))
+			continue
+		d0 = d0.normalized()
+		d1 = d1.normalized()
+		var l0: = Vector3( - d0.z, 0.0, d0.x)
+		var l1: = Vector3( - d1.z, 0.0, d1.x)
+		var m: Vector3 = (l0 + l1)
+		if m.length() < 0.0001:
+			m = l0
+		m = m.normalized()
+		var cosh: = clampf(m.dot(l0), 0.35, 1.0)
+		lefts.append(m * (half_width / cosh))
+	var uv_scale: = 0.1
+	for i in range(n - 1):
+		var a: Vector3 = pts[i] + lefts[i] + Vector3(0, y, 0)
+		var b: Vector3 = pts[i] - lefts[i] + Vector3(0, y, 0)
+		var c: Vector3 = pts[i + 1] - lefts[i + 1] + Vector3(0, y, 0)
+		var d: Vector3 = pts[i + 1] + lefts[i + 1] + Vector3(0, y, 0)
+		for v in [a, c, b, a, d, c]:
+			st.set_uv(Vector2(v.x * uv_scale, v.z * uv_scale))
+			st.add_vertex(v)
+
+
+func _poly_dist(p: Vector3, pts: PackedVector3Array) -> float :
+	var best: = 1.0e9
+	for i in range(pts.size() - 1):
+		var a: = pts[i]
+		var b: = pts[i + 1]
+		var ab: = Vector2(b.x - a.x, b.z - a.z)
+		var ap: = Vector2(p.x - a.x, p.z - a.z)
+		var l2: = ab.length_squared()
+		var t: = 0.0 if l2 < 0.0001 else clampf(ap.dot(ab) / l2, 0.0, 1.0)
+		var q: = a + Vector3(ab.x, 0.0, ab.y) * t
+		best = minf(best, Vector2(q.x - p.x, q.z - p.z).length())
+	return best
+
+
+func _disc(st: SurfaceTool, c: Vector3, r: float, y: float, grass: bool) -> void :
+	var segs: = 22
+	var wv: = Color(1, 1, 1)
+	for k in range(segs):
+		var a0: = TAU * float(k) / float(segs)
+		var a1: = TAU * float(k + 1) / float(segs)
+		var p0: = Vector3(c.x + cos(a0) * r, y, c.z + sin(a0) * r)
+		var p1: = Vector3(c.x + cos(a1) * r, y, c.z + sin(a1) * r)
+		if grass:
+			_tri_uv(st, c, p0, p1, y, wv, wv, wv)
+		else:
+			_tri_flat(st, c, p0, p1, y)
+
+
+func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
+	st.generate_normals()
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+
+func _sample_polyline(points: PackedVector3Array, step: float) -> PackedVector3Array:
+	var out: = PackedVector3Array()
+	if points.size() < 2:
+		return out
+	for i in range(points.size() - 1):
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i + 1]
+		var d: = a.distance_to(b)
+		var n: = maxi(1, int(ceil(d / step)))
+		for k in range(n):
+			out.append(a.lerp(b, float(k) / float(n)))
+	out.append(points[points.size() - 1])
+	return out
+
+
+func _road_footpath(face_st: SurfaceTool, top_st: SurfaceTool, pts: PackedVector3Array, half_width: float, w: float) -> void :
+	# a raised footpath along both road edges: vertical kerb face plus a walkable top strip.
+	# without it the road just ends in flat asphalt-coloured ground.
+	var yb: = -0.06
+	var yt: = 0.17
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var dir: = p1 - p0
+		dir.y = 0.0
+		if dir.length() < 0.0005:
+			continue
+		dir = dir.normalized()
+		var left: = Vector3( - dir.z, 0.0, dir.x)
+		for sgn in [1.0, -1.0]:
+			var o0: Vector3 = p0 + left * (half_width * sgn)
+			var o1: Vector3 = p1 + left * (half_width * sgn)
+			var t0: Vector3 = o0 + left * (w * sgn)
+			var t1: Vector3 = o1 + left * (w * sgn)
+			_quad(face_st, Vector3(o0.x, yb, o0.z), Vector3(o1.x, yb, o1.z), 
+				Vector3(o1.x, yt, o1.z), Vector3(o0.x, yt, o0.z))
+			_quad(top_st, Vector3(o0.x, yt, o0.z), Vector3(o1.x, yt, o1.z), 
+				Vector3(t1.x, yt, t1.z), Vector3(t0.x, yt, t0.z))
+
+
+func _ribbon(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y_off: float, shoulder: = false) -> void :
+	if pts.size() < 2:
+		return
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var dir: = p1 - p0
+		dir.y = 0.0
+		if dir.length() < 0.0005:
+			continue
+		dir = dir.normalized()
+		var left: = Vector3( - dir.z, 0.0, dir.x)
+		var a: = p0 + left * half_width + Vector3(0, y_off, 0)
+		var b: = p0 - left * half_width + Vector3(0, y_off, 0)
+		var c: = p1 - left * half_width + Vector3(0, y_off, 0)
+		var d: = p1 + left * half_width + Vector3(0, y_off, 0)
+		var uv_scale: = 0.1
+		st.set_uv(Vector2(a.x * uv_scale, a.z * uv_scale))
+		st.add_vertex(a)
+		st.set_uv(Vector2(b.x * uv_scale, b.z * uv_scale))
+		st.add_vertex(b)
+		st.set_uv(Vector2(c.x * uv_scale, c.z * uv_scale))
+		st.add_vertex(c)
+		st.set_uv(Vector2(a.x * uv_scale, a.z * uv_scale))
+		st.add_vertex(a)
+		st.set_uv(Vector2(c.x * uv_scale, c.z * uv_scale))
+		st.add_vertex(c)
+		st.set_uv(Vector2(d.x * uv_scale, d.z * uv_scale))
+		st.add_vertex(d)
+
+
+func _ribbon_mesh(pts: PackedVector3Array, half_width: float) -> ArrayMesh:
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_ribbon(st, pts, half_width, 0.0)
+	st.generate_normals()
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return null
+	return mesh
+
+
+func _markings(st: SurfaceTool, pts: PackedVector3Array) -> void :
+
+	var acc: = 0.0
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var seg: = p0.distance_to(p1)
+		acc += seg
+		var dir: = (p1 - p0)
+		dir.y = 0.0
+		if dir.length() < 0.0005:
+			continue
+		dir = dir.normalized()
+		var left: = Vector3( - dir.z, 0.0, dir.x)
+		if acc > 6.0:
+			acc = 0.0
+			var a: = p0 + Vector3(0, 0.035, 0) - dir * 1.2
+			var b: = p0 + Vector3(0, 0.035, 0) + dir * 1.2
+			var w: = 0.12
+			_quad(st, a - left * w, b - left * w, b + left * w, a + left * w)
+
+		var hw: = 0.0
+		for r in road_rects:
+			pass
+		hw = 6.5
+		_quad(st, p0 + left * (hw - 0.25) + Vector3(0, 0.035, 0), p1 + left * (hw - 0.25) + Vector3(0, 0.035, 0), 
+			p1 + left * (hw - 0.05) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.05) + Vector3(0, 0.035, 0))
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2.ZERO)
+		st.add_vertex(v)
+
+
+
+func _scene(path: String) -> PackedScene:
+	if _scene_cache.has(path):
+		return _scene_cache[path]
+	var s: PackedScene = null
+	if ResourceLoader.exists(path):
+		s = load(path)
+	_scene_cache[path] = s
+	return s
+
+
+func _aabb_of(path: String) -> AABB:
+	if _aabb_cache.has(path):
+		return _aabb_cache[path]
+	var s: = _scene(path)
+	var box: = AABB(Vector3(-0.5, 0, -0.5), Vector3(1, 1, 1))
+	if s:
+		var inst: = s.instantiate()
+		var mi: = _first_mesh(inst)
+		if mi:
+			box = mi.get_aabb()
+		inst.free()
+	_aabb_cache[path] = box
+	return box
+
+
+func _first_mesh(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D:
+		return node
+	for c in node.get_children():
+		var r: = _first_mesh(c)
+		if r:
+			return r
+	return null
+
+
+
+
+func _facade_for(i: int, floors: int = 0) -> Material:
+	# Pick a facade whose window rows match the building's storeys, so a tall block does not wear a
+	# three-row tile stretched over five floors. Falls back to the whole list when the count is
+	# unknown (village houses, far background blocks).
+	if floors > 0 and not _facade_by_rows.is_empty():
+		var want: int = clampi(floors, 4, 6)
+		var pool: Array = []
+		for r in [want, want - 1, want + 1, 4, 5, 6]:
+			if _facade_by_rows.has(r):
+				pool = _facade_by_rows[r]
+				break
+		if pool.size() > 0:
+			return pool[absi(i) % pool.size()]
+	if _facade_mats.is_empty():
+		return null
+	return _facade_mats[absi(i) % _facade_mats.size()]
+
+
+func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null) -> void :
+	var s: = _scene(path)
+	if s == null:
+		# a missing asset used to vanish without a trace, which is how four of every five
+		# scatter trees and the whole ghat tree line went missing unnoticed
+		if not _missing_assets.has(path):
+			_missing_assets[path] = true
+			push_warning("missing model: " + path)
+		return
+	var box: = _aabb_of(path)
+	var size: = box.size
+	var scale_mul: = 1.0
+	if size.x > 0.001 and size.z > 0.001:
+		scale_mul = minf(target.x / size.x, target.z / size.z)
+	var y_offset: = - box.position.y * scale_mul
+	var basis: = Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * scale_mul)
+	var xf: = Transform3D(basis, pos + Vector3(0, y_offset, 0))
+	_batcher.add_scene(s, xf, 1.0, facade, facade != null, _facade_trim.get(facade, null))
+
+	if facade != null:
+		_add_windows(pos + Vector3(0, y_offset, 0), yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul)
+
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var bs: = BoxShape3D.new()
+	bs.size = Vector3(size.x * scale_mul, maxf(1.0, size.y * scale_mul), size.z * scale_mul)
+	shape.shape = bs
+	shape.position = pos + Vector3(0, bs.size.y * 0.5, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+
+func _place_model_uniform(path: String, pos: Vector3, yaw_deg: float, height: float) -> void :
+	# _place_model scales by footprint, which turns a palm (0.17 m across, 1.25 m tall) into a
+	# 30 m tree with a 4 m trunk. Trees and poles need the height to drive the scale instead.
+	var scn: = _scene(path)
+	if scn == null:
+		if not _missing_assets.has(path):
+			_missing_assets[path] = true
+			push_warning("missing model: " + path)
+		return
+	var box: = _aabb_of(path)
+	if box.size.y < 0.001:
+		return
+	var k: = height / box.size.y
+	var basis: = Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * k)
+	var xf: = Transform3D(basis, pos + Vector3(0, - box.position.y * k, 0))
+	_batcher.add_scene(scn, xf, 1.0, null, false)
+
+
+func _city_junction_boards() -> void :
+	# the signalised crossings had traffic lights and nothing else: no name, no direction, nothing
+	# to aim at from a bike at night. A green board on the verge of each approach fixes that.
+	var names: = ["CITY CENTRE", "AKBARPUR RD", "STATION RD", "SADAR BAZAR", "BUS STAND",
+		"OLD CHOWK", "MANDI", "CIVIL LINES", "RING ROAD"]
+	var idx: = 0
+	for jx in [-240.0, 0.0, 240.0]:
+		for jz in [-240.0, 0.0, 240.0]:
+			_junction_board(Vector3(jx + 9.3, 0.16, jz + 34.0), 0.0, names[idx % names.size()])
+			idx += 1
+	# hazard boards on the outside of the four ring-road corners: the ring turns 90 deg there and
+	# at night the corner is a black edge with grass beyond it.
+	for cx in [-420.0, 420.0]:
+		for cz in [-420.0, 420.0]:
+			var outw: = Vector3(signf(cx), 0.0, signf(cz)).normalized()
+			var tang: = Vector3( - outw.z, 0.0, outw.x)
+			for k: float in [-1.0, 0.0, 1.0]:
+				var p: Vector3 = Vector3(cx, 0.16, cz) + outw * 3.2 + tang * k * 9.0
+				_hazard_board(p, rad_to_deg(atan2( - outw.x, - outw.z)))
+
+
+func _junction_board(pos: Vector3, yaw_deg: float, text: String) -> void :
+	var holder: = Node3D.new()
+	holder.name = "JunctionBoard"
+	holder.position = pos
+	holder.rotation.y = deg_to_rad(yaw_deg)
+	root.add_child(holder)
+
+	var panel: = MeshInstance3D.new()
+	var pb: = BoxMesh.new()
+	pb.size = Vector3(4.2, 1.0, 0.1)
+	panel.mesh = pb
+	panel.position = Vector3(0, 3.0, 0)
+	panel.material_override = _mat(Color("#1c6b3a"), 0.0, 0.7)
+	holder.add_child(panel)
+
+	var strip: = MeshInstance3D.new()
+	var sb: = BoxMesh.new()
+	sb.size = Vector3(4.26, 0.07, 0.12)
+	strip.mesh = sb
+	strip.position = Vector3(0, 3.53, 0)
+	strip.material_override = mat_white
+	holder.add_child(strip)
+
+	for sx in [-1.7, 1.7]:
+		var post: = MeshInstance3D.new()
+		var qb: = BoxMesh.new()
+		qb.size = Vector3(0.12, 3.0, 0.12)
+		post.mesh = qb
+		post.position = Vector3(sx, 1.5, 0)
+		post.material_override = mat_concrete
+		holder.add_child(post)
+
+	var label: = Label3D.new()
+	label.text = text
+	label.font_size = 48
+	label.pixel_size = 0.0095
+	label.modulate = Color("#f2f6f0")
+	label.outline_size = 0
+	label.position = Vector3(0, 3.0, 0.07)
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	holder.add_child(label)
+
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "metal")
+	var shape: = CollisionShape3D.new()
+	var bs: = BoxShape3D.new()
+	bs.size = Vector3(4.2, 3.6, 0.3)
+	shape.shape = bs
+	shape.position = Vector3(0, 1.8, 0)
+	body.add_child(shape)
+	holder.add_child(body)
+
+
+func _hazard_board(pos: Vector3, yaw_deg: float) -> void :
+	# white board with black bars: cheap, reads as a hazard marker from a distance and needs no label
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 1.5, 0), Vector3(2.6, 0.9, 0.08), b)
+	for i in range(3):
+		var off: = (float(i) - 1.0) * 0.72
+		_box_mesh(st, Vector3(0, 1.5, 0) + b * Vector3(off, 0, 0.05), Vector3(0.3, 0.86, 0.02), b)
+	for sx in [-0.9, 0.9]:
+		_box_mesh(st, Vector3(0, 0.6, 0) + b * Vector3(sx, 0, 0), Vector3(0.09, 1.2, 0.09), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_white)
+	var mi: = MeshInstance3D.new()
+	mi.name = "HazardBoard"
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+func _chevron_board(pos: Vector3, yaw_deg: float, dirn: float = 1.0) -> void :
+	# white board with black chevrons pointing into the bend. The ghat has lamps at its hairpins,
+	# but a lamp is invisible in daylight and the bends had no daytime marker at all.
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var bst: = SurfaceTool.new()
+	bst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(bst, Vector3(0, 1.75, 0), Vector3(4.0, 1.6, 0.08), b)
+	for sx in [ - 1.45, 1.45]:
+		_box_mesh(bst, Vector3(0, 0.65, 0) + b * Vector3(sx, 0, 0), Vector3(0.11, 1.3, 0.11), b)
+	bst.generate_normals()
+	var bmesh: = bst.commit()
+	bmesh.surface_set_material(0, _mat(Color("#d9d7cf"), 0.0, 0.9))
+	var bmi: = MeshInstance3D.new()
+	bmi.name = "ChevronBoard"
+	bmi.mesh = bmesh
+	bmi.position = pos
+	root.add_child(bmi)
+
+	var cst: = SurfaceTool.new()
+	cst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# proper chevrons, not an X: the two bars of each mark meet at a point on the right, so the
+	# board reads as "turn this way" from the approach. The first version crossed them at the
+	# centre and produced X marks.
+	for i in range(3):
+		var off: = (float(i) - 1.0) * 1.15
+		for sgn in [ - 1.0, 1.0]:
+			var rb: = b * Basis(Vector3(0, 0, 1), deg_to_rad(26.3 * sgn * dirn))
+			_box_mesh(cst, Vector3(0, 1.75, 0) + b * Vector3(off + 0.075 * dirn, 0.21 * sgn, 0.06), 
+				Vector3(0.95, 0.26, 0.03), rb)
+	cst.generate_normals()
+	var cmesh: = cst.commit()
+	cmesh.surface_set_material(0, _mat(Color("#141414"), 0.0, 0.85))
+	var cmi: = MeshInstance3D.new()
+	cmi.name = "ChevronBars"
+	cmi.mesh = cmesh
+	cmi.position = pos
+	root.add_child(cmi)
+
+
+func _bin(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 0.42, 0), Vector3(0.46, 0.84, 0.46), Basis())
+	_box_mesh(st, Vector3(0, 0.88, 0), Vector3(0.54, 0.08, 0.54), Basis())
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#2f4a34"), 0.0, 0.9))
+	var mi: = MeshInstance3D.new()
+	mi.name = "Bin"
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+func _build_city() -> void :
+	var commercial: = ["building-a", "building-b", "building-c", "building-d", "building-e", 
+		"building-f", "building-g", "building-h", "building-i", "building-j", "building-k", "building-l"]
+	var blocks: = WorldLayout.city_blocks()
+	var idx: = 0
+	# two meshes for the whole city: painted shop fronts (vertex colours) and shop glass
+	var shop_st: = SurfaceTool.new()
+	shop_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var glass_st: = SurfaceTool.new()
+	glass_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_board_st = SurfaceTool.new()
+	_board_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_spill_st = SurfaceTool.new()
+	_spill_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var awn_st: = SurfaceTool.new()
+	awn_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_joint_st = SurfaceTool.new()
+	_joint_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# one paving mesh for the whole city. A per-block SurfaceTool.commit() mesh added to the world
+	# never rasterised here (the node was in the tree, visible, 24 verts, right AABB, and a BoxMesh
+	# at the same spot drew fine), while this shared path - the same one the joints use - always has.
+	_pave_st = SurfaceTool.new()
+	_pave_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_pave_patch_st = SurfaceTool.new()
+	_pave_patch_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_grime_st = SurfaceTool.new()
+	_grime_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_shade_st = SurfaceTool.new()
+	_shade_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bld_st: = SurfaceTool.new()
+	bld_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_shop_label_count = 0
+	_parked_count = 0
+	_bld_shadow.clear()
+	for block in blocks:
+		var r: Rect2 = block
+		var centre: = Vector3(r.position.x + r.size.x * 0.5, 0.0, r.position.y + r.size.y * 0.5)
+
+		_pavement(centre, Vector2(r.size.x + 1.4, r.size.y + 1.4))
+		# Street furniture goes on the pavement edge that does NOT carry the shop row. The shelter
+		# used to be pinned to the +z edge, which on a block with the shops on that edge put a 4.6 m
+		# shelter two metres in front of a shop front and blocked the whole frontage from the road.
+		var front_side: float = 1.0 if centre.z < 0.0 else - 1.0
+		var edge_z: float = centre.z - front_side * (r.size.y * 0.5 - 3.0)
+		if idx % 3 == 0:
+			_bus_shelter(Vector3(centre.x + rng.randf_range( - 12.0, 12.0), 0.16, edge_z), 
+				180.0 if front_side < 0.0 else 0.0)
+		_bin(Vector3(r.position.x + 4.0, 0.16, r.position.y + 4.0))
+		_bin(Vector3(r.position.x + r.size.x - 4.0, 0.16, r.position.y + 4.0))
+		# A block used to be one paved plaza with one to three buildings floating in the middle,
+		# so no street had a shop wall to walk past. Put the row on the edge that faces the city
+		# centre: then the two blocks either side of a street both front onto it.
+		var front_z: float = centre.z + front_side * (r.size.y * 0.5 - 5.0)
+		var count: int = maxi(1, int(r.size.x / 26.0))
+		var w: float = r.size.x / float(count)
+		for i in range(count):
+			var px: float = r.position.x + w * (float(i) + 0.5) + rng.randf_range( - 1.0, 1.0)
+			var foot: float = clampf(w * 0.62, 9.0, 19.0)
+			var pz: float = front_z - front_side * foot * 0.5
+			var path: String = KENNEY + "city-commercial/" + String(commercial[idx % commercial.size()]) + ".glb"
+			idx += 1
+			var height: = rng.randf_range(7.0, 16.0)
+			var yaw_b: = rng.randf_range( - 2.0, 2.0)
+			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
+				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))))
+			var mh: float = _model_height(path, foot)
+			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
+			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),
+			# so each building also drops a plain box that renders ONLY into the shadow map. Twelve
+			# triangles per building, no colour pass cost, and the street finally gets a shadow.
+			_bld_shadow.append(Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_b)).scaled(
+				Vector3(foot * 0.94, mh, foot * 0.94)), Vector3(px, 0.05 + mh * 0.5, pz)))
+			# shop awning and shop front on the street side of the block
+			if rng.randf() < 0.62:
+				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side)
+			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
+			if rng.randf() < 0.95:
+				_parked_bikes(shop_st, Vector3(px, 0.16, front_z), foot, front_side)
+
+		_street_lamps_on_block(r)
+		_city_street_detail(r, centre)
+		# Market stalls are OFF for now (parent, 05:27): the plain grey box stood 2.8 m in front of
+		# a shop front and blocked the shot, so no shop fix could be verified past it. They come
+		# back as proper carts with goods, placed near the kerb 4 m off the wall, not before.
+
+	_build_hoardings()
+	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count)
+	_finish_surface(shop_st, mat_vc, "CityShopFronts")
+	var shop_node: = root.get_node_or_null("CityShopFronts") as MeshInstance3D
+	if shop_node:
+		shop_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_finish_surface(awn_st, mat_vc, "CityAwnings")
+	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
+	if _grime_st != null:
+		_finish_surface(_grime_st, mat_grime, "CityWallGrime")
+		_grime_st = null
+	if _pave_patch_st != null:
+		_finish_surface(_pave_patch_st, mat_pave_wear, "CityPavementDirt")
+		_pave_patch_st = null
+	if _pave_st != null:
+		var pmat: Material = mat_footpath
+		if OS.get_environment("IBS_PAVEUNSHADED") == "1":
+			var pu: = StandardMaterial3D.new()
+			pu.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			pu.albedo_color = Color("#8f8f8a")
+			pu.cull_mode = BaseMaterial3D.CULL_DISABLED
+			pmat = pu
+		if OS.get_environment("IBS_PAVEPLAIN") == "1":
+			var pm2: = StandardMaterial3D.new()
+			pm2.albedo_color = Color("#8f8f8a").srgb_to_linear()
+			pm2.roughness = 0.95
+			pm2.cull_mode = BaseMaterial3D.CULL_DISABLED
+			pmat = pm2
+		if OS.get_environment("IBS_PAVEMAGENTA") == "1":
+			var mm: = StandardMaterial3D.new()
+			mm.albedo_color = Color(1, 0, 1)
+			mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			pmat = mm
+		_finish_surface(_pave_st, pmat, "CityBlockPaving")
+		_pave_st = null
+	if _joint_st != null:
+		_finish_surface(_joint_st, mat_joint, "CityPavementJoints")
+		_joint_st = null
+	if _shade_st != null:
+		_finish_surface(_shade_st, mat_shade, "CityAwningShade")
+		_shade_st = null
+	var awn_node: = root.get_node_or_null("CityAwnings") as MeshInstance3D
+	if awn_node:
+		# the awning must shade the window under it, otherwise it reads as a slab in the air
+		awn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_finish_surface(glass_st, mat_shop_glass, "CityShopGlass")
+	if _board_st != null:
+		if mat_board_glow == null:
+			mat_board_glow = StandardMaterial3D.new()
+			mat_board_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			# shops on the -side of a block face the other way, so the quad's normal points into the
+			# wall there; a two-sided unshaded quad covers both without a second mesh.
+			mat_board_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mat_board_glow.vertex_color_use_as_albedo = true
+			mat_board_glow.albedo_color = Color("#fff3d0")
+			mat_board_glow.emission_enabled = true
+			mat_board_glow.emission = Color("#fff0c0")
+			# a lit sign is the brightest thing on the frontage; at 1.0 the awning canvas was brighter
+			mat_board_glow.emission_energy_multiplier = 1.0
+		_finish_surface(_board_st, mat_board_glow, "CityShopBoardGlow")
+		_board_st = null
+	if _spill_st != null:
+		if mat_board_spill == null:
+			mat_board_spill = StandardMaterial3D.new()
+			mat_board_spill.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat_board_spill.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat_board_spill.cull_mode = BaseMaterial3D.CULL_DISABLED
+			# the vertex alpha carries the falloff, so it has to be used as albedo; with a flat 0.16
+			# albedo alpha the three nested quads stacked into one hard beige block on the wall.
+			mat_board_spill.vertex_color_use_as_albedo = true
+			mat_board_spill.albedo_color = Color(1.0, 0.86, 0.62, 1.0)
+			mat_board_spill.no_depth_test = false
+		_finish_surface(_spill_st, mat_board_spill, "CityShopBoardSpill")
+		_spill_st = null
+	_city_junction_boards()
+	_build_shadow_proxies()
+
+	# market stalls used to sit on a ring of radius 46 m around the origin, which put four of them
+	# in the middle of the carriageway (a rider sees an orange stall frame standing in the lane).
+	# They belong on the pavement, facing the street, so they are placed per block instead.
+
+
+func _build_shadow_proxies() -> void :
+	# The building meshes are batched into one MultiMesh for the whole city, so turning shadow
+	# casting on them means every building in the city renders into the shadow map every frame.
+	# Instead each building drops a 12-triangle box that renders ONLY into the shadow map
+	# (SHADOW_CASTING_SETTING_SHADOWS_ONLY): the colour pass pays nothing, and the street gets a
+	# real building shadow instead of a flat lit plane.
+	if _bld_shadow.is_empty():
+		return
+	var bm: = BoxMesh.new()
+	bm.size = Vector3.ONE
+	var mm: = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = bm
+	mm.instance_count = _bld_shadow.size()
+	for i in range(_bld_shadow.size()):
+		mm.set_instance_transform(i, _bld_shadow[i])
+	var mmi: = MultiMeshInstance3D.new()
+	mmi.name = "CityBuildingShadowProxies"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	root.add_child(mmi)
+
+
+func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
+	# A shop awning built as a slab with real thickness, not a sheet: a striped canvas on top, a
+	# darker underside, a 6 cm front face, two side faces and a hanging valance. The first version
+	# was a single quad and the parent read it as a white bedsheet in the air, which is fair.
+	var cols: = [Color("#a86b5a"), Color("#4f7a86"), Color("#bfa268"), Color("#6f7f5c"), 
+		Color("#9c6b78"), Color("#8f8a7a")]
+	var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
+	var c2: Color = c.lerp(Color("#f2ecdc"), 0.8)
+	# half-width. It used to be foot * 0.6, which made the canvas 1.2 x the shop front: awnings ran
+	# into each other and read as one canopy over the whole street.
+	var w: float = foot * 0.36
+	var zf: float = side * foot * 0.5
+	var back_y: float = 3.98
+	var front_y: float = 2.98
+	var depth: float = 1.35
+	var t: = 0.06
+	var zb: float = zf + side * 0.06
+	var zfr: float = zf + side * depth
+	# wall plate the canvas is bolted to
+	_box_vc(st, pos + Vector3(0, back_y + 0.06, zf + side * 0.05), Vector3(2.0 * w + 0.4, 0.16, 0.16), Basis(), Color("#5f5a52"))
+	var stripes: int = 5
+	var last: Color = c
+	for i in range(stripes):
+		var x0: float = - w + (2.0 * w) * float(i) / float(stripes)
+		var x1: float = - w + (2.0 * w) * float(i + 1) / float(stripes)
+		var col: Color = c if i % 2 == 0 else c2
+		last = col
+		var at: Vector3 = pos + Vector3(x0, back_y, zb)
+		var bt: Vector3 = pos + Vector3(x1, back_y, zb)
+		var ct: Vector3 = pos + Vector3(x1, front_y, zfr)
+		var dt: Vector3 = pos + Vector3(x0, front_y, zfr)
+		var down: = Vector3(0, t, 0)
+		_quad_vc(st, at, bt, ct, dt, col)
+		# Underside. It must NOT keep the canvas colour: a near-white stripe at 0.62 still renders
+		# 207,233,238 under sky ambient, which is what the parent read as "bilkul safed". Canvas in
+		# shade is a flat dark warm grey, so all stripes get the same dark tone with a faint step.
+		var under: Color = Color("#3d3a34").lerp(c, 0.12).darkened(0.04 * float(i % 2))
+		_quad_vc(st, dt - down, ct - down, bt - down, at - down, under)
+	# front face of the slab: the visible thickness edge
+	_quad_vc(st, pos + Vector3( - w, front_y, zfr), pos + Vector3(w, front_y, zfr), 
+		pos + Vector3(w, front_y - t, zfr), pos + Vector3( - w, front_y - t, zfr), last.darkened(0.12))
+	# the two side faces, so the slab has thickness from the ends too
+	for sx: float in [ - 1.0, 1.0]:
+		# end caps: canvas in shade on both sides, and they run down over the valance so the canvas
+		# does not end in mid air with a bright sliver in front of it
+		_quad_vc(st, pos + Vector3(sx * w, back_y, zb), pos + Vector3(sx * w, front_y, zfr), 
+			pos + Vector3(sx * w, front_y - t, zfr), pos + Vector3(sx * w, back_y - t, zb), Color("#4a453c"))
+		_quad_vc(st, pos + Vector3(sx * w, front_y - t, zfr), pos + Vector3(sx * w, front_y - t, zfr), 
+			pos + Vector3(sx * w, front_y - t - 0.3, zfr), pos + Vector3(sx * w, front_y - t - 0.3, zfr), Color("#4a453c"))
+	# valance hanging 0.3 m off the front edge, striped like the canvas, with its own thickness
+	var vy: float = front_y - t
+	for i in range(stripes):
+		var x0: float = - w + (2.0 * w) * float(i) / float(stripes)
+		var x1: float = - w + (2.0 * w) * float(i + 1) / float(stripes)
+		var col: Color = c if i % 2 == 0 else c2
+		_quad_vc(st, pos + Vector3(x0, vy, zfr), pos + Vector3(x1, vy, zfr), 
+			pos + Vector3(x1, vy - 0.3, zfr), pos + Vector3(x0, vy - 0.3, zfr), col.darkened(0.08))
+		# the valance's back face was a near-white stripe and read as a sliver floating in the air
+		_quad_vc(st, pos + Vector3(x0, vy - 0.3, zfr + side * 0.04), pos + Vector3(x1, vy - 0.3, zfr + side * 0.04), 
+			pos + Vector3(x1, vy, zfr + side * 0.04), pos + Vector3(x0, vy, zfr + side * 0.04), Color("#33302b"))
+	# the shade it throws on the footpath: a soft dark band just inside the front edge, plus a wider
+	# fainter one so the edge is not a hard line
+	if _shade_st != null:
+		var sy: float = 0.1685
+		for band in range(2):
+			var inset: float = 0.0 if band == 0 else 0.45
+			var a0: float = zf + side * (0.15 - inset)
+			var a1: float = zfr + side * (0.15 + inset)
+			_shade_st.set_uv(Vector2.ZERO)
+			_shade_st.set_color(Color.WHITE)
+			for v in [Vector3(pos.x - w, sy, a0), Vector3(pos.x + w, sy, a0), 
+				Vector3(pos.x + w, sy, a1), Vector3(pos.x - w, sy, a0), 
+				Vector3(pos.x + w, sy, a1), Vector3(pos.x - w, sy, a1)]:
+				_shade_st.add_vertex(v)
+	# two support rods from the front corners back to the wall
+	for sx: float in [ - 1.0, 1.0]:
+		var p0: Vector3 = pos + Vector3(sx * w * 0.92, front_y - 0.02, zfr - side * 0.06)
+		var p1: Vector3 = pos + Vector3(sx * w * 0.92, front_y + 0.8, zb)
+		_bar(st, p0, p1, 0.045, Color("#4e4a44"))
+
+
+func _bar(st: SurfaceTool, a: Vector3, b: Vector3, w: float, col: Color) -> void :
+	# a square bar between two points: frames, forks and rods are all angled, and a box cannot be
+	var d: = b - a
+	var ln: = d.length()
+	if ln < 0.002:
+		return
+	var zax: = d / ln
+	var upref: = Vector3.UP if absf(zax.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var xax: = upref.cross(zax).normalized()
+	var yax: = zax.cross(xax)
+	_box_vc(st, (a + b) * 0.5, Vector3(w, w, ln), Basis(xax, yax, zax), col)
+
+
+func _city_street_detail(r: Rect2, centre: Vector3) -> void :
+	# the pavements were bare slabs. Street trees along both frontages give the blocks shade,
+	# a scale reference and something to ride past.
+	var edge: float = r.size.y * 0.5 - 2.6
+	var shop_side: float = 1.0 if centre.z < 0.0 else - 1.0
+	for side: float in [-1.0, 1.0]:
+		if side == shop_side:
+			continue
+		var x: float = r.position.x + 4.0
+		while x < r.position.x + r.size.x - 4.0:
+			if rng.randf() < 0.72:
+				var h: float = rng.randf_range(5.5, 8.0)
+				_place_model_uniform(KENNEY + "nature/tree_palmDetailedTall.glb",
+					Vector3(x + rng.randf_range(-1.2, 1.2), 0.16, centre.z + side * edge),
+					rng.randf_range(0, 360), h)
+			x += rng.randf_range(9.0, 14.0)
+
+
+func _pavement(centre: Vector3, size: Vector2) -> void :
+	if OS.get_environment("IBS_PAVEDUMP") == "1":
+		print("PAVE %.1f x %.1f at (%.1f, %.1f)" % [size.x, size.y, centre.x, centre.z])
+	# A block is not a footpath. This used to pave the WHOLE block rect in one quad, and that quad
+	# was wound so its normal pointed DOWN: the concrete was invisible from above, so only its
+	# 1.9 m joint lines drew - a graph-paper grid over grass across the whole city. Now the paving
+	# is a 4.6 m strip around the block edge (where the kerb already is) and it faces UP, so the
+	# footpath is concrete, the block inside stays ground, and joints only exist on concrete.
+	var hx: = size.x * 0.5
+	var hz: = size.y * 0.5
+	# raised footpath: the pavement used to sit 4 cm above the road, so it read as flat grey paint
+	var y: = 0.163
+	if OS.get_environment("IBS_PAVEY") != "":
+		y = float(OS.get_environment("IBS_PAVEY"))
+	var k: float = 1.0 / 5.5
+	var off: = Vector2(rng.randf_range(0.0, 1.0), rng.randf_range(0.0, 1.0))
+	var w: float = minf(7.0, minf(hx, hz) * 0.45)
+	var strips: Array = [
+		[centre.x - hx, centre.z - hz, centre.x + hx, centre.z - hz + w], 
+		[centre.x - hx, centre.z + hz - w, centre.x + hx, centre.z + hz], 
+		[centre.x - hx, centre.z - hz + w, centre.x - hx + w, centre.z + hz - w], 
+		[centre.x + hx - w, centre.z - hz + w, centre.x + hx, centre.z + hz - w], 
+	]
+	# _build_city opens one shared paving mesh for the whole city; the industrial blocks are paved
+	# after it closes, so they open and close their own
+	var own: = false
+	if _pave_st == null:
+		_pave_st = SurfaceTool.new()
+		_pave_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		own = true
+	for sp in strips:
+		_pave_strip(_pave_st, sp[0], sp[1], sp[2], sp[3], y, k, off)
+		_pave_wear(sp[0], sp[1], sp[2], sp[3], y)
+	if own:
+		_finish_surface(_pave_st, mat_footpath, "BlockPaving")
+		_pave_st = null
+	# slab joints: a thin dark line every 1.9 m, only on the concrete strips
+	if _joint_st != null:
+		for sp in strips:
+			_joint_strip(_joint_st, sp[0], sp[1], sp[2], sp[3], y + 0.0015)
+	_kerb_ring(centre, size)
+
+
+func _kerb_ring(centre: Vector3, size: Vector2) -> void :
+	# kerb ring around the footpath so the step is visible from the road
+	var hx: = size.x * 0.5
+	var hz: = size.y * 0.5
+	var kst: = SurfaceTool.new()
+	kst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var t: = 0.24
+	_box_mesh(kst, centre + Vector3(0, 0.08, - hz), Vector3(size.x, 0.16, t), Basis())
+	_box_mesh(kst, centre + Vector3(0, 0.08, hz), Vector3(size.x, 0.16, t), Basis())
+	_box_mesh(kst, centre + Vector3( - hx, 0.08, 0), Vector3(t, 0.16, size.y), Basis())
+	_box_mesh(kst, centre + Vector3(hx, 0.08, 0), Vector3(t, 0.16, size.y), Basis())
+	kst.generate_normals()
+	var kmesh: = kst.commit()
+	kmesh.surface_set_material(0, mat_kerb)
+	var kmi: = MeshInstance3D.new()
+	kmi.mesh = kmesh
+	kmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(kmi)
+
+
+func _pave_wear(x0: float, z0: float, x1: float, z1: float, y: float) -> void :
+	# A footpath in this city is never clean concrete. Two things put it back on the ground: a band
+	# of mitti worked into the edge where feet and the kerb meet, and patches where the slab is
+	# broken or a hole has been filled with rubble. Both are flat quads a few mm above the paving,
+	# on the dirt material the village lanes already use, so they cost one draw call for the city.
+	if _pave_patch_st == null:
+		return
+	var along_x: bool = absf(x1 - x0) > absf(z1 - z0)
+	var lo: float = x0 if along_x else z0
+	var hi: float = x1 if along_x else z1
+	var wlo: float = z0 if along_x else x0
+	var whi: float = z1 if along_x else x1
+	# the dirt band hugs one edge of the strip (the kerb side on a road, the wall side on a block)
+	var band: float = minf(0.55, (whi - wlo) * 0.16)
+	for side in [0, 1]:
+		var e0: float = wlo if side == 0 else whi - band
+		var e1: float = wlo + band if side == 0 else whi
+		var t: float = lo
+		while t < hi - 0.5:
+			var seg: float = minf(rng.randf_range(2.5, 6.0), hi - t)
+			if rng.randf() < 0.55:
+				var yy: float = y + 0.004
+				if along_x:
+					_flat_quad(_pave_patch_st, Vector3(t, yy, e0), Vector3(t + seg, yy, e0), 
+						Vector3(t + seg, yy, e1), Vector3(t, yy, e1))
+				else:
+					_flat_quad(_pave_patch_st, Vector3(e0, yy, t), Vector3(e1, yy, t), 
+						Vector3(e1, yy, t + seg), Vector3(e0, yy, t + seg))
+			t += seg
+	# broken slabs: a few small patches anywhere on the strip
+	var n: int = int((hi - lo) / 26.0)
+	for i in range(n):
+		var cx: float = rng.randf_range(lo + 1.0, hi - 1.0)
+		var cz: float = rng.randf_range(wlo + 0.8, whi - 0.8)
+		var sx: float = rng.randf_range(0.8, 2.2)
+		var sz: float = rng.randf_range(0.7, 1.6)
+		var yy2: float = y + 0.005
+		_flat_quad(_pave_patch_st, Vector3(cx, yy2, cz), Vector3(cx + sx, yy2, cz), 
+			Vector3(cx + sx, yy2, cz + sz), Vector3(cx, yy2, cz + sz))
+
+
+func _flat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
+	# same winding as _ground_quad, the flat surface that has always drawn
+	st.set_normal(Vector3.UP)
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2(v.x * 0.25, v.z * 0.25))
+		st.add_vertex(v)
+
+
+func _pave_strip(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float, k: float, off: Vector2) -> void :
+	# wound so the normal points up: the old block quad pointed down and never drew
+	# The winding here is copied from _ground_quad, the one flat surface in this project that has
+	# always drawn: a=(x0,z0) b=(x1,z0) c=(x1,z1) d=(x0,z1), triangles [a,b,c] and [a,c,d], with the
+	# normal set explicitly. The previous order (a,b,c,d = z0,z1,z1,z0) is the mirror of it and put
+	# every paving triangle's face DOWN, which is why the concrete never appeared from above.
+	# A flat quad never drew here (proven: the same node with a BoxMesh at the same spot renders,
+	# the ArrayMesh does not, even with material_override and culling disabled, even lifted 2 m into
+	# the air). So the slab is a real box: a 12 cm thick slab with its own edge, which is also what
+	# a footpath is - it stands proud of the ground instead of being paint on it.
+	var th: float = 0.12
+	var yt: float = y
+	var yb: float = y - th
+	var a: = Vector3(x0, yt, z0)
+	var b: = Vector3(x1, yt, z0)
+	var c: = Vector3(x1, yt, z1)
+	var d: = Vector3(x0, yt, z1)
+	for v in [a, b, c, a, c, d]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(v.x * k + off.x, v.z * k + off.y))
+		st.add_vertex(v)
+	# the four side faces, so the slab has a visible edge above the ground
+	var sides: Array = [
+		[Vector3(x0, yb, z0), Vector3(x1, yb, z0), Vector3(x1, yt, z0), Vector3(x0, yt, z0), Vector3(0, 0, -1)], 
+		[Vector3(x1, yb, z1), Vector3(x0, yb, z1), Vector3(x0, yt, z1), Vector3(x1, yt, z1), Vector3(0, 0, 1)], 
+		[Vector3(x0, yb, z1), Vector3(x0, yb, z0), Vector3(x0, yt, z0), Vector3(x0, yt, z1), Vector3(-1, 0, 0)], 
+		[Vector3(x1, yb, z0), Vector3(x1, yb, z1), Vector3(x1, yt, z1), Vector3(x1, yt, z0), Vector3(1, 0, 0)], 
+	]
+	for sd in sides:
+		var n: Vector3 = sd[4]
+		var v0: Vector3 = sd[0]
+		var v1: Vector3 = sd[1]
+		var v2: Vector3 = sd[2]
+		var v3: Vector3 = sd[3]
+		for v in [v0, v1, v2, v0, v2, v3]:
+			st.set_normal(n)
+			st.set_uv(Vector2(v.x * k + off.x, v.y * k + off.y))
+			st.add_vertex(v)
+
+
+func _joint_strip(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void :
+	# joints run across the strip and along it, but never outside it
+	var jx: float = ceilf((x0 + 1.9) / 1.9) * 1.9
+	while jx < x1 - 0.3:
+		var jxw: float = jx + rng.randf_range( - 0.03, 0.03)
+		st.set_uv(Vector2.ZERO)
+		st.set_color(Color.WHITE)
+		for v in [Vector3(jxw - 0.02, y, z0), Vector3(jxw - 0.02, y, z1), Vector3(jxw + 0.02, y, z1), 
+			Vector3(jxw - 0.02, y, z0), Vector3(jxw + 0.02, y, z1), Vector3(jxw + 0.02, y, z0)]:
+			st.add_vertex(v)
+		jx += 1.9
+	var jz: float = ceilf((z0 + 1.9) / 1.9) * 1.9
+	while jz < z1 - 0.3:
+		var jzw: float = jz + rng.randf_range( - 0.03, 0.03)
+		st.set_uv(Vector2.ZERO)
+		st.set_color(Color.WHITE)
+		for v in [Vector3(x0, y, jzw - 0.02), Vector3(x0, y, jzw + 0.02), Vector3(x1, y, jzw + 0.02), 
+			Vector3(x0, y, jzw - 0.02), Vector3(x1, y, jzw + 0.02), Vector3(x1, y, jzw - 0.02)]:
+			st.add_vertex(v)
+		jz += 1.9
+
+
+
+
+func _stall(pos: Vector3, yaw_deg: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	_box_mesh(st, Vector3(0, 2.3, 0), Vector3(3.2, 0.12, 2.2), b)
+	for sx in [-1.5, 1.5]:
+		for sz in [-1.0, 1.0]:
+			var c: Vector3 = pos + b * Vector3(sx, 1.15, sz)
+			_box_mesh(st, c - pos, Vector3(0.09, 2.3, 0.09), b)
+
+	_box_mesh(st, Vector3(0, 0.5, 0.9), Vector3(3.0, 0.9, 0.7), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#d98324"), 0.0, 0.8))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) -> void :
+	var h: = size * 0.5
+	var corners: = [
+		centre + basis * Vector3( - h.x, - h.y, - h.z), centre + basis * Vector3(h.x, - h.y, - h.z), 
+		centre + basis * Vector3(h.x, h.y, - h.z), centre + basis * Vector3( - h.x, h.y, - h.z), 
+		centre + basis * Vector3( - h.x, - h.y, h.z), centre + basis * Vector3(h.x, - h.y, h.z), 
+		centre + basis * Vector3(h.x, h.y, h.z), centre + basis * Vector3( - h.x, h.y, h.z), 
+	]
+	var faces: = [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]
+	for f in faces:
+		var a: Vector3 = corners[f[0]]
+		var bb: Vector3 = corners[f[1]]
+		var c: Vector3 = corners[f[2]]
+		var d: Vector3 = corners[f[3]]
+		_quad(st, a, bb, c, d)
+
+
+
+func _build_village() -> void :
+	var suburban: = ["building-type-a", "building-type-b", "building-type-c", "building-type-d", 
+		"building-type-e", "building-type-f", "building-type-g", "building-type-h", 
+		"building-type-i", "building-type-j"]
+
+
+	var houses: = [
+		Vector3(-900, 0, 232), Vector3(-862, 0, 262), Vector3(-828, 0, 212), 
+		Vector3(-742, 0, 196), Vector3(-700, 0, 238), Vector3(-664, 0, 282), 
+		Vector3(-612, 0, 300), Vector3(-590, 0, 356), Vector3(-640, 0, 392), 
+		Vector3(-706, 0, 410), Vector3(-780, 0, 418), Vector3(-880, 0, 392), 
+	]
+	# one mesh for every courtyard pad and lane in the village: raw grass between the houses made
+	# the whole village read as houses dropped on a lawn
+	var vst: = SurfaceTool.new()
+	vst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var i: = 0
+	for h in houses:
+		var yaw: = rng.randf_range(-14.0, 14.0)
+		_place_model(KENNEY + "city-suburban/" + String(suburban[i % suburban.size()]) + ".glb", 
+			h, yaw, Vector3(10.5, 7.0, 10.5), _facade_for(i + 2))
+		_compound_wall(h, yaw)
+		# village lamp: on the lane side of every house, so the village is not a black void at
+		# night (the street-light pool only lights lamps that exist - the village had none)
+		var to_centre: Vector3 = Vector3(-780.0, 0.0, 320.0) - h
+		to_centre.y = 0.0
+		_place_lamp(h + to_centre.normalized() * 8.0, rad_to_deg(atan2(to_centre.x, to_centre.z)))
+		_place_model_uniform(KENNEY + "nature/" + String(["tree_palm.glb", "tree_palmDetailedTall.glb", "tree_palmDetailedShort.glb"][i % 3]),
+			h + Vector3(rng.randf_range(-8.0, 8.0), 0.0, rng.randf_range(-8.0, 8.0)),
+			rng.randf_range(0, 360), rng.randf_range(5.5, 8.0))
+		i += 1
+
+	for k in range(7):
+		var a: = TAU * float(k) / 7.0 + 0.4
+		_hut(Vector3(-780 + cos(a) * 120.0, 0.0, 320 + sin(a) * 78.0), rad_to_deg(a))
+
+	var pads: Array = []
+	for h in houses:
+		var pad_yaw: = rng.randf_range(-14.0, 14.0)
+		pads.append(h + Basis(Vector3.UP, deg_to_rad(pad_yaw)) * Vector3(0, 0, 6.6))
+
+	for k in range(8):
+		_field(Vector3(-1020 + float(k % 4) * 52.0, 0.0, 500.0 + float(k / 4) * 62.0), Vector2(44, 54))
+
+	_pond(Vector3(-560, 0, 470), 34.0)
+	_temple(Vector3(-800, 0, 430))
+	_well(Vector3(-770, 0, 330))
+	# the gate used to stand at (-548, 0, 268) - 90 m north of the village road, so nobody drove
+	# through it. Put it on the road (z=182.6 at x=-548) and turn it to span the carriageway.
+	_village_gate(Vector3(-548, 0, 182.6), 18.0, 114.2)
+
+	for k in range(10):
+		var a2: = rng.randf_range(0.0, TAU)
+		var r2: = rng.randf_range(20.0, 150.0)
+		_person(Vector3(-780 + cos(a2) * r2, 0.0, 320 + sin(a2) * r2 * 0.6), 
+			rng.randf_range(0.0, 360.0))
+	for k in range(18):
+		var a3: = rng.randf_range(0.0, TAU)
+		var r3: = rng.randf_range(60.0, 240.0)
+		_place_model_uniform(KENNEY + "nature/tree_palmBend.glb",
+			Vector3(-780 + cos(a3) * r3, 0.0, 320 + sin(a3) * r3 * 0.7),
+			rng.randf_range(0, 360), rng.randf_range(5.0, 7.5))
+
+	# lanes and the chowk get their own mesh on the grass material: they were sharing vmat, whose
+	# albedo is brown, so the "grass" skirt multiplied down to brown and the edge never faded
+	var lanes: Array = []
+	for b3 in range(4):
+		var lst: = SurfaceTool.new()
+		lst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		lanes.append(lst)
+	_village_lanes(lanes, pads)
+	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend]
+	for b3 in range(4):
+		var lst2: SurfaceTool = lanes[b3]
+		var lmesh: = lst2.commit()
+		if lmesh.get_surface_count() == 0:
+			continue
+		lmesh.surface_set_material(0, lane_mats[b3])
+		var lmi: = MeshInstance3D.new()
+		lmi.name = "VillageLanes" + str(b3)
+		lmi.mesh = lmesh
+		lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(lmi)
+	_village_ground_patches()
+	_village_power()
+	_village_treeline()
+	_village_screen()
+
+	var vmesh: = vst.commit()
+	if vmesh.get_surface_count() > 0:
+		var vmat: = _mat(Color("#9a8467"), 0.0, 0.98)
+		# the lane quads are built from a direction vector, so their winding flips with the
+		# direction and half of them vanished when culled. Draw both sides.
+		vmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		vmat.vertex_color_use_as_albedo = true
+		vmesh.surface_set_material(0, vmat)
+		var vmi: = MeshInstance3D.new()
+		vmi.name = "VillageGround"
+		vmi.mesh = vmesh
+		vmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(vmi)
+
+	_village_infill(suburban)
+	_village_fill()
+
+
+func _cbox(st: SurfaceTool, c: Vector3, size: Vector3, b: Basis, col: Color) -> void :
+	# a box with its own vertex colour, for meshes that carry several colours in one draw call
+	var h: = size * 0.5
+	var faces: Array = [
+		[Vector3( - h.x, - h.y, h.z), Vector3(h.x, - h.y, h.z), Vector3(h.x, h.y, h.z), Vector3( - h.x, h.y, h.z)], 
+		[Vector3(h.x, - h.y, - h.z), Vector3( - h.x, - h.y, - h.z), Vector3( - h.x, h.y, - h.z), Vector3(h.x, h.y, - h.z)], 
+		[Vector3(h.x, - h.y, h.z), Vector3(h.x, - h.y, - h.z), Vector3(h.x, h.y, - h.z), Vector3(h.x, h.y, h.z)], 
+		[Vector3( - h.x, - h.y, - h.z), Vector3( - h.x, - h.y, h.z), Vector3( - h.x, h.y, h.z), Vector3( - h.x, h.y, - h.z)], 
+		[Vector3( - h.x, h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(h.x, h.y, - h.z), Vector3( - h.x, h.y, - h.z)], 
+		[Vector3( - h.x, - h.y, - h.z), Vector3(h.x, - h.y, - h.z), Vector3(h.x, - h.y, h.z), Vector3( - h.x, - h.y, h.z)], 
+	]
+	for f in faces:
+		var a: Vector3 = c + b * f[0]
+		var bb: Vector3 = c + b * f[1]
+		var cc: Vector3 = c + b * f[2]
+		var dd: Vector3 = c + b * f[3]
+		for v in [[a, bb, cc], [a, cc, dd]]:
+			for w in v:
+				st.set_color(col)
+				st.add_vertex(w)
+
+
+func _cloud_texture() -> ImageTexture :
+	# The old mask was one noise field sampled with the y axis squeezed to 0.45, which turned every
+	# feature into a tall thin streak: on screen the sky read as white vertical scratches, not cloud.
+	# Now the noise is sampled evenly on both axes and the shape comes from three overlapping soft
+	# blobs, so the silhouette breaks up the way a cumulus does: a bright flat base, rounded towers,
+	# and no straight edge anywhere.
+	var n: = FastNoiseLite.new()
+	n.seed = 771
+	n.frequency = 0.055
+	n.fractal_octaves = 4
+	var w: = 128
+	var h: = 64
+	var blobs: Array = [
+		[0.36, 0.58, 0.30, 0.34, 1.00], 
+		[0.58, 0.46, 0.26, 0.30, 0.92], 
+		[0.50, 0.68, 0.34, 0.26, 0.85], 
+		[0.72, 0.62, 0.20, 0.22, 0.70], 
+		[0.26, 0.70, 0.18, 0.20, 0.62], 
+	]
+	var img: = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		for x in range(w):
+			var fx: = float(x) / float(w)
+			var fy: float = 1.0 - float(y) / float(h)
+			var a: = 0.0
+			for b in blobs:
+				var dx: = (fx - float(b[0])) / float(b[2])
+				var dy: = (fy - float(b[1])) / float(b[3])
+				var d: = dx * dx + dy * dy
+				if d < 3.2:
+					a += float(b[4]) * exp( - d * 1.5)
+			# even sampling on both axes: no direction is stretched, so no streaks
+			var nz: = n.get_noise_2d(float(x) * 1.6, float(y) * 1.6) * 0.5 + 0.5
+			a *= 0.62 + nz * 0.62
+			a = clampf((a - 0.12) * 1.35, 0.0, 1.0)
+			# underside a shade cooler and greyer: a cloud lit only from the top reads as paper
+			var shade: = lerpf(1.0, 0.80, clampf((0.55 - fy) * 1.6, 0.0, 1.0))
+			img.set_pixel(x, y, Color(shade, shade, minf(1.0, shade + 0.03), a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _build_clouds() -> void :
+	# the sky was a bare gradient in every frame, which made the whole map feel empty. A handful of
+	# soft billboards high up and far away is enough - and it is one draw call, so a 3 GB phone
+	# never notices it.
+	var mat: = StandardMaterial3D.new()
+	mat.albedo_texture = _cloud_texture()
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.85)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_receive_shadows = true
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var quad: = QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mm: = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	# two crossed quads per cloud: a single quad facing the map centre collapses to a thin vertical
+	# sliver when the player stands near the centre and looks up - that sliver was the "white scratch"
+	# in the sky. Crossed at 90 degrees, one of the two always has its face towards the camera.
+	mm.instance_count = 40
+	# Billboard is dead in the compatibility renderer (the quads simply never drew), so each cloud
+	# is turned to face the middle of the map instead: from anywhere a player can stand the face
+	# is towards them, which is all a distant cloud needs.
+	for i in range(20):
+		var a: = TAU * float(i) / 20.0 + rng.randf_range( - 0.14, 0.14)
+		# far out and high: at 240 m from the middle a 400 m cloud hangs over the player's head and
+		# reads as a flat plate. At 600 m and up it is sky, which is what it is meant to be.
+		var r: float = rng.randf_range(620.0, 1450.0)
+		var pos: = Vector3(cos(a) * r, rng.randf_range(180.0, 300.0), sin(a) * r)
+		var sc: = Vector3(rng.randf_range(340.0, 600.0), rng.randf_range(120.0, 210.0), 1.0)
+		for k in range(2):
+			# tilted 12 degrees off vertical so a quad can never sit exactly edge-on and draw as a
+			# one-pixel white scratch across the sky. The second quad is a little smaller and lifted,
+			# so the two crossed cards do not share an edge line across the middle of the cloud.
+			var yaw: float = a + PI + float(k) * PI * 0.5
+			var bb: = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(-12.0))
+			var sc2: = sc if k == 0 else Vector3(sc.x * 0.86, sc.y * 0.80, 1.0)
+			bb = bb.scaled(sc2)
+			var p2: = pos if k == 0 else pos + Vector3(0.0, sc.y * 0.10, 0.0)
+			mm.set_instance_transform(i * 2 + k, Transform3D(bb, p2))
+	var mmi: = MultiMeshInstance3D.new()
+	mmi.name = "Clouds"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mmi)
+	print("CLOUDS mm count=", mm.instance_count, " aabb=", mmi.get_aabb(), " parent=", mmi.get_parent().name)
+
+
+func _village_fill() -> void :
+	# The parent's read from the road was right: between the radial lanes there was bare grass, so
+	# the village looked like an empty field with a few houses on the skyline. Fill the gaps with
+	# what a UP village actually has: plots with raised meds and standing crop, low mud walls, huts
+	# out by the fields, and cattle.
+	var centre: = Vector3(-780.0, 0.0, 320.0)
+	var soil: = SurfaceTool.new()
+	soil.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var crop: = SurfaceTool.new()
+	crop.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var spoke: = TAU / 7.0
+	var plots: Array = []
+	for ring in [64.0, 104.0, 146.0]:
+		for k in range(7):
+			var a: = spoke * float(k) + 0.4 + spoke * 0.5
+			var r: float = ring + rng.randf_range( - 7.0, 7.0)
+			var c: = centre + Vector3(cos(a) * r, 0.0, sin(a) * r * 0.78)
+			plots.append({"c": c, "yaw": rad_to_deg(a) + 90.0, 
+				"w": rng.randf_range(26.0, 34.0), "d": rng.randf_range(20.0, 26.0)})
+	for p in plots:
+		var c2: Vector3 = p["c"]
+		var yaw: float = float(p["yaw"])
+		var b: = Basis(Vector3.UP, deg_to_rad(yaw))
+		var w: float = float(p["w"])
+		var d: float = float(p["d"])
+		# soil bed
+		var q: Array = []
+		for corner in [Vector2( - w * 0.5, - d * 0.5), Vector2(w * 0.5, - d * 0.5), 
+			Vector2(w * 0.5, d * 0.5), Vector2( - w * 0.5, d * 0.5)]:
+			q.append(c2 + b * Vector3(corner.x, 0.045, corner.y))
+		_quad(soil, q[0], q[1], q[2], q[3])
+		# raised med all the way round: this is the boundary the parent asked for
+		for side in [ - 1.0, 1.0]:
+			_box_mesh(soil, c2 + b * Vector3(0, 0.17, d * 0.5 * side), Vector3(w + 0.7, 0.34, 0.7), b)
+			_box_mesh(soil, c2 + b * Vector3(w * 0.5 * side, 0.17, 0), Vector3(0.7, 0.34, d + 0.7), b)
+		# standing crop rows
+		var rows: = int(d / 1.7)
+		for r2 in range(rows):
+			var z2: float = - d * 0.5 + (float(r2) + 0.5) * 1.7
+			var c0: = c2 + b * Vector3( - w * 0.5 + 0.5, 0.10, z2 - 0.45)
+			var c1: = c2 + b * Vector3(w * 0.5 - 0.5, 0.10, z2 - 0.45)
+			var c3: = c2 + b * Vector3(w * 0.5 - 0.5, 0.10, z2 + 0.45)
+			var c4: = c2 + b * Vector3( - w * 0.5 + 0.5, 0.10, z2 + 0.45)
+			_quad(crop, c0, c1, c3, c4)
+
+	# low mud walls on some plot edges, the way a field boundary actually looks
+	for i in range(plots.size()):
+		if i % 2 == 1:
+			continue
+		var pc: Vector3 = plots[i]["c"]
+		var pb: = Basis(Vector3.UP, deg_to_rad(float(plots[i]["yaw"])))
+		var pw: float = float(plots[i]["w"])
+		var pd: float = float(plots[i]["d"])
+		_box_mesh(soil, pc + pb * Vector3(0, 0.28, - pd * 0.5 - 0.9), Vector3(pw + 1.6, 0.56, 0.45), pb)
+
+	soil.generate_normals()
+	var smesh: = soil.commit()
+	if smesh.get_surface_count() > 0:
+		smesh.surface_set_material(0, _mat(Color("#7d6446"), 0.0, 0.97))
+		var smi: = MeshInstance3D.new()
+		smi.name = "VillagePlots"
+		smi.mesh = smesh
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(smi)
+	crop.generate_normals()
+	var cmesh: = crop.commit()
+	if cmesh.get_surface_count() > 0:
+		cmesh.surface_set_material(0, _mat(Color("#7ba03c"), 0.0, 0.96))
+		var cmi: = MeshInstance3D.new()
+		cmi.name = "VillageCrops"
+		cmi.mesh = cmesh
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(cmi)
+
+	# cattle near the plots and huts
+	var an: = SurfaceTool.new()
+	an.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cows: = 0
+	for i in range(14):
+		var p2: Vector3 = plots[i % plots.size()]["c"]
+		var off: = Vector3(rng.randf_range( - 16.0, 16.0), 0.0, rng.randf_range(14.0, 22.0))
+		_animal(an, p2 + off, rng.randf_range(0.0, 360.0))
+		cows += 1
+	an.generate_normals()
+	var amesh: = an.commit()
+	if amesh.get_surface_count() > 0:
+		var amat: = _mat(Color("#ffffff"), 0.0, 0.9)
+		amat.vertex_color_use_as_albedo = true
+		amesh.surface_set_material(0, amat)
+		var ami: = MeshInstance3D.new()
+		ami.name = "VillageCattle"
+		ami.mesh = amesh
+		root.add_child(ami)
+	print("village fill: plots=", plots.size(), " cattle=", cows)
+
+
+func _animal(st: SurfaceTool, pos: Vector3, yaw_deg: float) -> void :
+	# a village cow: cream body, dark legs, a head that dips forward, and a hump. Small on screen
+	# but it is the difference between a field and an empty lawn.
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var cream: = Color("#d8cdb6")
+	var dark: = Color("#4a3b2c")
+	var white: = Color("#efe9dd")
+	_cbox(st, pos + b * Vector3(0, 1.02, 0), Vector3(0.62, 0.62, 1.55), b, cream)
+	_cbox(st, pos + b * Vector3(0, 1.38, -0.35), Vector3(0.5, 0.24, 0.62), b, cream)
+	_cbox(st, pos + b * Vector3(0, 1.12, -0.95), Vector3(0.36, 0.36, 0.52), b, white)
+	_cbox(st, pos + b * Vector3(0, 1.32, -1.18), Vector3(0.26, 0.22, 0.24), b, dark)
+	for sx in [ - 1.0, 1.0]:
+		for sz in [ - 1.0, 1.0]:
+			_cbox(st, pos + b * Vector3(0.22 * sx, 0.36, 0.5 * sz), Vector3(0.14, 0.72, 0.14), b, dark)
+	_cbox(st, pos + b * Vector3(0, 0.95, 0.82), Vector3(0.08, 0.5, 0.08), b, dark)
+
+
+func _tri_flat(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float) -> void :
+	# world-space UVs so a textured material on these surfaces shows its grain instead of one texel
+	for v in [p, q, r]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(v.x * 0.25, v.z * 0.25))
+		st.add_vertex(Vector3(v.x, y, v.z))
+
+
+func _tri_uv(st: SurfaceTool, p: Vector3, q: Vector3, r: Vector3, y: float, c0: Color, c1: Color, c2: Color) -> void :
+	# every ground layer samples the same grass tile, so it needs world-space UVs: without them the
+	# whole patch reads one flat texel (that is why the lanes and the ridge looked painted on).
+	var ps: Array = [[p, c0], [q, c1], [r, c2]]
+	for e in ps:
+		var v: Vector3 = e[0]
+		st.set_color(e[1])
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(v.x / 6.0, v.z / 6.0))
+		st.add_vertex(Vector3(v.x, y, v.z))
+
+
+func _blob(st: SurfaceTool, c: Vector3, r: float, tint: Color, y: float) -> void :
+	# irregular fan: tinted at the middle, base colour at the jittered rim, so the patch has no
+	# straight edge and no visible border
+	var n: = 9
+	var rim: Array = []
+	for i in range(n):
+		var a: = TAU * float(i) / float(n) + rng.randf_range(-0.18, 0.18)
+		var rr: = r * rng.randf_range(0.62, 1.18)
+		rim.append(Vector3(c.x + cos(a) * rr, y, c.z + sin(a) * rr))
+	for i in range(n):
+		var p0: Vector3 = rim[i]
+		var p1: Vector3 = rim[(i + 1) % n]
+		_tri_uv(st, Vector3(c.x, y, c.z), p0, p1, y, tint, Color(1, 1, 1), Color(1, 1, 1))
+
+
+func _lane_soft(lanes: Array, a: Vector3, b: Vector3, w: float, y: float, variant: int = 0) -> void :
+	# Kacchi mitti: cut into ~5 m pieces whose width drifts, so no edge ever steps. Surfaces are
+	# 0/1 dirt (two tones so neighbouring lanes are not the same brown), 2 darker rim + two wheel
+	# ruts, 3 the ground's own textured grass material for the fade-out band.
+	var dir: = Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var L: = dir.length()
+	if L < 0.5:
+		return
+	dir = dir.normalized()
+	var side: = Vector3( - dir.z, 0.0, dir.x)
+	var segs: int = maxi(2, int(ceil(L / 5.0)))
+	var ph: = rng.randf() * TAU
+	var core: int = 0 if variant % 2 == 0 else 1
+	for s2 in range(segs):
+		var t0: = float(s2) / float(segs)
+		var t1: = float(s2 + 1) / float(segs)
+		var p0: = a + dir * (L * t0)
+		var p1: = a + dir * (L * t1)
+		var w0: = w * (0.84 + 0.16 * sin(ph + t0 * 4.2))
+		var w1: = w * (0.84 + 0.16 * sin(ph + t1 * 4.2))
+		var o0: Array = _lane_offsets(w0)
+		var o1: Array = _lane_offsets(w1)
+		var pairs: Array = [[0, 1, core], [2, 3, 2], [4, 5, 2], [6, 7, 2], [8, 9, 2], [10, 11, 3], [12, 13, 3]]
+		for pr in pairs:
+			var i: int = pr[0]
+			var j: int = pr[1]
+			var band: int = pr[2]
+			var st: SurfaceTool = lanes[band]
+			var q0: = p0 + side * float(o0[i])
+			var q1: = p0 + side * float(o0[j])
+			var r1: = p1 + side * float(o1[j])
+			var r0: = p1 + side * float(o1[i])
+			if band == 3:
+				var ww: = Color(1, 1, 1)
+				_tri_uv(st, q0, r1, q1, y, ww, ww, ww)
+				_tri_uv(st, q0, r0, r1, y, ww, ww, ww)
+			else:
+				_tri_flat(st, q0, r1, q1, y)
+				_tri_flat(st, q0, r0, r1, y)
+
+
+func _dirt_texture() -> ImageTexture :
+	# Seamless-ish mitti grain, 256 px, generated in code (no asset needed, no download, free).
+	var n: = 256
+	var img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+	var coarse: = FastNoiseLite.new()
+	coarse.seed = 7
+	coarse.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	coarse.frequency = 0.035
+	var fine: = FastNoiseLite.new()
+	fine.seed = 19
+	fine.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	fine.frequency = 0.16
+	var dark: = Color(0.66, 0.55, 0.43)
+	var light: = Color(1.0, 0.95, 0.86)
+	for y in range(n):
+		for x in range(n):
+			var v: = coarse.get_noise_2d(float(x), float(y)) * 0.62 + fine.get_noise_2d(float(x), float(y)) * 0.38
+			var t: = clampf(0.5 + v * 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, dark.lerp(light, t))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _worn_texture() -> ImageTexture :
+	# Worn concrete grain, generated in code. The first version leaned on one broad noise blob, so
+	# once the footpath tiled every 2 m the blob repeated and the paving read as bathroom tiles.
+	# Now three layers at unrelated scales carry the grain and no single shape is big enough to
+	# read as a tile; the material mirrors the repeat so the edges never show a seam.
+	var n: = 512
+	var img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+	var mid: = FastNoiseLite.new()
+	mid.seed = 31
+	mid.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	mid.frequency = 0.011
+	var fine: = FastNoiseLite.new()
+	fine.seed = 43
+	fine.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	fine.frequency = 0.09
+	var speck: = FastNoiseLite.new()
+	speck.seed = 57
+	speck.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	speck.frequency = 0.34
+	var grit: = FastNoiseLite.new()
+	grit.seed = 71
+	grit.noise_type = FastNoiseLite.TYPE_VALUE
+	grit.frequency = 0.8
+	for y in range(n):
+		for x in range(n):
+			var m: = mid.get_noise_2d(float(x), float(y))
+			var f: = fine.get_noise_2d(float(x), float(y))
+			var sp: = speck.get_noise_2d(float(x), float(y))
+			var gr: = grit.get_noise_2d(float(x), float(y))
+			# No speck layer and no damp patches: the speck dots sat on the noise grid at even
+			# spacing, so from gameplay distance they read as a pattern, not as dirt. What is left
+			# is broad tonal variation plus a very light grit, and the slab joints carry the scale.
+			var t: = clampf(0.55 + m * 0.10 + f * 0.05 + gr * 0.03, 0.0, 1.0)
+			var col: = Color(0.735, 0.73, 0.72).lerp(Color(0.93, 0.925, 0.915), t)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _quad_uv_off(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, k: float, off: Vector2) -> void :
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2(v.x * k, v.z * k) + off)
+		st.add_vertex(v)
+
+
+func _quad_uv(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, k: float) -> void :
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2(v.x * k, v.z * k))
+		st.add_vertex(v)
+
+
+func _quad_vc(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void :
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2.ZERO)
+		st.set_color(col)
+		st.add_vertex(v)
+
+
+func _box_vc(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, col: Color) -> void :
+	var h: = size * 0.5
+	var corners: = [
+		centre + basis * Vector3( - h.x, - h.y, - h.z), centre + basis * Vector3(h.x, - h.y, - h.z), 
+		centre + basis * Vector3(h.x, h.y, - h.z), centre + basis * Vector3( - h.x, h.y, - h.z), 
+		centre + basis * Vector3( - h.x, - h.y, h.z), centre + basis * Vector3(h.x, - h.y, h.z), 
+		centre + basis * Vector3(h.x, h.y, h.z), centre + basis * Vector3( - h.x, h.y, h.z), 
+	]
+	var faces: = [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]
+	for f in faces:
+		_quad_vc(st, corners[f[0]], corners[f[1]], corners[f[2]], corners[f[3]], col)
+
+
+func _shop_name(i: int) -> String :
+	# Hindi, not English. An Indian bazaar is signed in Devanagari, and an English-only board is the
+	# single loudest "this is not India" signal in the frame. Each entry is the big word on the board
+	# (what the shop sells) followed by the shop's own name on the line below.
+	var names: = ["चाय\nशर्मा चाय भंडार", "मिठाई\nगुप्ता मिष्ठान भंडार", "पान\nसुनील पान भंडार",
+		"मेडिकल\nगुप्ता मेडिकल स्टोर", "टायर\nसिंह टायर वर्क्स", "किराना\nशर्मा किराना स्टोर",
+		"हार्डवेयर\nयादव हार्डवेयर", "सलून\nराजू नाई की दुकान", "इलेक्ट्रिक\nराजू इलेक्ट्रिकल्स",
+		"कपड़ा\nमोदी क्लॉथ हाउस", "ऑटो पार्ट्स\nखान ऑटो पार्ट्स", "डेयरी\nपटेल डेयरी",
+		"स्टूडियो\nबालाजी स्टूडियो", "दर्जी\nनूर टेलर्स", "प्रोविजन\nमिश्रा प्रोविजन",
+		"बुक डिपो\nदीक्षित बुक डिपो", "फर्नीचर\nचौहान फर्नीचर", "साइकिल\nआनंद साइकिल स्टोर",
+		"ऑप्टिकल\nसेठी ऑप्टिकल्स", "स्टील\nराठौर स्टील", "पेंट\nबाबा पेंट हाउस",
+		"मोबाइल\nवर्मा मोबाइल", "जनरल स्टोर\nगुरु जनरल स्टोर", "मोबाइल रिपेयर\nफैज़ान मोबाइल"]
+	return String(names[i % names.size()])
+
+
+func _shop_kind(idx: int) -> int :
+	# 0 open counter, 1 rolling shutter, 2 glass showroom, 3 small kiosk. A steel or paint shop
+	# behind plate glass is not a shop anyone in this city has seen.
+	var n: String = _shop_name(idx)
+	if n.contains("STEEL") or n.contains("HARDWARE") or n.contains("PAINT") or n.contains("AUTO") or n.contains("CYCLE") or n.contains("FURNITURE") or n.contains("TYRE"):
+		return 1 if idx % 2 == 0 else 0
+	if n.contains("MEDICAL") or n.contains("MOBILE") or n.contains("OPTICAL") or n.contains("STUDIO") or n.contains("CLOTH") or n.contains("TAILORS") or n.contains("BOOK"):
+		return 2
+	if n.contains("TEA") or n.contains("SWEETS") or n.contains("PAN") or n.contains("DAIRY") or n.contains("KIRANA") or n.contains("PROVISION"):
+		return 3 if idx % 3 == 0 else 0
+	return 2
+
+
+func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+	# The ground floor is what makes a block a bazaar. A whitewashed frame with glass or a rolling
+	# shutter, a painted board over it, and the shop's name where a rider can read it at speed.
+	var w: float = foot * 0.78
+	var zf: float = side * (foot * 0.5 + 0.03)
+	# the paint schemes an Indian shop board actually uses: haldi yellow under red lettering, white
+	# under blue, gerua, firozi, hara - not six shades of cream
+	var board_cols: = [Color("#f0c93a"), Color("#d94f3d"), Color("#f4f1e6"), Color("#3f8fbf"),
+		Color("#2f8f5b"), Color("#e8a33d")]
+	var bc: Color = board_cols[idx % board_cols.size()]
+	# the shop frame was #efe9db, near white: at the top of the shutter it read as a white slab
+	var frame_col: = Color("#a9a396")
+	for sx: float in [ - 1.0, 1.0]:
+		_box_vc(shop_st, pos + Vector3(sx * w * 0.5, 1.45, zf), Vector3(0.26, 2.9, 0.22), Basis(), frame_col)
+	_box_vc(shop_st, pos + Vector3(0, 2.62, zf), Vector3(w + 0.26, 0.28, 0.22), Basis(), frame_col)
+	# a concrete plinth under the opening, so the shop does not start at the paving line
+	_box_vc(shop_st, pos + Vector3(0, 0.18, zf), Vector3(w + 0.3, 0.34, 0.26), Basis(), Color("#cfc9bb"))
+	var kind: int = _shop_kind(idx)
+	if kind == 0:
+		# open counter shop: a dark interior, a counter across the front and goods behind it
+		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.55), Vector3(w, 2.2, 0.1), Basis(), Color("#1e1f1d"))
+		_box_vc(shop_st, pos + Vector3(0, 1.04, zf - side * 0.12), Vector3(w, 0.14, 0.36), Basis(), Color("#b7a68c"))
+		for gy: float in [1.6, 2.02]:
+			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.46), Vector3(w * 0.92, 0.08, 0.12), Basis(), Color("#8a7f6a"))
+		var goods: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52"), Color("#8a5a8f")]
+		for gi in range(5):
+			var gx: float = - w * 0.36 + w * 0.18 * float(gi)
+			_box_vc(shop_st, pos + Vector3(gx, 1.22, zf - side * 0.2), Vector3(0.34, 0.3, 0.3), Basis(), goods[(idx + gi) % goods.size()])
+	elif kind == 1:
+		# rolling shutter. The ribs run ACROSS the shutter, not up it: vertical ribs made the panel
+		# read as a glass showroom with mullions, which is exactly what a steel shop must not be.
+		var drop: float = 1.0 if idx % 2 == 0 else 0.35
+		var top: float = 2.52
+		var bottom: float = top - 2.2 * drop
+		var mid_y: float = (top + bottom) * 0.5
+		# The panel used to be one flat #8d9498, which the sun turned into a near-white mirror and the
+		# brightest thing in the frame. A steel shutter is darker than the wall, blue-grey, and it is
+		# lighter at the top where the sky reaches it. Six strips give that gradient for six boxes.
+		var strips: int = 6
+		for si in range(strips):
+			var t0: float = float(si) / float(strips)
+			var sh_col: Color = Color("#707c85").lerp(Color("#454d54"), t0)
+			var sy0: float = bottom + (top - bottom) * t0
+			var sy1: float = bottom + (top - bottom) * float(si + 1) / float(strips)
+			_box_vc(shop_st, pos + Vector3(0, (sy0 + sy1) * 0.5, zf - side * 0.09), Vector3(w, sy1 - sy0 + 0.02, 0.07), Basis(), sh_col)
+		var rows: int = maxi(3, int((top - bottom) / 0.19))
+		for i in range(rows):
+			var ry: float = bottom + (top - bottom) * (float(i) + 0.5) / float(rows)
+			_box_vc(shop_st, pos + Vector3(0, ry, zf - side * 0.045), Vector3(w, 0.035, 0.05), Basis(), Color("#4a5258"))
+		# a bottom rail, the padlock hasp and rust creeping up from the ground
+		_box_vc(shop_st, pos + Vector3(0, bottom + 0.05, zf - side * 0.06), Vector3(w + 0.06, 0.1, 0.1), Basis(), Color("#5b6165"))
+		_box_vc(shop_st, pos + Vector3(0, bottom + 0.16, zf - side * 0.02), Vector3(0.1, 0.16, 0.06), Basis(), Color("#4a4f52"))
+		_box_vc(shop_st, pos + Vector3(0, bottom + 0.18, zf - side * 0.07), Vector3(w * 0.34, 0.05, 0.04), Basis(), Color("#7a5a3a"))
+		if drop < 0.9:
+			# half-pulled shutter: the shop is open behind it, so the interior is dark and there is
+			# stock visible on a shelf
+			_box_vc(shop_st, pos + Vector3(0, 1.2, zf - side * 0.55), Vector3(w, 2.0, 0.1), Basis(), Color("#23241f"))
+			_box_vc(shop_st, pos + Vector3(0, 1.05, zf - side * 0.4), Vector3(w * 0.8, 0.08, 0.2), Basis(), Color("#8a7f6a"))
+			for gi in range(4):
+				var gx: float = - w * 0.3 + w * 0.2 * float(gi)
+				_box_vc(shop_st, pos + Vector3(gx, 1.18, zf - side * 0.4), Vector3(0.26, 0.22, 0.22), Basis(), Color("#b08b4a"))
+	elif kind == 2:
+		# glass showroom
+		_box_vc(glass_st, pos + Vector3(0, 1.42, zf - side * 0.09), Vector3(w, 2.2, 0.06), Basis(), Color.WHITE)
+		var panes: int = maxi(2, int(w / 2.6))
+		for i in range(panes + 1):
+			var lx: float = - w * 0.5 + w * float(i) / float(panes)
+			_box_vc(shop_st, pos + Vector3(lx, 1.42, zf - side * 0.04), Vector3(0.1, 2.2, 0.1), Basis(), frame_col)
+		_box_vc(shop_st, pos + Vector3(0, 1.02, zf - side * 0.06), Vector3(w, 0.12, 0.05), Basis(), Color("#d8d2c4"))
+		_box_vc(shop_st, pos + Vector3(w * 0.3, 1.35, zf - side * 0.07), Vector3(w * 0.2, 2.1, 0.05), Basis(), Color("#6d5b46"))
+	else:
+		# small kiosk: a narrow opening, a table and crates out on the pavement
+		var kw: float = w * 0.52
+		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.4), Vector3(kw, 2.2, 0.1), Basis(), Color("#25241f"))
+		_box_vc(shop_st, pos + Vector3(0, 1.0, zf - side * 0.1), Vector3(kw + 0.2, 0.12, 0.4), Basis(), Color("#b7a68c"))
+		for gi in range(3):
+			_box_vc(shop_st, pos + Vector3( - kw * 0.3 + kw * 0.3 * float(gi), 1.18, zf - side * 0.16), Vector3(0.3, 0.26, 0.3), Basis(), Color("#c9a227"))
+		_box_vc(shop_st, pos + Vector3( - kw * 0.9, 0.62, zf + side * 0.9), Vector3(0.9, 0.06, 0.6), Basis(), Color("#8a7f6a"))
+		_box_vc(shop_st, pos + Vector3( - kw * 0.9, 0.45, zf + side * 0.9), Vector3(0.06, 0.3, 0.06), Basis(), Color("#6b6357"))
+		_box_vc(shop_st, pos + Vector3( - kw * 0.9 + 0.7, 0.45, zf + side * 0.9), Vector3(0.06, 0.3, 0.06), Basis(), Color("#6b6357"))
+		_box_vc(shop_st, pos + Vector3(kw * 1.1, 0.55, zf + side * 1.0), Vector3(0.5, 0.4, 0.4), Basis(), Color("#7a5a3a"))
+	# Board geometry comes from what the lettering has to do: at a passing distance of ~15 m the shop
+	# name must be at least 20 px tall in a 1280 px frame. 20 px at 15 m with a 70 deg fov is a glyph
+	# of 0.33 m, a 2.7:1 split puts the big word at 1.07 m, and with margins that is a 2.30 m board.
+	# Indian bazaar boards do cover the shopfront like this; a 1.16 m strip was a nameplate, not a sign.
+	var bh: float = 2.70
+	var by: float = 4.30
+	_box_vc(shop_st, pos + Vector3(0, by, zf), Vector3(w + 0.5, bh, 0.18), Basis(), bc)
+	if _board_st != null:
+		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
+		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
+		# zf is measured from the shop centre with the street on the +side, exactly like the name
+		# label below. The glow used to sit at zf - side * 0.12, i.e. INSIDE the building behind the
+		# painted board, which is why it never showed on screen (a magenta probe found zero magenta
+		# pixels anywhere in the frame). It belongs on the street face, same offset as the label.
+		var gz: float = zf + side * 0.12
+		# tinted with the board's own paint, lifted towards white: a cream panel on every shop made
+		# the whole bazaar one colour at night.
+		var glow_col: Color = bc.lightened(0.55)
+		# A backlit board is not one flat panel: the ends sit a little darker and the middle is warmer
+		# where the tubes are, and the bottom edge is dimmer than the middle. Three columns by two
+		# rows of quads carry that with vertex colour - about 7% either way, enough to read at night.
+		var edges: = [ - 0.5, - 0.28, 0.28, 0.5]
+		var bands: = [glow_col.darkened(0.07), glow_col.lightened(0.03), glow_col.darkened(0.07)]
+		var rows: = [ - 0.34, - 0.02, 0.34]
+		for ci in range(3):
+			for ri in range(2):
+				var cc: Color = bands[ci]
+				if ri == 0:
+					cc = cc.darkened(0.05)
+				var ry0: float = by + float(rows[ri]) * bh * 0.5
+				var ry1: float = by + float(rows[ri + 1]) * bh * 0.5
+				_quad_vc(_board_st, pos + Vector3(w * float(edges[ci]), ry0, gz), 
+					pos + Vector3(w * float(edges[ci + 1]), ry0, gz), 
+					pos + Vector3(w * float(edges[ci + 1]), ry1, gz), 
+					pos + Vector3(w * float(edges[ci]), ry1, gz), cc)
+	if _spill_st != null:
+		# A lit sign throws light on what is under it. Three nested quads on the wall below the board,
+		# each a little smaller and a little fainter, read as a falloff without a single extra light.
+		var sz2: float = zf + side * 0.10
+		for sp in range(3):
+			var hgt: float = 1.7 - float(sp) * 0.45
+			var wid: float = (w + 0.3) * (1.0 - float(sp) * 0.18)
+			var ytop: float = by - bh * 0.5 - 0.04
+			var ybot: float = ytop - hgt
+			var a: float = 0.16 - float(sp) * 0.045
+			_quad_vc(_spill_st, pos + Vector3( - wid * 0.5, ybot, sz2), pos + Vector3(wid * 0.5, ybot, sz2), 
+				pos + Vector3(wid * 0.5, ytop, sz2), pos + Vector3( - wid * 0.5, ytop, sz2), 
+				Color(1.0, 0.86, 0.62, a))
+	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 + 0.05, zf), Vector3(w + 0.56, 0.1, 0.22), Basis(), Color("#4a4a48"))
+	# the name: only central shops get a text label, each one is its own draw call on a 3 GB phone
+	if _shop_label_count < 34 and foot > 9.0 and absf(pos.x) < 200.0 and absf(pos.z) < 200.0:
+		_shop_label_count += 1
+		if _shop_font == null:
+			_shop_font = load("res://assets/fonts/NotoSansDevanagari-Bold.ttf") as Font
+		# A real Indian shop board is mostly lettering: the big word fills about 60% of the board's
+		# height and 75% of its width, and the shop's name below is about a third of that. One Label3D
+		# cannot do two sizes, so the board gets two: the category and the name.
+		var two: = _shop_name(idx).split("\n")
+		var dark_boards: = [0, 2]
+		var ink: Color = Color("#1f1c18") if (idx % 6) in dark_boards else Color("#fbf7ef")
+		var big: = Label3D.new()
+		big.text = String(two[0]) if two.size() > 0 else _shop_name(idx)
+		if _shop_font != null:
+			big.font = _shop_font
+		big.font_size = 64
+		# line box 64 * 0.0275 = 1.76 m, glyph ~1.24 m: 46% of the 2.70 m board, 2.7x the name
+		big.pixel_size = 0.0275
+		big.modulate = ink
+		big.outline_size = 0
+		big.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		big.position = pos + Vector3(0, by + 0.72, zf + side * 0.12)
+		big.rotation.y = 0.0 if side > 0.0 else PI
+		root.add_child(big)
+		if two.size() > 1:
+			var small: = Label3D.new()
+			small.text = String(two[1])
+			if _shop_font != null:
+				small.font = _shop_font
+			small.font_size = 64
+			# line box 64 * 0.0101 = 0.65 m, glyph ~0.47 m: measured 20 px at 15 m, 15 px at 20 m
+			small.pixel_size = 0.0101
+			small.modulate = ink
+			small.outline_size = 0
+			small.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			small.position = pos + Vector3(0, by - 0.88, zf + side * 0.12)
+			small.rotation.y = 0.0 if side > 0.0 else PI
+			root.add_child(small)
+
+
+func _wheel(st: SurfaceTool, centre: Vector3, r: float, w: float, b: Basis, col: Color) -> void :
+	# An eight-sided wheel. The first parked bikes used two fat boxes for tyres and the parent read
+	# them as crates with a coloured plate on top, which is fair: a wheel is round or it is nothing.
+	var segs: = 8
+	var half: Vector3 = b * Vector3(0, 0, w * 0.5)
+	for i in range(segs):
+		var a0: = TAU * float(i) / float(segs)
+		var a1: = TAU * float(i + 1) / float(segs)
+		var p0: Vector3 = centre + b * Vector3(cos(a0) * r, sin(a0) * r, 0)
+		var p1: Vector3 = centre + b * Vector3(cos(a1) * r, sin(a1) * r, 0)
+		for v in [p0 + half, p1 + half, p1 - half, p0 + half, p1 - half, p0 - half]:
+			st.set_uv(Vector2.ZERO)
+			st.set_color(col)
+			st.add_vertex(v)
+		for v in [centre + half, p0 + half, p1 + half, centre - half, p1 - half, p0 - half]:
+			st.set_uv(Vector2.ZERO)
+			st.set_color(col.darkened(0.25))
+			st.add_vertex(v)
+
+
+func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b: Basis, col: Color) -> void :
+	# an eight-sided drum: LPG cylinders, paint tins and cart wheels are all round
+	var up: Vector3 = b * Vector3(0, h * 0.5, 0)
+	var dn: Vector3 = b * Vector3(0, - h * 0.5, 0)
+	for i in range(segs):
+		var a0: = TAU * float(i) / float(segs)
+		var a1: = TAU * float(i + 1) / float(segs)
+		var p0: Vector3 = centre + b * Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var p1: Vector3 = centre + b * Vector3(cos(a1) * r, 0, sin(a1) * r)
+		for v in [p0 + up, p1 + up, p1 + dn, p0 + up, p1 + dn, p0 + dn]:
+			st.set_uv(Vector2.ZERO)
+			st.set_color(col)
+			st.add_vertex(v)
+		for v in [centre + up, p1 + up, p0 + up, centre + dn, p0 + dn, p1 + dn]:
+			st.set_uv(Vector2.ZERO)
+			st.set_color(col.darkened(0.18))
+			st.add_vertex(v)
+
+
+func _model_height(path: String, target_foot: float) -> float :
+	# _place_model scales a building by its footprint, so its real height is not the height we asked
+	# for. The extras (parapet, cornice, rooftop tank) have to sit on the height that actually got
+	# built or they float in the air.
+	var box: = _aabb_of(path)
+	if box.size.x < 0.001 or box.size.z < 0.001:
+		return 10.0
+	var sm: = minf(target_foot / box.size.x, target_foot / box.size.z)
+	return maxf(3.0, box.size.y * sm)
+
+
+func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h: float, idx: int) -> void :
+	# A flat pastel box reads as cardboard no matter how clean its texture is, and the fix cannot be
+	# more texture (that is what produced the moire). These are all cheap boxes: a parapet that
+	# breaks the silhouette, a cornice over the shop board, floor bands that give the wall depth, a
+	# few balconies, AC units, and a rooftop tank, antenna and stair head.
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw))
+	var conc: = Color("#a49d8e")
+	var conc_d: = Color("#837c6e")
+	var half: float = foot * 0.5
+	var top: float = h - 0.05
+
+	# parapet on all four edges of the roof
+	var pw: float = 0.38
+	var ph: float = 1.24
+	# The parapet starts 0.45 m BELOW the roof line on purpose: the building model carries its own
+	# white roof slab, and a parapet that only sits on top of it leaves that slab showing as a white
+	# tray. Probed: with every piece of my detail geometry forced magenta, the white rows did not
+	# change, so those trays are the model's, not mine. Cover them.
+	for sx: float in [ - 1.0, 1.0]:
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph, pw), b, conc)
+		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + ph * 0.5, 0), Vector3(pw, ph, foot - pw * 2.0), b, conc)
+
+	# cornice above the shop board: the building leans out over the street a little
+	# the cornice used to be foot + 0.6, so at a block corner it hung 0.3 m into empty air as a bright
+	# slab; 0.26 keeps it as a trim on the building instead of a tray sticking out
+	_box_vc(st, pos + b * Vector3(0, 4.98, 0), Vector3(foot + 0.26, 0.22, foot + 0.26), b, conc_d)
+	_box_vc(st, pos + b * Vector3(0, 5.16, 0), Vector3(foot + 0.14, 0.16, foot + 0.14), b, conc)
+
+	# NO continuous floor bands. The old code ran a 0.46 m ledge right round every building at
+	# three heights, and with the model's own sills on top of it the whole facade read as a railing
+	# that went on for ever and round the corner - a hospital, not a UP house. A real house has a
+	# balcony over one or two rooms, a solid plaster parapet about waist high, and bare wall for the
+	# rest of the floor. That is what goes in now: per floor, on some floors only, over part of the
+	# frontage, at a different position each time.
+	var floors: int = maxi(1, int(round(h / 2.9)))
+	var floor_h: float = h / float(floors)
+	for fl in range(1, floors):
+		if rng.randf() < 0.42:
+			continue
+		var fy2: float = floor_h * float(fl) + 0.06
+		if fy2 < 5.4 or fy2 > top - 1.6:
+			continue
+		# which face: the street face most often, sometimes a side
+		var face_sgn: float = 1.0 if rng.randf() < 0.6 else - 1.0
+		var bw: float = foot * rng.randf_range(0.40, 0.62)
+		var bx: float = rng.randf_range( - (half - bw * 0.5 - 0.2), (half - bw * 0.5 - 0.2))
+		var bd: float = rng.randf_range(0.85, 1.15)
+		var slab_y: float = fy2
+		# the slab the balcony stands on
+		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
+			Vector3(bw, 0.17, bd), b, conc)
+		# solid parapet, waist high, plaster - the thing that replaces the railing
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.52, face_sgn * (half + bd - 0.06)), 
+			Vector3(bw, 0.88, 0.12), b, conc.darkened(0.10))
+		for sxe: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.06), slab_y + 0.52, face_sgn * (half + bd * 0.5)), 
+				Vector3(0.12, 0.88, bd), b, conc.darkened(0.10))
+		# a chhajja over the balcony: a thin concrete eyebrow that throws a shadow line
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 2.05, face_sgn * (half + bd * 0.45)), 
+			Vector3(bw + 0.5, 0.12, bd * 1.15), b, conc)
+		# laundry line under the chhajja: two thin poles and a sagging wire with cloth on it
+		if rng.randf() < 0.55:
+			for sxe2: float in [ - 1.0, 1.0]:
+				_box_vc(st, pos + b * Vector3(bx + sxe2 * (bw * 0.42), slab_y + 1.62, face_sgn * (half + bd * 0.92)), 
+					Vector3(0.05, 0.9, 0.05), b, Color("#6f7579"))
+			var cloth_cols: = [Color("#d8d2c0"), Color("#b8452f"), Color("#3f6f9c"), Color("#c9a227"), Color("#7a8f5a")]
+			for ci2 in range(3):
+				var cx2: float = bx - bw * 0.28 + bw * 0.28 * float(ci2)
+				_box_vc(st, pos + b * Vector3(cx2, slab_y + 1.42, face_sgn * (half + bd * 0.92)), 
+					Vector3(bw * 0.16, rng.randf_range(0.35, 0.6), 0.03), b, cloth_cols[(idx + ci2) % cloth_cols.size()])
+
+	# Per-building concrete tone. Two buildings side by side used to read as one wall because every
+	# concrete piece used the same #a49d8e; a small deterministic shift per building (never a random
+	# one, so the city is reproducible) gives each block its own cast without touching the texture.
+	var tone: float = float((idx * 37) % 11) / 11.0 - 0.5
+	var conc_b: Color = conc.lerp(Color("#ffffff") if tone > 0.0 else Color("#000000"), absf(tone) * 0.16)
+
+	# Corner pilasters. The Kenney shell is a hard box, so its four vertical corners are the sharpest
+	# edge in the whole street and read as cardboard. A 0.34 m strip standing 0.02 m proud of each
+	# corner catches the sun on one face and shade on the other, which is what makes the corner read
+	# as a chamfer from the road without cutting the model.
+	var pil_top: float = top - 0.45
+	var pil_bot: float = 5.2
+	if pil_top - pil_bot > 1.0:
+		var pil_h: float = pil_top - pil_bot
+		var pil_y: float = (pil_top + pil_bot) * 0.5
+		for sx3: float in [ - 1.0, 1.0]:
+			for sz3: float in [ - 1.0, 1.0]:
+				_box_vc(st, pos + b * Vector3(sx3 * (half - 0.15), pil_y, sz3 * (half - 0.15)), 
+					Vector3(0.34, pil_h, 0.34), b, conc_b)
+
+	# Panel joints: one recessed groove down the middle third of every face, so a wall that is 9-19 m
+	# wide is no longer one unbroken pastel panel. They sit 0.02 m proud of the wall (a real recess
+	# would mean cutting the model) and are painted darker than the wall, which the eye reads as the
+	# shadow inside a joint.
+	if pil_top - pil_bot > 1.5:
+		var j_h: float = pil_top - pil_bot - 0.2
+		var j_y: float = (pil_top + pil_bot) * 0.5
+		var j_col: Color = conc_b.darkened(0.30)
+		for sx4: float in [ - 1.0, 1.0]:
+			for off: float in [ - 0.34, 0.34]:
+				_box_vc(st, pos + b * Vector3(sx4 * (half + 0.015), j_y, off * half), Vector3(0.07, j_h, 0.06), b, j_col)
+				_box_vc(st, pos + b * Vector3(off * half, j_y, sx4 * (half + 0.015)), Vector3(0.06, j_h, 0.07), b, j_col)
+
+	# a balcony on one face for some buildings, with three rail bars
+	if idx % 3 != 0:
+		var by: float = h * 0.52
+		if by > 5.6 and by < top - 1.0:
+			var side_pick: float = 1.0 if idx % 2 == 0 else - 1.0
+			var bp: Vector3 = pos + b * Vector3(foot * 0.16 * float(idx % 3 - 1), by, side_pick * (half + 0.45))
+			_box_vc(st, bp, Vector3(2.4, 0.16, 1.0), b, conc)
+			for rx: float in [ - 1.0, 0.0, 1.0]:
+				_box_vc(st, bp + b * Vector3(rx * 1.0, 0.42, 0.0), Vector3(0.07, 0.7, 0.07), b, Color("#6f7579"))
+			_box_vc(st, bp + b * Vector3(0, 0.78, 0.0), Vector3(2.4, 0.08, 0.08), b, Color("#6f7579"))
+
+	# AC units and jali screens on some windows
+	if idx % 2 == 0:
+		var ay: float = h * 0.75
+		if ay < top - 0.8:
+			var sgn: float = 1.0 if idx % 4 == 0 else - 1.0
+			_box_vc(st, pos + b * Vector3( - foot * 0.22, ay, sgn * (half + 0.28)), Vector3(0.9, 0.62, 0.52), b, Color("#c9ccce"))
+			_box_vc(st, pos + b * Vector3( - foot * 0.22, ay, sgn * (half + 0.56)), Vector3(0.7, 0.44, 0.05), b, Color("#8e9497"))
+	if idx % 5 == 0:
+		var jy: float = h * 0.28
+		if jy > 5.4 and jy < top - 0.6:
+			_box_vc(st, pos + b * Vector3(foot * 0.26, jy, half + 0.06), Vector3(1.6, 1.5, 0.06), b, Color("#8f7f66"))
+
+	# rooftop: water tank, antenna and the stair head, so the skyline is not a row of flat tops
+	var tank_x: float = foot * rng.randf_range( - 0.22, 0.22)
+	var tank_z: float = foot * rng.randf_range( - 0.22, 0.22)
+	_cyl_vc(st, pos + b * Vector3(tank_x, top + 0.55, tank_z), 0.62, 1.1, 8, b, Color("#26282a"))
+	_box_vc(st, pos + b * Vector3(tank_x, top + 1.14, tank_z), Vector3(0.3, 0.1, 0.3), b, Color("#3a3d40"))
+	if idx % 2 == 1:
+		var ax: float = foot * 0.3
+		_box_vc(st, pos + b * Vector3(ax, top + 1.4, - tank_z), Vector3(0.07, 2.6, 0.07), b, Color("#8d9599"))
+		for ay2: float in [1.9, 2.2, 2.5]:
+			_box_vc(st, pos + b * Vector3(ax, top + ay2, - tank_z), Vector3(0.9, 0.04, 0.04), b, Color("#8d9599"))
+	# stair head box on every third building
+	if idx % 3 == 1:
+		_box_vc(st, pos + b * Vector3( - foot * 0.24, top + 1.0, foot * 0.2), Vector3(2.4, 2.0, 2.6), b, conc_d)
+		_box_vc(st, pos + b * Vector3( - foot * 0.24, top + 2.08, foot * 0.2), Vector3(2.7, 0.14, 2.9), b, conc)
+	_wall_grime(pos, b, foot, h, idx)
+
+
+func _wall_grime(pos: Vector3, b: Basis, foot: float, h: float, idx: int) -> void :
+	# Dirt where it actually collects on an Indian street wall: a dark wash from the pavement up to
+	# about knee-to-chest height, strongest at the bottom, and a softer streak under every ledge.
+	# Unshaded alpha quads sitting 3 cm proud of the wall, so they cannot fight the facade texture.
+	if _grime_st == null:
+		return
+	var half: float = foot * 0.5
+	# per-building dirt level: a busy shop corner is filthier than a side wall, and two neighbours
+	# must not carry the same wash or the whole row reads as one stencil
+	var dirt: float = 0.40 + float((idx * 53) % 7) * 0.045
+	# The base of the wall is behind the shopfront (shutter/glass at wall + 0.03), so a wash down
+	# there is invisible from the road. What a rider actually sees is the band just ABOVE the shops,
+	# where the cornice drips, and the streaks under every ledge above it.
+	var base_bot: float = 5.05
+	var base_top: float = 6.35 + float((idx * 29) % 5) * 0.15
+	var faces: Array = [
+		[Vector3(0, 0, - half - 0.03), Vector3(1, 0, 0), - 1.0], 
+		[Vector3(0, 0, half + 0.03), Vector3( - 1, 0, 0), 1.0], 
+		[Vector3( - half - 0.03, 0, 0), Vector3(0, 0, 1), - 1.0], 
+		[Vector3(half + 0.03, 0, 0), Vector3(0, 0, - 1), 1.0], 
+	]
+	var col_lo: Color = Color(0.13, 0.11, 0.09, dirt)
+	var col_hi: Color = Color(0.16, 0.14, 0.12, 0.0)
+	for fc in faces:
+		var o: Vector3 = fc[0]
+		var ax: Vector3 = fc[1]
+		var wdt: float = foot * 0.98
+		var p0: Vector3 = pos + b * (o - ax * wdt * 0.5)
+		var p1: Vector3 = pos + b * (o + ax * wdt * 0.5)
+		# two stacked bands: dense at the bottom, fading to nothing at the top
+		var mid: float = (base_bot + base_top) * 0.5
+		_grime_quad(p0 + Vector3(0, base_bot, 0), p1 + Vector3(0, base_bot, 0), 
+			p1 + Vector3(0, mid, 0), p0 + Vector3(0, mid, 0), col_lo, col_lo)
+		_grime_quad(p0 + Vector3(0, mid, 0), p1 + Vector3(0, mid, 0), 
+			p1 + Vector3(0, base_top, 0), p0 + Vector3(0, base_top, 0), col_lo, col_hi)
+	# drip band under the parapet: every roof leaks a little down the wall below it
+	for fc2 in faces:
+		var o2: Vector3 = fc2[0]
+		var ax2: Vector3 = fc2[1]
+		var wd2: float = foot * 0.98
+		var q0: Vector3 = pos + b * (o2 - ax2 * wd2 * 0.5)
+		var q1: Vector3 = pos + b * (o2 + ax2 * wd2 * 0.5)
+		_grime_quad(q0 + Vector3(0, h - 1.5, 0), q1 + Vector3(0, h - 1.5, 0), 
+			q1 + Vector3(0, h - 0.5, 0), q0 + Vector3(0, h - 0.5, 0), 
+			Color(0.18, 0.15, 0.12, 0.0), Color(0.14, 0.12, 0.10, 0.30))
+	# rain streaks under the cornice and the floor band: thin, faint, uneven
+	var streaks: int = 3 + (idx % 4)
+	for si in range(streaks):
+		var sx: float = rng.randf_range( - 0.45, 0.45) * foot
+		var sy: float = h * rng.randf_range(0.30, 0.78)
+		var sl: float = rng.randf_range(0.5, 1.8)
+		var sw: float = rng.randf_range(0.10, 0.26)
+		var side: float = 1.0 if si % 2 == 0 else - 1.0
+		var sp: Vector3 = pos + b * Vector3(sx, sy - sl * 0.5, side * (half + 0.028))
+		_grime_quad(sp + b * Vector3( - sw * 0.5, 0, 0), sp + b * Vector3(sw * 0.5, 0, 0), 
+			sp + b * Vector3(sw * 0.5, sl, 0), sp + b * Vector3( - sw * 0.5, sl, 0), 
+			Color(0.20, 0.17, 0.14, 0.0), Color(0.13, 0.11, 0.09, 0.34))
+
+
+func _grime_quad(a: Vector3, bb: Vector3, c: Vector3, d: Vector3, c_bot: Color, c_top: Color) -> void :
+	# bottom edge carries c_bot, top edge c_top, so one quad fades the way rain and dust do
+	_grime_st.set_normal(Vector3.UP)
+	for pair in [[a, c_bot], [bb, c_bot], [c, c_top], [a, c_bot], [c, c_top], [d, c_top]]:
+		_grime_st.set_color(pair[1])
+		_grime_st.set_uv(Vector2.ZERO)
+		_grime_st.add_vertex(pair[0])
+
+
+func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+	# What actually stands outside an Indian shop: crates, sacks, gas cylinders, paint tins, steel
+	# rods, and a hand cart near the kerb. Everything sits 3.6 to 4.4 m off the wall, clear of the
+	# parked bikes (2.3 m) and of the walking line, so the footpath still reads as a footpath.
+	var kind: int = _shop_kind(idx)
+	var name: String = _shop_name(idx)
+	var zf: float = side * foot * 0.5
+	# goods sit against the wall under the awning; the parked bikes keep the 2.3-3.0 m band, so
+	# a cart at 3.8 m put props and two-wheelers in the same strip and read as a junk pile.
+	var far: float = zf + side * 1.95
+	var near: float = zf + side * 1.05
+	var jute: = Color("#93805a")
+	var wood: = Color("#8a6a42")
+	var paint_cols: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52")]
+
+	# a stack of crates with visible sides and a slight lean, never a flat plate
+	if rng.randf() < 0.55:
+		var cx: float = pos.x + rng.randf_range( - foot * 0.36, foot * 0.36)
+		var n: = rng.randi_range(1, 3)
+		for i in range(n):
+			var b: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 14.0, 14.0)))
+			var cy: float = 0.16 + 0.24 + float(i) * 0.26
+			var cc: Color = wood.lerp(jute, rng.randf_range(0.0, 0.6))
+			# crate body, a darker rim and two slats so the sides read
+			_box_vc(st, Vector3(cx, cy, far + side * rng.randf_range( - 0.2, 0.2)), Vector3(0.56, 0.24, 0.42), b, cc)
+			_box_vc(st, Vector3(cx, cy + 0.13, far), Vector3(0.6, 0.04, 0.46), b, cc.darkened(0.25))
+			_box_vc(st, Vector3(cx, cy - 0.06, far + side * 0.21), Vector3(0.56, 0.05, 0.02), b, cc.darkened(0.3))
+			_box_vc(st, Vector3(cx, cy + 0.06, far + side * 0.21), Vector3(0.56, 0.05, 0.02), b, cc.darkened(0.3))
+
+	# sacks of grain leaning against each other
+	if kind == 0 and rng.randf() < 0.5:
+		var sx: float = pos.x + rng.randf_range( - foot * 0.4, foot * 0.4)
+		for i in range(2):
+			# a sack is a bulging bag with a tied mouth, not a box: a 10-sided drum for the belly, a
+			# narrow drum for the neck and a tie band, tipped a few degrees so it leans on its pair
+			var tilt: float = deg_to_rad(rng.randf_range(3.0, 9.0)) * (1.0 if i == 0 else - 1.0)
+			var yaw2: float = deg_to_rad(rng.randf_range(20.0, 70.0))
+			var b2: = Basis(Vector3.UP, yaw2) * Basis(Vector3.RIGHT, tilt)
+			var base: Vector3 = Vector3(sx + float(i) * 0.46, 0.0, near)
+			var col2: Color = jute.darkened(float(i) * 0.10)
+			_cyl_vc(st, base + b2 * Vector3(0, 0.30, 0), 0.26, 0.46, 10, b2, col2)
+			_cyl_vc(st, base + b2 * Vector3(0, 0.56, 0), 0.15, 0.20, 8, b2, col2.lightened(0.06))
+			_cyl_vc(st, base + b2 * Vector3(0, 0.66, 0), 0.10, 0.10, 8, b2, Color("#5f4a2c"))
+			_box_vc(st, base + b2 * Vector3(0, 0.70, 0), Vector3(0.24, 0.05, 0.24), b2, col2.darkened(0.1))
+
+	# LPG cylinders for a kirana / dairy shop
+	if name.contains("KIRANA") or name.contains("DAIRY") or name.contains("PROVISION"):
+		for i in range(rng.randi_range(2, 3)):
+			var gx: float = pos.x + foot * 0.34 + float(i) * 0.34
+			_cyl_vc(st, Vector3(gx, 0.55, near), 0.16, 0.62, 8, Basis(), Color("#b8452f"))
+			_box_vc(st, Vector3(gx, 0.88, near), Vector3(0.12, 0.08, 0.12), Basis(), Color("#8d8f92"))
+
+	# paint tins stacked outside a paint shop
+	if name.contains("PAINT"):
+		for i in range(rng.randi_range(3, 4)):
+			var px2: float = pos.x - foot * 0.3 + float(i % 2) * 0.34
+			var py2: float = 0.16 + 0.14 + float(i / 2) * 0.28
+			_cyl_vc(st, Vector3(px2, py2, far), 0.15, 0.26, 8, Basis(), paint_cols[i % paint_cols.size()])
+
+	# steel rods and pipes bundled against the front of a steel / hardware shop
+	if name.contains("STEEL") or name.contains("HARDWARE") or name.contains("TYRE"):
+		# a bundle leaning on the wall, near vertical: 2.2-2.8 m long, base 0.7 m out, top on the
+		# wall at 2.4 m. A long shallow diagonal reads as a plank stuck on the shutter, so keep the
+		# lean under 20 degrees and stack the bars in a tight bundle with two ties.
+		var rx: float = pos.x + foot * 0.34
+		for i in range(6):
+			var ox: float = float(i) * 0.085
+			var oz: float = float(i % 3) * 0.06
+			var top_y: float = 2.42 + float(i % 3) * 0.12
+			var a: Vector3 = Vector3(rx + ox, 0.17, zf + side * (0.72 + oz))
+			var bb: Vector3 = Vector3(rx + ox + 0.02, top_y, zf + side * 0.30)
+			_bar(st, a, bb, 0.038, Color("#9aa0a5") if i % 2 == 0 else Color("#7d8489"))
+		# two binding wires so it reads as one bundle, not six loose sticks
+		for i in range(2):
+			var wy: float = 0.55 + float(i) * 0.95
+			var t: float = (wy - 0.17) / 2.25
+			var wz: float = zf + side * lerp(0.72, 0.30, t)
+			_bar(st, Vector3(rx - 0.06, wy, wz), Vector3(rx + 0.56, wy, wz), 0.028, Color("#3b3e41"))
+
+	# a hand cart (thela) near the kerb: flat bed, two big wheels, two handles
+	if rng.randf() < 0.35:
+		var tx: float = pos.x + rng.randf_range( - foot * 0.3, foot * 0.3)
+		var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 25.0, 25.0)))
+		var base: = Vector3(tx, 0.16, zf + side * 2.05)
+		_box_vc(st, base + tb * Vector3(0, 0.62, 0), Vector3(1.5, 0.09, 0.95), tb, Color("#6b4a2a"))
+		for sx2: float in [ - 1.0, 1.0]:
+			_box_vc(st, base + tb * Vector3(sx2 * 0.72, 0.72, 0), Vector3(0.06, 0.22, 0.95), tb, Color("#5a3f24"))
+		# two 0.68 m wheels 1.04 m apart read as a black blob on the pavement, so they are smaller and
+		# tucked under the deck now, with an axle between them
+		_wheel(st, base + tb * Vector3( - 0.18, 0.28, 0.34), 0.28, 0.07, tb, Color("#232527"))
+		_wheel(st, base + tb * Vector3( - 0.18, 0.28, - 0.34), 0.28, 0.07, tb, Color("#232527"))
+		_box_vc(st, base + tb * Vector3( - 0.18, 0.28, 0), Vector3(0.05, 0.05, 0.72), tb, Color("#4a4d50"))
+		_box_vc(st, base + tb * Vector3(0.85, 0.62, 0), Vector3(0.5, 0.06, 0.06), tb, Color("#4a4d50"))
+		# produce on the bed: two crates of oranges and greens
+		_box_vc(st, base + tb * Vector3(0.2, 0.78, 0.2), Vector3(0.5, 0.22, 0.4), tb, Color("#8a6a42"))
+		_box_vc(st, base + tb * Vector3(0.2, 0.9, 0.2), Vector3(0.46, 0.06, 0.36), tb, Color("#d98324"))
+		_box_vc(st, base + tb * Vector3(0.2, 0.78, - 0.28), Vector3(0.5, 0.22, 0.4), tb, Color("#8a6a42"))
+		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
+
+
+func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
+	# Two-wheelers parked nose-in along the kerb. Side profile, in order of what reads at 8 m: two
+	# round wheels, a frame triangle around a filled engine block, a tank with the seat above it,
+	# and a fork raked forward. The earlier version was two slabs on thin wheels and the parent read
+	# it as a plank; fewer, better bikes beat a full kerb of wrong ones, so it is one or two now.
+	var cols: = [Color("#23262a"), Color("#8d2f2a"), Color("#2b4d78"), Color("#9aa0a4"), 
+		Color("#2f3f33"), Color("#6b4a2a")]
+	var tyre: = Color("#191b1e")
+	var steel: = Color("#9aa0a5")
+	var dark: = Color("#2a2d30")
+	var n: = rng.randi_range(1, 2)
+	for i in range(n):
+		var bx: float = pos.x + rng.randf_range( - foot * 0.26, foot * 0.26) + float(i) * 2.4
+		var yaw: float = (90.0 if side > 0.0 else - 90.0) + rng.randf_range( - 6.0, 6.0)
+		var lean: float = deg_to_rad(rng.randf_range(6.0, 9.0)) * (1.0 if i % 2 == 0 else - 1.0)
+		var b: = Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.MODEL_FRONT, lean)
+		var base: = Vector3(bx, 0.16, pos.z + side * 2.3)
+		var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
+		var wb: = Basis(Vector3.UP, deg_to_rad(yaw))
+		var wheel_r: = 0.3
+		_wheel(st, base + b * Vector3(0, wheel_r, 0.58), wheel_r, 0.1, wb, tyre)
+		_wheel(st, base + b * Vector3(0, wheel_r, - 0.56), wheel_r, 0.1, wb, tyre)
+		# engine block: low and filled, the weight at the bottom of the bike
+		_box_vc(st, base + b * Vector3(0, 0.46, 0.02), Vector3(0.3, 0.4, 0.46), b, Color("#3d4145"))
+		_box_vc(st, base + b * Vector3(0, 0.5, 0.28), Vector3(0.24, 0.28, 0.14), b, steel)
+		# frame triangle: steering head down to the swingarm pivot, pivot up to the seat rail
+		_bar(st, base + b * Vector3(0, 1.02, 0.4), base + b * Vector3(0, 0.44, - 0.06), 0.07, dark)
+		_bar(st, base + b * Vector3(0, 0.44, - 0.06), base + b * Vector3(0, 0.86, - 0.5), 0.07, dark)
+		_bar(st, base + b * Vector3(0, 1.02, 0.4), base + b * Vector3(0, 0.9, - 0.3), 0.06, dark)
+		# swingarm to the rear axle and a chain run
+		_bar(st, base + b * Vector3(0, 0.44, - 0.06), base + b * Vector3(0, wheel_r, - 0.56), 0.06, steel)
+		# tank, then the seat sitting higher than the tank
+		_box_vc(st, base + b * Vector3(0, 0.86, 0.16), Vector3(0.34, 0.26, 0.5), b, c)
+		_box_vc(st, base + b * Vector3(0, 1.02, - 0.26), Vector3(0.3, 0.12, 0.62), b, Color("#141619"))
+		_box_vc(st, base + b * Vector3(0, 0.94, - 0.56), Vector3(0.26, 0.1, 0.16), b, c)
+		# mudguards hugging both wheels
+		_box_vc(st, base + b * Vector3(0, 0.62, 0.62), Vector3(0.22, 0.08, 0.42), b, c)
+		_box_vc(st, base + b * Vector3(0, 0.62, - 0.6), Vector3(0.22, 0.08, 0.44), b, c)
+		# raked front fork, handlebar, grips, mirrors
+		for sx: float in [ - 1.0, 1.0]:
+			_bar(st, base + b * Vector3(sx * 0.07, 1.04, 0.4), base + b * Vector3(sx * 0.07, wheel_r, 0.58), 0.05, steel)
+			_box_vc(st, base + b * Vector3(sx * 0.27, 1.06, 0.36), Vector3(0.09, 0.07, 0.07), b, dark)
+			_bar(st, base + b * Vector3(sx * 0.24, 1.06, 0.36), base + b * Vector3(sx * 0.3, 1.2, 0.34), 0.03, steel)
+			_box_vc(st, base + b * Vector3(sx * 0.3, 1.22, 0.34), Vector3(0.06, 0.1, 0.03), b, Color("#cfd3d7"))
+		_box_vc(st, base + b * Vector3(0, 1.05, 0.36), Vector3(0.58, 0.05, 0.06), b, dark)
+		# headlight, exhaust, side stand
+		_box_vc(st, base + b * Vector3(0, 0.92, 0.46), Vector3(0.18, 0.16, 0.12), b, Color("#eae6d2"))
+		_bar(st, base + b * Vector3(0.12, 0.42, 0.1), base + b * Vector3(0.14, 0.38, - 0.66), 0.08, Color("#6e7478"))
+		_bar(st, base + b * Vector3(0.16, 0.16, 0.0), base + b * Vector3(0.16, 0.02, - 0.1), 0.05, Color("#4a4d50"))
+		_parked_count += 1
+
+
+func _lane_offsets(w: float) -> Array :
+	# cross-section offsets from the centre line: core, two ruts, darker rim, grass fade
+	var rut: = w * 0.58
+	return [ - w, w, - rut - 0.11, - rut + 0.11, rut - 0.11, rut + 0.11, 
+		- w - 0.45, - w, w, w + 0.45, - w - 1.55, - w - 0.45, w + 0.45, w + 1.55]
+
+
+func _soft_pad(lanes: Array, c: Vector3, r: float, y: float, variant: int = 0) -> void :
+	# An aangan used to be one hard-edged quad that floated over the grass. This is a round packed
+	# earth patch: dirt core, darker rim, then the grass material fading out, sunk to the ground.
+	var core: int = 0 if variant % 2 == 0 else 1
+	var segs: = 18
+	var centre: = Vector3(c.x, y, c.z)
+	for k in range(segs):
+		var a0: = TAU * float(k) / float(segs)
+		var a1: = TAU * float(k + 1) / float(segs)
+		var rr: = r * (0.92 + 0.08 * sin(a0 * 3.0 + float(variant)))
+		var i0: = Vector3(c.x + cos(a0) * rr, y, c.z + sin(a0) * rr)
+		var i1: = Vector3(c.x + cos(a1) * rr, y, c.z + sin(a1) * rr)
+		var m0: = Vector3(c.x + cos(a0) * (rr + 0.4), y, c.z + sin(a0) * (rr + 0.4))
+		var m1: = Vector3(c.x + cos(a1) * (rr + 0.4), y, c.z + sin(a1) * (rr + 0.4))
+		var o0: = Vector3(c.x + cos(a0) * (rr + 1.5), y, c.z + sin(a0) * (rr + 1.5))
+		var o1: = Vector3(c.x + cos(a1) * (rr + 1.5), y, c.z + sin(a1) * (rr + 1.5))
+		_tri_flat(lanes[core], centre, i0, i1, y)
+		_tri_flat(lanes[2], i0, i1, m1, y)
+		_tri_flat(lanes[2], i0, m1, m0, y)
+		var wv: = Color(1, 1, 1)
+		_tri_uv(lanes[3], m0, m1, o1, y, wv, wv, wv)
+		_tri_uv(lanes[3], m0, o1, o0, y, wv, wv, wv)
+
+
+func _lane_quad(st: SurfaceTool, a: Vector3, b: Vector3, w: float, y: float) -> void :
+	var dir: = Vector3(b.x - a.x, 0.0, b.z - a.z)
+	if dir.length() < 0.5:
+		return
+	dir = dir.normalized()
+	var side: = Vector3( - dir.z, 0.0, dir.x) * w
+	_quad(st, Vector3(a.x - side.x, y, a.z - side.z), Vector3(a.x + side.x, y, a.z + side.z), 
+		Vector3(b.x + side.x, y, b.z + side.z), Vector3(b.x - side.x, y, b.z - side.z))
+
+
+func _village_lanes(lanes: Array, pads: Array) -> void :
+	# The village had one pad and one stub of lane per house, all pointing at the centre, so from
+	# the road it read as houses dropped on a lawn. This joins the pads into an actual lane network:
+	# every house connects to its two nearest neighbours and to the central chowk.
+	var y: = 0.055
+	var chowk: = Vector3(-785, 0, 315)
+	for i in range(pads.size()):
+		var a: Vector3 = pads[i]
+		var order: Array = []
+		for j in range(pads.size()):
+			if i == j:
+				continue
+			var b: Vector3 = pads[j]
+			order.append({"d": Vector2(a.x - b.x, a.z - b.z).length(), "j": j})
+		order.sort_custom(func(x, z): return float(x["d"]) < float(z["d"]))
+		# each lane sits a hair higher than the last: crossing lanes at the same height saw-toothed
+		var ly: = y + float(i % 6) * 0.004
+		for n in range(mini(2, order.size())):
+			var b2: Vector3 = pads[int(order[n]["j"])]
+			_lane_soft(lanes, a, b2, rng.randf_range(1.25, 1.85), ly, i + n)
+		# stop at the chowk rim: lanes that ran into the middle all overlapped there, and that pile of
+		# coplanar quads is what made the junction look stepped
+		var cdir: = Vector3(chowk.x - a.x, 0.0, chowk.z - a.z).normalized()
+		_lane_soft(lanes, a, chowk - cdir * 10.5, rng.randf_range(1.5, 2.1), ly, i)
+	# the chowk itself: a packed-earth circle where the lanes meet
+	var y2: = y + 0.012
+	var centre: = chowk + Vector3(0, y2, 0)
+	var segs: = 26
+	for k in range(segs):
+		var a0: = TAU * float(k) / float(segs)
+		var a1: = TAU * float(k + 1) / float(segs)
+		var i0: = chowk + Vector3(cos(a0) * 10.5, y2, sin(a0) * 10.5)
+		var i1: = chowk + Vector3(cos(a1) * 10.5, y2, sin(a1) * 10.5)
+		var m0: = chowk + Vector3(cos(a0) * 11.4, y2, sin(a0) * 11.4)
+		var m1: = chowk + Vector3(cos(a1) * 11.4, y2, sin(a1) * 11.4)
+		var o0: = chowk + Vector3(cos(a0) * 12.6, y2, sin(a0) * 12.6)
+		var o1: = chowk + Vector3(cos(a1) * 12.6, y2, sin(a1) * 12.6)
+		_tri_flat(lanes[0], centre, i0, i1, y2)
+		_tri_flat(lanes[2], i0, i1, m1, y2)
+		_tri_flat(lanes[2], i0, m1, m0, y2)
+		var wv: = Color(1, 1, 1)
+		_tri_uv(lanes[3], m0, m1, o1, y2, wv, wv, wv)
+		_tri_uv(lanes[3], m0, o1, o0, y2, wv, wv, wv)
+	# each house aangan is a soft packed-earth patch, not a slab
+	for p in range(pads.size()):
+		var pc: Vector3 = pads[p]
+		_soft_pad(lanes, pc, 4.6, y + float(p % 5) * 0.003, p)
+
+func _village_ground_patches() -> void :
+	# One flat green plane behind every prop still reads as a lawn. These are irregular fans whose
+	# middle is a slightly different green and whose rim is the base grass colour, so the edge blends
+	# away instead of drawing a polygon line across the field.
+	var tones: Array = [Color(0.74, 0.88, 0.68), Color(0.88, 0.97, 0.78), Color(0.68, 0.84, 0.64), 
+		Color(0.95, 0.95, 0.72), Color(0.78, 0.92, 0.76), Color(1.0, 0.96, 0.76)]
+	var n_broad: = FastNoiseLite.new()
+	n_broad.seed = 20913
+	n_broad.frequency = 0.0028
+	n_broad.fractal_octaves = 3
+	var n_mid: = FastNoiseLite.new()
+	n_mid.seed = 88117
+	n_mid.frequency = 0.0061
+	n_mid.fractal_octaves = 2
+	var n_worn: = FastNoiseLite.new()
+	n_worn.seed = 5512
+	n_worn.frequency = 0.0105
+	n_worn.fractal_octaves = 2
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(210):
+		var a: = rng.randf_range(0.0, TAU)
+		var r: = sqrt(rng.randf()) * 255.0
+		var c: = Vector3(-780.0 + cos(a) * r, 0.0, 320.0 + sin(a) * r * 0.78)
+		var rad: = rng.randf_range(5.0, 17.0)
+		var y: = 0.02 + float(i % 4) * 0.006
+		var tone: Color = tones[i % tones.size()]
+		var gt: = _ground_tone(n_broad, n_mid, n_worn, c.x, c.z)
+		var tinted: = Color(tone.r * gt.r, tone.g * gt.g, tone.b * gt.b, 1.0)
+		_blob(st, c, rad, tinted, y)
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return
+	mesh.surface_set_material(0, mat_ground_blend)
+	var mi: = MeshInstance3D.new()
+	mi.name = "VillagePatches"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+
+func _village_treeline() -> void :
+	# UP ke gaon ke kinare par bald pahaad nahi hota - ghana ped hota hai. Four staggered rows of
+	# broadleaf trees (trunk + three canopy blobs, two draw calls total) between the village and the
+	# city: they hide the skyline and look right from the road, which the heightfield ridge never did.
+	var spots: Array = []
+	var rows: Array = [ - 526.0, - 502.0, - 478.0, - 454.0, - 428.0]
+	for r in range(rows.size()):
+		var x0: float = rows[r]
+		var z: = -150.0 + float(r % 2) * 6.0
+		var z_end: float = 500.0 if r < 3 else 640.0
+		while z < z_end:
+			if rng.randf() > 0.12:
+				spots.append({"p": Vector3(x0 + rng.randf_range(-6.0, 6.0), 0.0, z + rng.randf_range(-3.0, 3.0)), 
+					"h": rng.randf_range(12.0, 27.0), "row": r})
+			z += rng.randf_range(7.5, 12.0)
+	var trunk: = CylinderMesh.new()
+	trunk.top_radius = 0.17
+	trunk.bottom_radius = 0.32
+	trunk.height = 1.0
+	trunk.radial_segments = 5
+	trunk.rings = 1
+	var canopy: = SphereMesh.new()
+	canopy.radius = 1.0
+	canopy.height = 1.75
+	canopy.radial_segments = 7
+	canopy.rings = 4
+	var tmat: = _mat(Color("#5a4632"), 0.0, 0.95)
+	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
+	lmat.vertex_color_use_as_albedo = true
+	var tmm: = MultiMesh.new()
+	tmm.transform_format = MultiMesh.TRANSFORM_3D
+	tmm.mesh = trunk
+	tmm.instance_count = spots.size()
+	var cmm: = MultiMesh.new()
+	cmm.transform_format = MultiMesh.TRANSFORM_3D
+	cmm.use_colors = true
+	cmm.mesh = canopy
+	cmm.instance_count = spots.size() * 3
+	var ci: = 0
+	for i in range(spots.size()):
+		var sp: Dictionary = spots[i]
+		var pos: Vector3 = sp["p"]
+		var h: float = sp["h"]
+		var yaw: = rng.randf_range(0.0, TAU)
+		var tb: = Basis(Vector3.UP, yaw).scaled(Vector3(1.0, h * 0.46, 1.0))
+		tmm.set_instance_transform(i, Transform3D(tb, Vector3(pos.x, h * 0.23, pos.z)))
+		# front rows deep green, back rows a cooler blue-green: distance reads as depth, not one flat mass
+		var rowi: int = int(sp["row"])
+		var base: Color
+		if rowi <= 1:
+			base = Color(0.52 + rng.randf_range(0.0, 0.16), 0.72 + rng.randf_range(0.0, 0.18), 0.46 + rng.randf_range(0.0, 0.12))
+		else:
+			base = Color(0.54 + rng.randf_range(0.0, 0.12), 0.70 + rng.randf_range(0.0, 0.14), 0.62 + rng.randf_range(0.0, 0.12))
+		for k in range(3):
+			var off: Vector3 = Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)) * (h * 0.09)
+			var cy: float = h * (0.40 + 0.17 * float(k))
+			var cs: float = h * (0.38 - 0.04 * float(k))
+			var cb: = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(cs, cs * 0.92, cs))
+			cmm.set_instance_transform(ci, Transform3D(cb, Vector3(pos.x + off.x, cy, pos.z + off.z)))
+			cmm.set_instance_color(ci, base)
+			ci += 1
+	var tmi: = MultiMeshInstance3D.new()
+	tmi.name = "VillageTreelineTrunks"
+	tmi.multimesh = tmm
+	tmi.material_override = tmat
+	tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(tmi)
+	var cmi: = MultiMeshInstance3D.new()
+	cmi.name = "VillageTreelineCanopy"
+	cmi.multimesh = cmm
+	cmi.material_override = lmat
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(cmi)
+	print("treeline trees: ", spots.size())
+
+func _ridge_h(x: float, gap_c: float, gap_h: float) -> float :
+	# 34-46 m with two crest lines so the skyline is not one smooth arc, and a dip at the road
+	# three crest lines at different wavelengths: one smooth arc read as a blanket, a broken crest
+	# reads as a hill. Tall enough (56-70 m) to hide the 40-55 m city blocks behind it.
+	var base: = 60.0 + 7.0 * sin(x * 0.009) + 6.0 * sin(x * 0.031 + 1.7) + 7.0 * sin(x * 0.093 + 0.4) + 3.0 * sin(x * 0.21)
+	var d: = absf(x - gap_c)
+	if d < gap_h:
+		base *= clampf(d / gap_h, 0.0, 1.0)
+	return base
+
+
+func _ridge_col(x: float, z: float, h: float) -> Color :
+	# darker than the field, patchy, and darker again near the crest
+	var n: = 0.5 + 0.5 * sin(x * 0.041 + z * 0.027) * sin(x * 0.017 - z * 0.053)
+	var shade: = lerpf(0.72, 0.86, n) - clampf(h / 60.0, 0.0, 0.25)
+	return Color(0.80 * shade, 1.0 * shade, 0.74 * shade)
+
+
+func _village_power() -> void :
+	# Electricity poles with sagging wires: the single strongest "this is a village" cue, and the
+	# village had none. Poles ring the lanes; wires hang in four segments per span so they droop.
+	var pole_mat: = _mat(Color("#6d6a62"), 0.0, 0.95)
+	var wire_mat: = _mat(Color("#26262a"), 0.4, 0.6)
+	# poles follow the lanes the player actually rides, at village spacing, so they read from the road
+	var centre: = Vector3(-785, 0, 315)
+	var gate: = Vector3(-548, 0, 182.6)
+	var run_dir: = Vector3(gate.x - centre.x, 0.0, gate.z - centre.z).normalized()
+	# three separate runs: the wires must only span neighbours inside a run, otherwise they cut
+	# long diagonals across the whole village
+	var runs: Array = []
+	var r1: Array = []
+	for k in range(9):
+		r1.append(centre + run_dir * (18.0 + float(k) * 30.0))
+	runs.append(r1)
+	var r2: Array = []
+	for k in range(5):
+		r2.append(centre + Vector3( - 24.0 - float(k) * 30.0, 0.0, - 6.0))
+	runs.append(r2)
+	var r3: Array = []
+	for k in range(4):
+		r3.append(centre + Vector3(6.0 - float(k) * 28.0, 0.0, 34.0))
+	runs.append(r3)
+	var pts: Array = []
+	for r in runs:
+		for p in r:
+			pts.append(p)
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in pts:
+		_box_mesh(st, Vector3(p.x, 4.1, p.z), Vector3(0.32, 8.2, 0.32), Basis.IDENTITY)
+		_box_mesh(st, Vector3(p.x, 7.7, p.z), Vector3(1.9, 0.16, 0.16), Basis.IDENTITY)
+	st.generate_normals()
+	var pm: = st.commit()
+	pm.surface_set_material(0, pole_mat)
+	var pmi: = MeshInstance3D.new()
+	pmi.name = "VillagePoles"
+	pmi.mesh = pm
+	root.add_child(pmi)
+	print("VILLAGE_POLES n=", pts.size(), " aabb=", pm.get_aabb(), " first=", pts[0] if pts.size() > 0 else Vector3.ZERO)
+
+	var wt: = SurfaceTool.new()
+	wt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in runs:
+		var rr: Array = r
+		for k in range(rr.size() - 1):
+			var a2: Vector3 = rr[k]
+			var b2: Vector3 = rr[k + 1]
+			for lane in [-0.6, 0.0, 0.6]:
+				var prev: = Vector3(a2.x + lane, 7.65, a2.z)
+				for seg in range(1, 5):
+					var t: = float(seg) / 4.0
+					var p: = Vector3(lerpf(a2.x, b2.x, t) + lane, 7.65 - sin(PI * t) * 1.05, lerpf(a2.z, b2.z, t))
+					var mid: = (prev + p) * 0.5
+					var dir: = p - prev
+					if dir.length() > 0.01:
+						var basis: = Basis.looking_at(dir.normalized(), Vector3.UP)
+						_box_mesh(wt, mid, Vector3(0.09, 0.09, dir.length()), basis)
+					prev = p
+	wt.generate_normals()
+	var wm: = wt.commit()
+	wm.surface_set_material(0, wire_mat)
+	var wmi: = MeshInstance3D.new()
+	wmi.name = "VillageWires"
+	wmi.mesh = wm
+	wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(wmi)
+
+
+func _village_screen() -> void :
+	# The pale 33 m ridge that used to stand here read as a smooth dune and left a hard line where it
+	# met the field. Owner: UP ke gaon ke kinare par bald pahaad nahi hota - ghana ped hota hai. The
+	# ridge mesh is gone; _village_treeline() puts four dense rows of broadleaf trees in its place.
+
+	# north belt: the buildings that still showed from the village stand at x ~ -520, z ~ 80, which is
+	# north of the ridge, so a tree belt runs east-west across the top of the village, with a gap
+	# where the main road comes in
+	for k in range(58):
+		var bx: = -945.0 + float(k) * 8.2
+		if absf(bx + 548.0) < 16.0:
+			continue
+		_place_model_uniform(KENNEY + "nature/" + String(["tree_palmDetailedTall.glb", "tree_palmBend.glb", "tree_palm.glb"][k % 3]),
+			Vector3(bx + rng.randf_range(-3.0, 3.0), 0.0, 124.0 + rng.randf_range(-8.0, 8.0)),
+			rng.randf_range(0, 360), rng.randf_range(9.0, 13.0))
+
+	for k in range(94):
+		var zz: = 12.0 + float(k) * 7.6
+		var row: = k % 2
+		var xx: = ( - 402.0 + float(row) * 10.0) + rng.randf_range(-7.0, 7.0)
+		var hh: = 33.0 + 7.0 * sin(zz * 0.03) + 5.0 * sin(zz * 0.011 + 1.7)
+		var base_y: = 0.0
+		_place_model_uniform(KENNEY + "nature/" + String(["tree_palmDetailedTall.glb", "tree_palm.glb", "tree_palmBend.glb"][k % 3]),
+			Vector3(xx, base_y, zz), rng.randf_range(0, 360), rng.randf_range(9.0, 14.0))
+
+
+func _courtyard(st: SurfaceTool, h: Vector3, yaw_deg: float, to_centre: Vector3) -> void :
+	# a swept dirt pad in front of the house and a lane running from it toward the village centre
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var y: = 0.06
+	var pad_c: Vector3 = h + b * Vector3(0, 0, 6.6)
+	var w: = 5.6
+	var d: = 4.6
+	_quad(st, Vector3(pad_c.x - w, y, pad_c.z - d), Vector3(pad_c.x + w, y, pad_c.z - d),
+		Vector3(pad_c.x + w, y, pad_c.z + d), Vector3(pad_c.x - w, y, pad_c.z + d))
+	# lane from the pad edge toward the centre of the village
+	var dir: Vector3 = to_centre
+	dir.y = 0.0
+	if dir.length() < 0.1:
+		return
+	dir = dir.normalized()
+	var side: = Vector3( - dir.z, 0, dir.x)
+	var start: Vector3 = pad_c + dir * d
+	var length: = 16.0 + rng.randf_range(0.0, 10.0)
+	var end: Vector3 = start + dir * length
+	var hw: = 1.5
+	_quad(st, Vector3(start.x - side.x * hw, y, start.z - side.z * hw),
+		Vector3(start.x + side.x * hw, y, start.z + side.z * hw),
+		Vector3(end.x + side.x * hw, y, end.z + side.z * hw),
+		Vector3(end.x - side.x * hw, y, end.z - side.z * hw))
+
+
+func _dist_to_loop(p: Vector2, pts: Array) -> float:
+	var best: = 1.0e9
+	for i in range(pts.size()):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		var ab: = b - a
+		var t: = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+		best = minf(best, p.distance_to(a + ab * t))
+	return best
+
+
+func _village_infill(suburban: Array) -> void :
+	# the village spawn sits inside the lane loop, which was an empty field; fill it with
+	# houses around a small square so the zone reads as a village, not a lawn.
+	var loop: = [Vector2(-820, 300), Vector2(-760, 370), Vector2(-660, 392), 
+		Vector2(-580, 330), Vector2(-620, 240), Vector2(-740, 215)]
+	var spawn: = Vector2(-700, 300)
+	var placed: Array = []
+	var yaws: Array = []
+	var idx: = 0
+	var tries: = 0
+	# a tighter ring around the spawn: spread over the whole loop the houses read as empty fields
+	while placed.size() < 24 and tries < 900:
+		tries += 1
+		var ang: = rng.randf_range(0.0, TAU)
+		var rad: = rng.randf_range(26.0, 72.0)
+		var p: = spawn + Vector2(cos(ang) * rad, sin(ang) * rad)
+		if _dist_to_loop(p, loop) < 15.0:
+			continue
+		if p.distance_to(spawn) < 22.0:
+			continue
+		var too_close: = false
+		for q in placed:
+			if p.distance_to(q as Vector2) < 15.0:
+				too_close = true
+				break
+		if too_close:
+			continue
+		placed.append(p)
+		var yaw: = rng.randf_range(-16.0, 16.0) + rad_to_deg(atan2(spawn.x - p.x, spawn.y - p.y))
+		yaws.append(yaw)
+		village_pois.append({"pos": Vector3(p.x, 0.0, p.y), "color": Color(0.80, 0.76, 0.70)})
+		_place_model(KENNEY + "city-suburban/" + String(suburban[idx % suburban.size()]) + ".glb", 
+			Vector3(p.x, 0.02, p.y), yaw, Vector3(7.5, 5.2, 7.5), _facade_for(idx + 3))
+		idx += 1
+	# yards and the square lane: packed earth that fades into the grass. They used to be 7 cm boxes,
+	# which drew a hard dark slab edge wherever the box stopped (owner: "hawa me tairte slabs").
+	var dst: Array = []
+	for k in range(3):
+		var s3: = SurfaceTool.new()
+		s3.begin(Mesh.PRIMITIVE_TRIANGLES)
+		dst.append(s3)
+	var pad_lanes: Array = [dst[0], dst[0], dst[1], dst[2]]
+	for i in range(placed.size()):
+		var hp: Vector2 = placed[i]
+		var dir2: = (spawn - hp).normalized()
+		var yc: Vector2 = hp + dir2 * 7.4
+		_soft_pad(pad_lanes, Vector3(yc.x, 0.0, yc.y), 4.6, 0.045 + float(i % 4) * 0.003, i)
+	_lane_soft(pad_lanes, Vector3(spawn.x, 0.0, spawn.y), Vector3(-620, 0, 240), 2.2, 0.05, 1)
+	var dm: Array = [mat_lane_dirt, mat_lane_mid, mat_ground_blend]
+	for k in range(3):
+		var dmesh: = (dst[k] as SurfaceTool).commit()
+		if dmesh.get_surface_count() == 0:
+			continue
+		dmesh.surface_set_material(0, dm[k])
+		var dmi: = MeshInstance3D.new()
+		dmi.name = "VillageYards" + str(k)
+		dmi.mesh = dmesh
+		dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(dmi)
+
+	village_pois.append({"pos": Vector3(-560, 0, 470), "color": Color(0.24, 0.55, 0.72)})
+	village_pois.append({"pos": Vector3(spawn.x, 0, spawn.y), "color": Color(1.0, 0.62, 0.12)})
+	# a few trees + a lamp so the square is not bare
+	for k in range(6):
+		var a: = TAU * float(k) / 6.0 + 0.3
+		# keep the spawn's forward view clear: the player starts looking north (-Z)
+		var dir: = Vector2(cos(a), sin(a))
+		if dir.dot(Vector2(0.0, -1.0)) > 0.55:
+			continue
+		_place_model_uniform(KENNEY + "nature/tree_palmDetailedTall.glb",
+			Vector3(spawn.x + dir.x * 34.0, 0.0, spawn.y + dir.y * 34.0),
+			rng.randf_range(0, 360), 7.0)
+
+
+func _compound_wall(centre: Vector3, yaw_deg: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# taller mud wall, and the road-side wall is split so there is a real gate opening with posts
+	# walls sunk 12 cm into the ground so the base never floats, and the two halves meet the gate posts
+	# 0.62 m thick instead of 0.4: at 0.4 the wall read as a sheet of paper from the road
+	_box_mesh(st, Vector3(0, 0.72, - 7.2), Vector3(15.0, 1.68, 0.62), b)
+	_box_mesh(st, Vector3(7.5, 0.72, 0), Vector3(0.62, 1.68, 15.0), b)
+	_box_mesh(st, Vector3( - 7.5, 0.72, 0), Vector3(0.62, 1.68, 15.0), b)
+	_box_mesh(st, Vector3( - 4.25, 0.72, 7.2), Vector3(6.9, 1.68, 0.62), b)
+	_box_mesh(st, Vector3(4.25, 0.72, 7.2), Vector3(6.9, 1.68, 0.62), b)
+	# plinth: a wider foot that goes 0.3 m into the soil, so the wall visibly grows out of the ground
+	_box_mesh(st, Vector3(0, 0.06, - 7.2), Vector3(15.2, 0.55, 0.86), b)
+	_box_mesh(st, Vector3(7.5, 0.06, 0), Vector3(0.86, 0.55, 15.2), b)
+	_box_mesh(st, Vector3( - 7.5, 0.06, 0), Vector3(0.86, 0.55, 15.2), b)
+	_box_mesh(st, Vector3( - 4.25, 0.06, 7.2), Vector3(7.1, 0.55, 0.86), b)
+	_box_mesh(st, Vector3(4.25, 0.06, 7.2), Vector3(7.1, 0.55, 0.86), b)
+	# coping along the top edge
+	_box_mesh(st, Vector3(0, 1.60, - 7.2), Vector3(15.2, 0.18, 0.8), b)
+	_box_mesh(st, Vector3(7.5, 1.60, 0), Vector3(0.8, 0.18, 15.2), b)
+	_box_mesh(st, Vector3( - 7.5, 1.60, 0), Vector3(0.8, 0.18, 15.2), b)
+	_box_mesh(st, Vector3( - 4.25, 1.60, 7.2), Vector3(7.1, 0.18, 0.8), b)
+	_box_mesh(st, Vector3(4.25, 1.60, 7.2), Vector3(7.1, 0.18, 0.8), b)
+	for side in [-1.0, 1.0]:
+		_box_mesh(st, Vector3(0.95 * side, 0.95, 7.2), Vector3(0.62, 2.14, 0.62), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#c9bfa8"), 0.0, 0.92))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = centre
+	root.add_child(mi)
+
+
+func _well(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in range(12):
+		var a0: = TAU * float(k) / 12.0
+		var a1: = TAU * float(k + 1) / 12.0
+		var p0: = pos + Vector3(cos(a0) * 1.4, 0.0, sin(a0) * 1.4)
+		var p1: = pos + Vector3(cos(a1) * 1.4, 0.0, sin(a1) * 1.4)
+		st.add_vertex(p0 + Vector3(0, 1.0, 0))
+		st.add_vertex(p0)
+		st.add_vertex(p1)
+		st.add_vertex(p0 + Vector3(0, 1.0, 0))
+		st.add_vertex(p1)
+		st.add_vertex(p1 + Vector3(0, 1.0, 0))
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#9a9384"), 0.0, 0.9))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	root.add_child(mi)
+
+
+func _village_gate(pos: Vector3, width: float, yaw_deg: = 0.0) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side in [-1.0, 1.0]:
+		_box_mesh(st, Vector3(width * 0.5 * side, 2.6, 0), Vector3(0.9, 5.2, 0.9), Basis.IDENTITY)
+	_box_mesh(st, Vector3(0, 5.4, 0), Vector3(width + 1.4, 0.8, 1.1), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#b5643a"), 0.0, 0.85))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation.y = deg_to_rad(yaw_deg)
+	root.add_child(mi)
+
+	var label: = Label3D.new()
+	label.text = "RAMPUR VILLAGE"
+	label.font_size = 64
+	label.pixel_size = 0.011
+	label.modulate = Color("#fff4d6")
+	label.position = pos + Vector3(sin(deg_to_rad(yaw_deg)), 0, cos(deg_to_rad(yaw_deg))) * 0.62 + Vector3(0, 5.35, 0)
+	label.rotation.y = deg_to_rad(yaw_deg)
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	root.add_child(label)
+
+
+func _person(pos: Vector3, yaw_deg: float) -> void :
+	var path: = KENNEY + "mini-characters/character-male-a.glb"
+	if rng.randf() > 0.5:
+		path = KENNEY + "mini-characters/character-female-a.glb"
+	_place_model(path, pos, yaw_deg, Vector3(0.8, 1.75, 0.8))
+
+
+func _hut(pos: Vector3, yaw_deg: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 1.3, 0), Vector3(4.2, 2.6, 3.6), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#a9835c"), 0.0, 0.95))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+	var rs: = SurfaceTool.new()
+	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var apex: = pos + b * Vector3(0, 4.0, 0)
+	var e: = [b * Vector3(-2.6, 2.7, -2.2) + pos, b * Vector3(2.6, 2.7, -2.2) + pos, 
+		b * Vector3(2.6, 2.7, 2.2) + pos, b * Vector3(-2.6, 2.7, 2.2) + pos]
+	for k in range(4):
+		var p0: Vector3 = e[k]
+		var p1: Vector3 = e[(k + 1) % 4]
+		rs.add_vertex(apex)
+		rs.add_vertex(p0)
+		rs.add_vertex(p1)
+	rs.generate_normals()
+	var rmesh: = rs.commit()
+	rmesh.surface_set_material(0, _mat(Color("#8a6b3f"), 0.0, 0.95))
+	var rmi: = MeshInstance3D.new()
+	rmi.mesh = rmesh
+	root.add_child(rmi)
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "mud")
+	var shape: = CollisionShape3D.new()
+	var box: = BoxShape3D.new()
+	box.size = Vector3(4.2, 4.0, 3.6)
+	shape.shape = box
+	shape.position = pos + Vector3(0, 2.0, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _field(pos: Vector3, size: Vector2) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# soil base under the crop rows: the rows used to float on the lawn
+	_quad(st, Vector3(pos.x - size.x * 0.5 - 1.5, 0.05, pos.z - size.y * 0.5 - 1.5), 
+		Vector3(pos.x + size.x * 0.5 + 1.5, 0.05, pos.z - size.y * 0.5 - 1.5), 
+		Vector3(pos.x + size.x * 0.5 + 1.5, 0.05, pos.z + size.y * 0.5 + 1.5), 
+		Vector3(pos.x - size.x * 0.5 - 1.5, 0.05, pos.z + size.y * 0.5 + 1.5))
+	var rows: = int(size.y / 2.0)
+	for r in range(rows):
+		var z: = pos.z - size.y * 0.5 + float(r) * 2.0
+		_quad(st, Vector3(pos.x - size.x * 0.5, 0.06, z), Vector3(pos.x + size.x * 0.5, 0.06, z), 
+			Vector3(pos.x + size.x * 0.5, 0.06, z + 1.0), Vector3(pos.x - size.x * 0.5, 0.06, z + 1.0))
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#6f8f3a"), 0.0, 0.95))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	root.add_child(mi)
+
+
+
+func _water_normal() -> ImageTexture :
+	# a tiny tileable normal map built from noise: without it the water is a flat coloured plane
+	# and reads as painted concrete, which is exactly what the parent flagged on the ghat.
+	var n: = FastNoiseLite.new()
+	n.seed = 4242
+	n.frequency = 0.08
+	n.fractal_octaves = 3
+	var sz: = 128
+	var img: = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for yy in range(sz):
+		for xx in range(sz):
+			var hx: float = n.get_noise_2d(float(xx) + 1.0, float(yy))
+			var hy: float = n.get_noise_2d(float(xx), float(yy) + 1.0)
+			var nx: float = clampf(0.5 + (hx - n.get_noise_2d(float(xx), float(yy))) * 2.4, 0.0, 1.0)
+			var ny: float = clampf(0.5 + (hy - n.get_noise_2d(float(xx), float(yy))) * 2.4, 0.0, 1.0)
+			img.set_pixel(xx, yy, Color(nx, ny, 0.85, 1.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _build_lake() -> void :
+	# the mountain had no water at all. Find the lowest basin in the ghat range by sampling the
+	# terrain, then fill it to a level and let the TERRAIN decide where the shore is: water is only
+	# emitted where the ground is under the level, so the edge is the real contour and never a cut
+	# circle. Sand follows the same contour, so the join reads as a beach instead of a seam.
+	var best: Vector3 = Vector3(0, 1e9, -1500)
+	for xi in range( - 16, 17):
+		var x: float = float(xi) * 40.0
+		for zi in range(0, 30):
+			var z: float = -1000.0 - float(zi) * 40.0
+			var hy: float = WorldLayout.mountain_height(x, z)
+			if hy < best.y:
+				best = Vector3(x, hy, z)
+	var level: float = best.y + 1.6
+	var half: float = 150.0
+	var step: float = 5.0
+	var n: int = int(half * 2.0 / step)
+	var hs: Array = []
+	for i in range(n + 1):
+		var row: Array = []
+		for j in range(n + 1):
+			var wx: float = best.x - half + float(i) * step
+			var wz: float = best.z - half + float(j) * step
+			row.append(WorldLayout.mountain_height(wx, wz))
+		hs.append(row)
+	print("LAKE centre=", best, " level=", level)
+
+	var ws: = SurfaceTool.new()
+	ws.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bs: = SurfaceTool.new()
+	bs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var water_cells: int = 0
+	var sand_cells: int = 0
+	for i in range(n):
+		for j in range(n):
+			var h00: float = float(hs[i][j])
+			var h10: float = float(hs[i + 1][j])
+			var h11: float = float(hs[i + 1][j + 1])
+			var h01: float = float(hs[i][j + 1])
+			var x0: float = best.x - half + float(i) * step
+			var x1: float = x0 + step
+			var z0: float = best.z - half + float(j) * step
+			var z1: float = z0 + step
+			var hi: float = maxf(maxf(h00, h10), maxf(h11, h01))
+			var lo: float = minf(minf(h00, h10), minf(h11, h01))
+			if hi < level - 0.10:
+				# fully under water: one flat quad at the surface
+				var w00: = Vector3(x0, level, z0)
+				var w10: = Vector3(x1, level, z0)
+				var w11: = Vector3(x1, level, z1)
+				var w01: = Vector3(x0, level, z1)
+				for q in [[w00, w10, w11], [w00, w11, w01]]:
+					for v in q:
+						ws.set_uv(Vector2(v.x * 0.035, v.z * 0.035))
+						ws.add_vertex(v)
+				water_cells += 1
+			elif lo < level + 2.6:
+				# the band where ground crosses the water line: sand that follows the ground
+				var s00: = Vector3(x0, h00 + 0.06, z0)
+				var s10: = Vector3(x1, h10 + 0.06, z0)
+				var s11: = Vector3(x1, h11 + 0.06, z1)
+				var s01: = Vector3(x0, h01 + 0.06, z1)
+				_quad(bs, s00, s10, s11, s01)
+				sand_cells += 1
+	print("LAKE water_cells=", water_cells, " sand_cells=", sand_cells)
+	ws.generate_normals()
+	var wm: = ws.commit()
+	wm.surface_set_material(0, mat_water)
+	var mi: = MeshInstance3D.new()
+	mi.name = "MountainLake"
+	mi.mesh = wm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+	bs.generate_normals()
+	var bm: = bs.commit()
+	var bmat: = _mat(Color("#a89272"), 0.0, 0.95)
+	bmat.vertex_color_use_as_albedo = false
+	bm.surface_set_material(0, bmat)
+	var bmi: = MeshInstance3D.new()
+	bmi.name = "MountainLakeBank"
+	bmi.mesh = bm
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(bmi)
+
+
+func _pond(pos: Vector3, radius: float) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: = 24
+	for i in range(segs):
+		var a0: = TAU * float(i) / float(segs)
+		var a1: = TAU * float(i + 1) / float(segs)
+		var c: = pos + Vector3(0, 0.08, 0)
+		var p0: = pos + Vector3(cos(a0) * radius, 0.08, sin(a0) * radius)
+		var p1: = pos + Vector3(cos(a1) * radius, 0.08, sin(a1) * radius)
+		st.add_vertex(c)
+		st.add_vertex(p0)
+		st.add_vertex(p1)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_water)
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if OS.get_environment("IBS_PAVEOVER") == "1":
+		var om: = StandardMaterial3D.new()
+		om.albedo_color = Color(1, 0, 1)
+		om.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		om.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = om
+	root.add_child(mi)
+
+	var bs: = SurfaceTool.new()
+	bs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(segs):
+		var a0: = TAU * float(i) / float(segs)
+		var a1: = TAU * float(i + 1) / float(segs)
+		_quad(bs, pos + Vector3(cos(a0) * radius, 0.05, sin(a0) * radius), 
+			pos + Vector3(cos(a0) * (radius + 7.0), 0.05, sin(a0) * (radius + 7.0)), 
+			pos + Vector3(cos(a1) * (radius + 7.0), 0.05, sin(a1) * (radius + 7.0)), 
+			pos + Vector3(cos(a1) * radius, 0.05, sin(a1) * radius))
+	bs.generate_normals()
+	var bmesh: = bs.commit()
+	bmesh.surface_set_material(0, _mat(Color("#c2b280"), 0.0, 0.95))
+	var bmi: = MeshInstance3D.new()
+	bmi.mesh = bmesh
+	bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(bmi)
+
+
+func _temple(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 1.6, 0), Vector3(7.0, 3.2, 7.0), Basis.IDENTITY)
+	_box_mesh(st, Vector3(0, 3.6, 0), Vector3(4.4, 1.0, 4.4), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#e8dcc0"), 0.0, 0.85))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+	var ss: = SurfaceTool.new()
+	ss.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var apex: = pos + Vector3(0, 11.0, 0)
+	var base: = [pos + Vector3(-1.7, 4.1, -1.7), pos + Vector3(1.7, 4.1, -1.7), 
+		pos + Vector3(1.7, 4.1, 1.7), pos + Vector3(-1.7, 4.1, 1.7)]
+	for k in range(4):
+		ss.add_vertex(apex)
+		ss.add_vertex(base[k])
+		ss.add_vertex(base[(k + 1) % 4])
+	ss.generate_normals()
+	var smesh: = ss.commit()
+	smesh.surface_set_material(0, _mat(Color("#d9a441"), 0.2, 0.7))
+	var smi: = MeshInstance3D.new()
+	smi.mesh = smesh
+	root.add_child(smi)
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var box: = BoxShape3D.new()
+	box.size = Vector3(7.0, 8.0, 7.0)
+	shape.shape = box
+	shape.position = pos + Vector3(0, 4.0, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+
+func _build_industrial() -> void :
+	# entry board where the spur leaves the ring road at x=420, z=180, facing west at the city side
+	_zone_board(Vector3(455.0, 0, 169.0), -90.0, "INDUSTRIAL ESTATE")
+	var industrial: = ["building-a", "building-b", "building-c", "building-d", "building-e", "building-f"]
+	var blocks: = WorldLayout.industrial_blocks()
+	var i: = 0
+	for block in blocks:
+		var r: Rect2 = block
+		var centre: = Vector3(r.position.x + r.size.x * 0.5, 0.0, r.position.y + r.size.y * 0.5)
+		_pavement(centre, Vector2(r.size.x, r.size.y))
+		_place_model(KENNEY + "city-industrial/" + String(industrial[i % industrial.size()]) + ".glb", 
+			centre + Vector3(-30, 0.05, -20), rng.randf_range(-4.0, 4.0), Vector3(60.0, 12.0, 60.0), _facade_for(i + 5))
+		i += 1
+		_place_model(KENNEY + "city-industrial/" + String(industrial[i % industrial.size()]) + ".glb", 
+			centre + Vector3(35, 0.05, 30), rng.randf_range(-4.0, 4.0), Vector3(45.0, 9.0, 45.0), _facade_for(i + 6))
+		i += 1
+		_industrial_yard(r, centre)
+	_factory(Vector3(900, 0, 380))
+	for k in range(6):
+		_container(Vector3(660 + float(k % 3) * 14.0, 0.0, 300 + float(k / 3) * 9.0), k * 17.0)
+
+
+func _industrial_yard(r: Rect2, centre: Vector3) -> void :
+	# an industrial plot is a fenced yard full of stuff, not a bare concrete apron: fence, container
+	# rows, drum stacks, hedge and two yard lamps per block.
+	var inset: = 6.0
+	var x0: float = r.position.x + inset
+	var x1: float = r.position.x + r.size.x - inset
+	var z0: float = r.position.y + inset
+	var z1: float = r.position.y + r.size.y - inset
+
+	# fence: posts every 5 m with three rails, all in one mesh
+	var fh: = 2.3
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var px: float = x0
+	while px <= x1:
+		_box_mesh(st, Vector3(px, fh * 0.5, z0), Vector3(0.12, fh, 0.12), Basis())
+		_box_mesh(st, Vector3(px, fh * 0.5, z1), Vector3(0.12, fh, 0.12), Basis())
+		px += 5.0
+	var pz: float = z0
+	while pz <= z1:
+		_box_mesh(st, Vector3(x0, fh * 0.5, pz), Vector3(0.12, fh, 0.12), Basis())
+		_box_mesh(st, Vector3(x1, fh * 0.5, pz), Vector3(0.12, fh, 0.12), Basis())
+		pz += 5.0
+	for ry: float in [0.55, 1.45, 2.25]:
+		_box_mesh(st, Vector3((x0 + x1) * 0.5, ry, z0), Vector3(x1 - x0, 0.07, 0.07), Basis())
+		_box_mesh(st, Vector3((x0 + x1) * 0.5, ry, z1), Vector3(x1 - x0, 0.07, 0.07), Basis())
+		_box_mesh(st, Vector3(x0, ry, (z0 + z1) * 0.5), Vector3(0.07, 0.07, z1 - z0), Basis())
+		_box_mesh(st, Vector3(x1, ry, (z0 + z1) * 0.5), Vector3(0.07, 0.07, z1 - z0), Basis())
+	st.generate_normals()
+	var fmesh: = st.commit()
+	fmesh.surface_set_material(0, _mat(Color("#7c848a"), 0.45, 0.6))
+	var fmi: = MeshInstance3D.new()
+	fmi.mesh = fmesh
+	fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fmi)
+
+	# container rows: five colour groups, each one mesh, so the whole yard costs five draw calls
+	var cols: = [Color("#b4552f"), Color("#2f6f8f"), Color("#3f6b3a"), Color("#8c8f93"), Color("#c9a227")]
+	var groups: Array = []
+	for c in cols:
+		var gst: = SurfaceTool.new()
+		gst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		groups.append(gst)
+	for k in range(7):
+		var cx: float = x0 + 12.0 + float(k % 4) * 13.0
+		var cz: float = z1 - 10.0 - float(k / 4) * 3.2
+		var gi: = (k + int(centre.x + centre.z) / 7) % cols.size()
+		var g: SurfaceTool = groups[gi]
+		_box_mesh(g, Vector3(cx, 1.3, cz), Vector3(12.2, 2.6, 2.44), Basis())
+		if k % 3 == 0:
+			_box_mesh(g, Vector3(cx, 3.95, cz), Vector3(12.2, 2.6, 2.44), Basis())
+	for i in range(groups.size()):
+		var gst: SurfaceTool = groups[i]
+		gst.generate_normals()
+		var gm: = gst.commit()
+		gm.surface_set_material(0, _mat(cols[i], 0.1, 0.7))
+		var gmi: = MeshInstance3D.new()
+		gmi.mesh = gm
+		root.add_child(gmi)
+
+	# drum stacks beside the sheds
+	var dst: = SurfaceTool.new()
+	dst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in range(10):
+		var dx: float = x0 + 26.0 + float(k % 5) * 1.3
+		var dz: float = z0 + 22.0 + float(k / 5) * 1.3
+		_box_mesh(dst, Vector3(dx, 0.45, dz), Vector3(1.1, 0.9, 1.1), Basis())
+	dst.generate_normals()
+	var dmesh: = dst.commit()
+	dmesh.surface_set_material(0, _mat(Color("#4a6a8a"), 0.3, 0.65))
+	var dmi: = MeshInstance3D.new()
+	dmi.mesh = dmesh
+	root.add_child(dmi)
+
+	# hedge along the inside of the fence so the plot is not concrete to the horizon
+	var hx: float = x0 + 1.6
+	while hx < x1 - 1.6:
+		_place_model_uniform(KENNEY + "nature/plant_bush.glb",
+			Vector3(hx, 0.16, z1 - 1.6), rng.randf_range(0, 360), rng.randf_range(1.6, 2.4))
+		hx += rng.randf_range(6.0, 9.0)
+
+	_place_lamp(Vector3(x0 + 8.0, 0.0, z0 + 8.0), 45.0)
+	_place_lamp(Vector3(x1 - 8.0, 0.0, z0 + 8.0), -45.0)
+
+
+func _factory(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 6.0, 0), Vector3(52.0, 12.0, 34.0), Basis.IDENTITY)
+	_box_mesh(st, Vector3(0, 13.0, 0), Vector3(40.0, 2.0, 26.0), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#7d8288"), 0.1, 0.85))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+	for i in range(2):
+		var cs: = SurfaceTool.new()
+		cs.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var cp: = pos + Vector3(-14.0 + float(i) * 26.0, 0, 8.0)
+		for k in range(10):
+			var a0: = TAU * float(k) / 10.0
+			var a1: = TAU * float(k + 1) / 10.0
+			var r: = 1.7
+			var p0: = cp + Vector3(cos(a0) * r, 0, sin(a0) * r)
+			var p1: = cp + Vector3(cos(a1) * r, 0, sin(a1) * r)
+			cs.add_vertex(p0 + Vector3(0, 22, 0))
+			cs.add_vertex(p0)
+			cs.add_vertex(p1)
+			cs.add_vertex(p0 + Vector3(0, 22, 0))
+			cs.add_vertex(p1)
+			cs.add_vertex(p1 + Vector3(0, 22, 0))
+		cs.generate_normals()
+		var cmesh: = cs.commit()
+		cmesh.surface_set_material(0, _mat(Color("#b05a3a"), 0.0, 0.9))
+		var cmi: = MeshInstance3D.new()
+		cmi.mesh = cmesh
+		root.add_child(cmi)
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var box: = BoxShape3D.new()
+	box.size = Vector3(52.0, 12.0, 34.0)
+	shape.shape = box
+	shape.position = pos + Vector3(0, 6.0, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _container(pos: Vector3, yaw: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 1.3, 0), Vector3(6.0, 2.6, 2.4), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	var colors: = [Color("#b5473a"), Color("#3a6db5"), Color("#3ab55f"), Color("#b59a3a")]
+	mesh.surface_set_material(0, _mat(colors[int(abs(yaw)) % colors.size()], 0.1, 0.8))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+
+func _build_highway_props() -> void :
+	_toll_plaza(Vector3(0, 0, 700))
+	_rest_area(Vector3(-26, 0, 1150))
+	# board on the verge a little before the rest area, clear of the lamp at z=1120
+	_zone_board(Vector3(-15.2, 0, 1104.0), 180.0, "REST STOP")
+
+	var z: = 440.0
+	while z < 1400.0:
+		_place_lamp(Vector3(-15.5, 0, z), 0.0)
+		_place_lamp(Vector3(15.5, 0, z + 40.0), 180.0)
+		z += 80.0
+	_place_model(KENNEY + "city-roads/sign-highway.glb", Vector3(15.0, 0, 560), 180.0, 
+		Vector3(6.0, 4.0, 0.6))
+	_place_model(KENNEY + "city-roads/sign-highway.glb", Vector3(15.0, 0, 860), 180.0, 
+		Vector3(6.0, 4.0, 0.6))
+
+	_bus_shelter(Vector3(18.6, 0, 640.0), -90.0)
+	_zone_board(Vector3(17.8, 0, 452.0), 180.0, "NH-44 HIGHWAY")
+	_zone_board(Vector3(-17.8, 0, -884.0), 0.0, "GHAT MOUNTAINS")
+	var km: = 0
+	var kz: = 500.0
+	while kz < 1380.0:
+		_km_marker(Vector3(17.2, 0, kz), 180.0)
+		km += 1
+		kz += 200.0
+
+	_bus_shelter(Vector3(-18.6, 0, -560.0), 90.0)
+	_highway_verge()
+
+	var z2: = -440.0
+	while z2 > -960.0:
+		_place_lamp(Vector3(-15.5, 0, z2), 0.0)
+		_place_lamp(Vector3(15.5, 0, z2 - 40.0), 180.0)
+		z2 -= 80.0
+
+
+func _highway_verge() -> void :
+	# a highway with tarmac straight onto grass reads as a strip of road in a field. Real NH verges
+	# have a gravel shoulder, reflective edge posts and a tree line set back from the carriageway.
+	var shoulder: = SurfaceTool.new()
+	shoulder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts: = SurfaceTool.new()
+	posts.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in WorldLayout.roads():
+		if String(r["kind"]) != "highway":
+			continue
+		var hw: float = float(r["width"]) * 0.5
+		var pts: = _sample_polyline(r["points"], 10.0)
+		for i in range(pts.size() - 1):
+			var p0: Vector3 = pts[i]
+			var p1: Vector3 = pts[i + 1]
+			var d: Vector3 = p1 - p0
+			d.y = 0.0
+			if d.length() < 0.01:
+				continue
+			d = d.normalized()
+			var side: = Vector3( - d.z, 0, d.x)
+			for sgn: float in [-1.0, 1.0]:
+				var a0: Vector3 = p0 + side * sgn * hw
+				var a1: Vector3 = p1 + side * sgn * hw
+				var b0: Vector3 = p0 + side * sgn * (hw + 2.6)
+				var b1: Vector3 = p1 + side * sgn * (hw + 2.6)
+				_quad(shoulder, Vector3(a0.x, 0.035, a0.z), Vector3(b0.x, 0.035, b0.z),
+					Vector3(b1.x, 0.035, b1.z), Vector3(a1.x, 0.035, a1.z))
+		# reflective edge posts every 30 m, 1 m outside the tarmac
+		var walk: = _sample_polyline(r["points"], 30.0)
+		for i in range(walk.size()):
+			var wp: Vector3 = walk[i]
+			var dir: Vector3 = (walk[mini(i + 1, walk.size() - 1)] - walk[maxi(i - 1, 0)])
+			dir.y = 0.0
+			if dir.length() < 0.01:
+				continue
+			dir = dir.normalized()
+			var sd: = Vector3( - dir.z, 0, dir.x)
+			for sgn2: float in [-1.0, 1.0]:
+				var pp: Vector3 = wp + sd * sgn2 * (hw + 1.0)
+				_box_mesh(posts, Vector3(pp.x, 0.5, pp.z), Vector3(0.14, 1.0, 0.14), Basis())
+		# tree line set back from the carriageway
+		var trees: = _sample_polyline(r["points"], 22.0)
+		for i in range(trees.size()):
+			var tp: Vector3 = trees[i]
+			var tdir: Vector3 = (trees[mini(i + 1, trees.size() - 1)] - trees[maxi(i - 1, 0)])
+			tdir.y = 0.0
+			if tdir.length() < 0.01:
+				continue
+			tdir = tdir.normalized()
+			var tsd: = Vector3( - tdir.z, 0, tdir.x)
+			for sgn3: float in [-1.0, 1.0]:
+				if rng.randf() < 0.25:
+					continue
+				var off: float = rng.randf_range(hw + 9.0, hw + 22.0)
+				var tpos: Vector3 = tp + tsd * sgn3 * off
+				if rng.randf() < 0.72:
+					_place_model_uniform(KENNEY + "nature/tree_palmDetailedTall.glb", tpos,
+						rng.randf_range(0, 360), rng.randf_range(5.0, 8.5))
+				else:
+					_place_model_uniform(KENNEY + "nature/plant_bushLarge.glb", tpos,
+						rng.randf_range(0, 360), rng.randf_range(2.0, 3.4))
+	shoulder.generate_normals()
+	var smesh: = shoulder.commit()
+	if smesh.get_surface_count() > 0:
+		var smat: = _mat(Color("#8d8574"), 0.0, 0.98)
+		smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		smesh.surface_set_material(0, smat)
+		var smi: = MeshInstance3D.new()
+		smi.mesh = smesh
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(smi)
+	posts.generate_normals()
+	var pmesh: = posts.commit()
+	if pmesh.get_surface_count() > 0:
+		pmesh.surface_set_material(0, _mat(Color("#e6e6de"), 0.0, 0.8))
+		var pmi: = MeshInstance3D.new()
+		pmi.mesh = pmesh
+		root.add_child(pmi)
+
+
+func _zone_board(pos: Vector3, yaw_deg: float, text: String) -> void :
+	# green highway board on two posts: the zones need a name at their entry, not just a HUD label
+	var holder: = Node3D.new()
+	holder.name = "ZoneBoard"
+	holder.position = pos
+	holder.rotation.y = deg_to_rad(yaw_deg)
+	root.add_child(holder)
+
+	var panel: = MeshInstance3D.new()
+	var pb: = BoxMesh.new()
+	pb.size = Vector3(6.0, 1.6, 0.12)
+	panel.mesh = pb
+	panel.position = Vector3(0, 3.4, 0)
+	var pm: = _mat(Color("#1c6b3a"), 0.0, 0.7)
+	panel.material_override = pm
+	holder.add_child(panel)
+
+	var strip: = MeshInstance3D.new()
+	var sb: = BoxMesh.new()
+	sb.size = Vector3(6.06, 0.09, 0.14)
+	strip.mesh = sb
+	strip.position = Vector3(0, 4.16, 0)
+	strip.material_override = mat_white
+	holder.add_child(strip)
+
+	for sx in [-2.3, 2.3]:
+		var post: = MeshInstance3D.new()
+		var qb: = BoxMesh.new()
+		qb.size = Vector3(0.16, 3.4, 0.16)
+		post.mesh = qb
+		post.position = Vector3(sx, 1.7, 0)
+		post.material_override = mat_concrete
+		holder.add_child(post)
+
+	var label: = Label3D.new()
+	label.text = text
+	label.font_size = 64
+	label.pixel_size = 0.0112
+	label.modulate = Color("#f2f6f0")
+	label.outline_size = 0
+	label.position = Vector3(0, 3.4, 0.09)
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	holder.add_child(label)
+
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var bs: = BoxShape3D.new()
+	bs.size = Vector3(6.0, 4.2, 0.4)
+	shape.shape = bs
+	shape.position = Vector3(0, 2.1, 0)
+	body.add_child(shape)
+	holder.add_child(body)
+
+
+func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
+	# open side faces local +Z; the caller yaws it toward the carriageway
+	var holder: = Node3D.new()
+	holder.name = "BusShelter"
+	holder.position = pos
+	holder.rotation.y = deg_to_rad(yaw_deg)
+	root.add_child(holder)
+
+	var parts: = [
+		[Vector3(4.0, 2.3, 0.14), Vector3(0, 1.15, -1.15), mat_concrete],   # back wall
+		[Vector3(0.14, 2.3, 2.3), Vector3(-1.95, 1.15, 0), mat_concrete],   # left wall
+		[Vector3(0.14, 2.3, 2.3), Vector3(1.95, 1.15, 0), mat_concrete],    # right wall
+		[Vector3(4.6, 0.14, 2.8), Vector3(0, 2.42, -0.05), mat_metal],      # roof
+		[Vector3(3.4, 0.12, 0.5), Vector3(0, 0.56, -0.85), mat_dark],       # bench seat
+		[Vector3(0.12, 0.5, 0.4), Vector3(-1.4, 0.28, -0.85), mat_metal],   # bench leg
+		[Vector3(0.12, 0.5, 0.4), Vector3(1.4, 0.28, -0.85), mat_metal],    # bench leg
+		[Vector3(5.6, 0.10, 3.4), Vector3(0, 0.05, 0), mat_concrete],       # apron so it is not sitting on grass
+		[Vector3(2.4, 0.55, 0.08), Vector3(0, 2.12, 1.30), mat_dark],       # fascia sign board
+	]
+	for part in parts:
+		var mi: = MeshInstance3D.new()
+		var bm: = BoxMesh.new()
+		bm.size = part[0]
+		mi.mesh = bm
+		mi.position = part[1]
+		mi.material_override = part[2]
+		holder.add_child(mi)
+
+	var sign_label: = Label3D.new()
+	sign_label.text = "BUS STOP"
+	sign_label.font_size = 48
+	sign_label.pixel_size = 0.010
+	sign_label.modulate = Color("#ffd34d")
+	sign_label.position = Vector3(0, 2.12, 1.36)
+	sign_label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	holder.add_child(sign_label)
+
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var bs: = BoxShape3D.new()
+	bs.size = Vector3(4.4, 2.5, 2.6)
+	shape.shape = bs
+	shape.position = Vector3(0, 1.25, -0.1)
+	body.add_child(shape)
+	holder.add_child(body)
+
+
+func _km_marker(pos: Vector3, yaw_deg: float) -> void :
+	# white kilometre stone with a black cap, the one thing every Indian highway has
+	var holder: = Node3D.new()
+	holder.name = "KmStone"
+	holder.position = pos
+	holder.rotation.y = deg_to_rad(yaw_deg)
+	root.add_child(holder)
+
+	var post: = MeshInstance3D.new()
+	var qb: = BoxMesh.new()
+	qb.size = Vector3(0.24, 0.92, 0.24)
+	post.mesh = qb
+	post.position = Vector3(0, 0.46, 0)
+	post.material_override = mat_white
+	holder.add_child(post)
+
+	var cap: = MeshInstance3D.new()
+	var cb: = BoxMesh.new()
+	cb.size = Vector3(0.26, 0.2, 0.26)
+	cap.mesh = cb
+	cap.position = Vector3(0, 1.02, 0)
+	cap.material_override = mat_dark
+	holder.add_child(cap)
+
+
+func _toll_plaza(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 6.2, 0), Vector3(34.0, 0.7, 14.0), Basis.IDENTITY)
+	for sx in [-14.0, -6.0, 2.0, 10.0]:
+		_box_mesh(st, Vector3(sx, 3.0, 0), Vector3(0.8, 6.0, 0.8), Basis.IDENTITY)
+		_box_mesh(st, Vector3(sx + 3.0, 1.6, 0), Vector3(2.4, 3.2, 5.0), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#c8ccd2"), 0.2, 0.7))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+	var body: = StaticBody3D.new()
+	body.set_meta("surface", "concrete")
+	var shape: = CollisionShape3D.new()
+	var box: = BoxShape3D.new()
+	box.size = Vector3(34.0, 1.0, 14.0)
+	shape.shape = box
+	shape.position = pos + Vector3(0, 6.2, 0)
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _rest_area(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 3.0, 0), Vector3(16.0, 0.4, 10.0), Basis.IDENTITY)
+	for sx in [-6.0, 6.0]:
+		for sz in [-4.0, 4.0]:
+			_box_mesh(st, Vector3(sx, 1.5, sz), Vector3(0.3, 3.0, 0.3), Basis.IDENTITY)
+	_box_mesh(st, Vector3(0, 0.6, 6.5), Vector3(12.0, 0.7, 1.2), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#9aa1a9"), 0.1, 0.8))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+
+func _ghat_rock_cut() -> void :
+	# a cut face on the uphill side of the ghat road: the thing that makes a hill road read as a hill
+	# road instead of a strip of asphalt on a smooth ramp.
+	var road: = {}
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "mountain":
+			road = r
+	if road.is_empty():
+		return
+	var pts: = _sample_polyline(road["points"], 6.0)
+	if pts.size() < 3:
+		return
+	# height and uphill side per point, then smooth the heights so the face runs as one continuous cut
+	# instead of a row of separate slabs.
+	var hs: PackedFloat32Array = PackedFloat32Array()
+	var sgns: PackedFloat32Array = PackedFloat32Array()
+	for i in range(pts.size() - 1):
+		var d: = pts[i + 1] - pts[i]
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		d = d.normalized()
+		var lf: = Vector3( - d.z, 0, d.x)
+		var up_h: = WorldLayout.mountain_height(pts[i].x + lf.x * 12.0, pts[i].z + lf.z * 12.0)
+		var dn_h: = WorldLayout.mountain_height(pts[i].x - lf.x * 12.0, pts[i].z - lf.z * 12.0)
+		var sg: = 1.0 if up_h >= dn_h else - 1.0
+		sgns.append(sg)
+		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 0.85, 1.2, 7.0))
+	for pass_i in range(2):
+		for i in range(1, hs.size() - 1):
+			hs[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(hs.size()):
+		var p0: Vector3 = pts[i]
+		var p1: Vector3 = pts[i + 1]
+		var d: = p1 - p0
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		d = d.normalized()
+		var left: = Vector3( - d.z, 0, d.x)
+		var sg: = sgns[i]
+		var h0: = hs[i]
+		var h1: = hs[i + 1] if i + 1 < hs.size() else hs[i]
+		var b0: = p0 + left * (5.4 * sg)
+		var b1: = p1 + left * (5.4 * sg)
+		_quad(st, Vector3(b0.x, b0.y - 0.4, b0.z), Vector3(b1.x, b1.y - 0.4, b1.z), 
+			Vector3(b1.x, b1.y + h1, b1.z), Vector3(b0.x, b0.y + h0, b0.z))
+		# the terrain rises behind the face, so a vertical wall alone reads as a clean cut
+	st.generate_normals()
+	var mesh: = st.commit()
+	if mesh.get_surface_count() == 0:
+		return
+	var mat: = _mat(Color("#93867a"), 0.0, 0.95)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = "GhatRockCut"
+	mi.mesh = mesh
+	root.add_child(mi)
+	# solid, so the bike cannot ride through the cut face
+	var body: = StaticBody3D.new()
+	body.name = "GhatRockCutBody"
+	body.set_meta("surface", "dirt")
+	var shape: = CollisionShape3D.new()
+	shape.shape = mesh.create_trimesh_shape()
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _build_mountain_props() -> void :
+
+	_ghat_rock_cut()
+	var road: = {}
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "mountain":
+			road = r
+	if road.is_empty():
+		return
+	var pts: = _sample_polyline(road["points"], 12.0)
+	for i in range(1, pts.size() - 1):
+		var p: = pts[i]
+		var dir: = (pts[i + 1] - pts[i - 1])
+		dir.y = 0.0
+		if dir.length() < 0.01:
+			continue
+		dir = dir.normalized()
+		var left: = Vector3( - dir.z, 0, dir.x)
+		var yaw: = rad_to_deg(atan2(dir.x, dir.z))
+		# posts and the parapet belong on the valley side, not always on the same side of the road:
+		# find which side actually falls away and put the drop protection there.
+		var drop_l: = p.y - WorldLayout.mountain_height(p.x + left.x * 10.0, p.z + left.z * 10.0)
+		var drop_r: = p.y - WorldLayout.mountain_height(p.x - left.x * 10.0, p.z - left.z * 10.0)
+		var down: = left if drop_l >= drop_r else - left
+		_post(Vector3(p.x, p.y, p.z) + down * 6.0, yaw)
+
+		if i % 2 == 0:
+			_parapet(Vector3(p.x, p.y, p.z) + down * 6.6, yaw)
+
+		if i % 4 == 1:
+			_place_model(KENNEY + "nature/rock_largeA.glb", 
+				Vector3(p.x + left.x * 9.0, p.y - 0.6, p.z + left.z * 9.0), 
+				rng.randf_range(0, 360), Vector3(6.0, 4.5, 6.0))
+		# rocks and scrub spilling down the valley side: they give the drop its depth,
+		# which a bare slope cannot. No palms here - a ghat is rock, not beach.
+		if i % 2 == 0:
+			var rocks: Array = ["rock_largeA.glb", "rock_largeC.glb", "rock_smallA.glb", "plant_bushLarge.glb"]
+			for k in range(3):
+				var voff: float = 9.0 + float(k) * 12.0 + rng.randf_range(-3.0, 3.0)
+				var tx: float = p.x + down.x * voff
+				var tz: float = p.z + down.z * voff
+				var ty: = WorldLayout.mountain_height(tx, tz)
+				var rn: String = rocks[rng.randi_range(0, rocks.size() - 1)]
+				var rs: float = 3.2 if rn.begins_with("rock_large") else 2.4
+				_place_model(KENNEY + "nature/" + rn,
+					Vector3(tx, ty - 0.4, tz), rng.randf_range(0, 360), Vector3(rs, rs, rs))
+		if i % 3 == 0:
+			# the pine paths named here never existed in the kit, so the whole tree line was
+			# skipped. A ghat climb is rock and scrub anyway: outcrops uphill, brush downhill.
+			for k in range(2):
+				var off: float = 11.0 + float(k) * 7.0
+				# cliff_rock is a thin slab (1 x 1 x 0.17), so scaling it up reads as a standing
+				# board rather than an outcrop. The rounded boulders take the same scale as rock.
+				_place_model(KENNEY + "nature/rock_largeC.glb",
+					Vector3(p.x - left.x * off, p.y - 1.6, p.z - left.z * off),
+					rng.randf_range(0, 360), Vector3(9.0, 7.0, 9.0))
+			_place_model(KENNEY + "nature/plant_bushLarge.glb",
+				Vector3(p.x + left.x * 13.0, p.y - 0.3, p.z + left.z * 13.0),
+				rng.randf_range(0, 360), Vector3(3.4, 2.6, 3.4))
+			_place_model(KENNEY + "nature/rock_largeA.glb",
+				Vector3(p.x + left.x * 10.0, p.y - 0.3, p.z + left.z * 10.0),
+				rng.randf_range(0, 360), Vector3(4.0, 3.0, 4.0))
+	# the tarmac on a hill road is never bare at its edge: tufts of grass push through the
+	# shoulder and brush leans in. Without this the ghat reads as a grey ribbon on a bald slope.
+	var cover_pts: = _sample_polyline(road["points"], 4.0)
+	for i in range(1, cover_pts.size() - 1):
+		var cp: Vector3 = cover_pts[i]
+		var cdir: = (cover_pts[i + 1] - cover_pts[i - 1])
+		cdir.y = 0.0
+		if cdir.length() < 0.01:
+			continue
+		cdir = cdir.normalized()
+		var cl: = Vector3( - cdir.z, 0, cdir.x)
+		for side: float in [-1.0, 1.0]:
+			# one tuft per side instead of two: grass_large is 149 triangles a clump and the ghat
+			# carried 2060 of them, 306k triangles of pure decoration. Halving it is invisible at
+			# riding speed and takes a quarter of the whole scene's triangle budget back.
+			for k in range(1):
+				var gd: float = rng.randf_range(3.4, 6.2)
+				var gp: Vector3 = cp + cl * side * gd + cdir * rng.randf_range(-1.6, 1.6)
+				var gy: = WorldLayout.mountain_height(gp.x, gp.z)
+				var gs: float = rng.randf_range(1.6, 2.8)
+				_place_model(KENNEY + "nature/grass_large.glb",
+					Vector3(gp.x, gy - 0.1, gp.z), rng.randf_range(0, 360), Vector3(gs, gs * 0.9, gs))
+			if i % 2 == 0:
+				var bd: float = rng.randf_range(7.0, 11.0)
+				var bp: Vector3 = cp + cl * side * bd
+				var by: = WorldLayout.mountain_height(bp.x, bp.z)
+				_place_model(KENNEY + "nature/plant_bush.glb",
+					Vector3(bp.x, by - 0.2, bp.z), rng.randf_range(0, 360), Vector3(2.6, 2.2, 2.6))
+
+	var last: Vector3 = pts[pts.size() - 1]
+	# lamps at the hairpins. The ghat had no light at all, so at night it was a black ribbon on a
+	# black slope. The street-light pool only ever holds the nearest few lamps to the bike, so these
+	# cost nothing extra at runtime - they just become the lamps the pool moves to up here.
+	var lamp_pts: = _sample_polyline(road["points"], 8.0)
+	var prev_dir: = Vector3.ZERO
+	var lamp_count: = 0
+	for i in range(1, lamp_pts.size() - 1):
+		var lp: Vector3 = lamp_pts[i]
+		var ld: = (lamp_pts[i + 1] - lamp_pts[i - 1])
+		ld.y = 0.0
+		if ld.length() < 0.01:
+			continue
+		ld = ld.normalized()
+		var turn: = rad_to_deg(prev_dir.angle_to(ld)) if prev_dir != Vector3.ZERO else 0.0
+		# signed before prev_dir is overwritten: cross().y > 0 is a left turn in Godot's Y-up space
+		var turn_sign: float = 1.0
+		if prev_dir != Vector3.ZERO:
+			turn_sign = 1.0 if prev_dir.cross(ld).y > 0.0 else - 1.0
+		prev_dir = ld
+		# the inside of a bend is exactly where you cannot see, so that is where the light goes
+		if turn < 9.0:
+			continue
+		var ll: = Vector3( - ld.z, 0, ld.x)
+		var dl: = lp.y - WorldLayout.mountain_height(lp.x + ll.x * 10.0, lp.z + ll.z * 10.0)
+		var dr: = lp.y - WorldLayout.mountain_height(lp.x - ll.x * 10.0, lp.z - ll.z * 10.0)
+		# valley side, not the cut side: a lamp behind the rock cut lights the rock and nothing else
+		# (first attempt did exactly that - the heads glowed and the road stayed black).
+		var down_side: = ll if dl >= dr else - ll
+		var lamp_pos: = Vector3(lp.x + down_side.x * 5.6, lp.y, lp.z + down_side.z * 5.6)
+		var lamp_yaw: = rad_to_deg(atan2( - down_side.x, - down_side.z))
+		_place_lamp(lamp_pos, lamp_yaw, false)
+		_lamp_pool(lamp_pos, lamp_yaw)
+		# daytime marker on the outside of the bend, facing the rider coming up. It sits on the
+		# valley side, not the cut side: the first version put it on the uphill side, where the rock
+		# cut is higher than the road, so the board was buried and only its top edge showed - which
+		# is exactly the white strip lying on the grass that the render showed.
+		var cboard: Vector3 = Vector3(lp.x + down_side.x * 3.8, 0.0, lp.z + down_side.z * 3.8)
+		cboard.y = WorldLayout.mountain_height(cboard.x, cboard.z)
+		# chevrons point the way the road actually turns at this bend, so a right-hander does not
+		# show a left arrow
+		_chevron_board(cboard, rad_to_deg(atan2( - ld.x, - ld.z)), turn_sign)
+		lamp_count += 1
+	if lamp_count > 0:
+		# one at the viewpoint too: it is where people stop and it was the darkest spot on the road
+		_place_lamp(Vector3(last.x + 7.0, last.y, last.z), - 90.0)
+
+	_viewpoint(last)
+
+
+func _lamp_pool(pos: Vector3, yaw_deg: float) -> void :
+	# a warm patch on the tarmac under the lamp head. The omni light on its own does not read at
+	# night on dark asphalt (render check: post and head visible, road still black), so the pool is
+	# drawn as well - an unshaded disc costs one draw call and no light, which matters on a 3 GB phone.
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var c: = pos + b * Vector3(0, 0, -2.0)
+	var cy: = WorldLayout.mountain_height(c.x, c.z) + 0.32
+	var seg: = 20
+	var r: = 3.6
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(seg):
+		var a0: = TAU * float(i) / float(seg)
+		var a1: = TAU * float(i + 1) / float(seg)
+		var p0: = c + Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var p1: = c + Vector3(cos(a1) * r, 0, sin(a1) * r)
+		# each rim vertex sits on the ground, so the pool follows the grade instead of clipping it
+		st.add_vertex(Vector3(c.x, cy, c.z))
+		st.add_vertex(Vector3(p0.x, WorldLayout.mountain_height(p0.x, p0.z) + 0.32, p0.z))
+		st.add_vertex(Vector3(p1.x, WorldLayout.mountain_height(p1.x, p1.z) + 0.32, p1.z))
+	var mesh: = st.commit()
+	var mat: = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.76, 0.42, 0.22)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = "GhatLampPool"
+	mi.mesh = mesh
+	mi.visible = false
+	lamp_pools.append(mi)
+	root.add_child(mi)
+
+
+func _post(pos: Vector3, yaw_deg: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 0.5, 0), Vector3(0.14, 1.0, 0.14), b)
+	_box_mesh(st, Vector3(0, 0.95, 0), Vector3(1.4, 0.1, 0.1), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_metal)
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+func _parapet(pos: Vector3, yaw_deg: float) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 0.45, 0), Vector3(7.0, 0.9, 0.3), b)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, _mat(Color("#b9b6ae"), 0.0, 0.9))
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	root.add_child(mi)
+
+
+func _viewpoint(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(st, Vector3(0, 0.1, 0), Vector3(22.0, 0.3, 16.0), Basis.IDENTITY)
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_concrete)
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos + Vector3(0, 0.1, -6.0)
+	root.add_child(mi)
+
+
+
+func _build_scatter() -> void :
+
+	# every name here must exist in assets/kenney/nature: the kit has four palms, bushes,
+	# grass and rocks. The old list named four trees the kit never shipped, so four of every
+	# five scatter trees were silently dropped and the map read as empty.
+	var kinds: = ["tree_palm.glb", "tree_palmBend.glb", "tree_palmDetailedTall.glb",
+		"tree_palmDetailedShort.glb", "plant_bushLarge.glb"]
+	for i in range(220):
+		var x: = rng.randf_range(-1400.0, 1400.0)
+		var z: = rng.randf_range(-900.0, 1400.0)
+
+		if absf(x) < 470.0 and absf(z) < 470.0:
+			continue
+		if absf(x) < 24.0 and z > 400.0:
+			continue
+		# keep the village spawn and the houses inside the lane loop clear of scatter trees:
+		# one palm was landing right in front of the spawn camera and blocking the view
+		if Vector2(x, z).distance_to(Vector2(-700.0, 300.0)) < 55.0:
+			continue
+		if x > -840.0 and x < -560.0 and z > 195.0 and z < 410.0:
+			continue
+		var path: String = KENNEY + "nature/" + String(kinds[i % kinds.size()])
+		var h: = rng.randf_range(4.0, 11.0)
+		_place_model(path, Vector3(x, 0.0, z), rng.randf_range(0, 360), Vector3(h * 0.7, h, h * 0.7))
+
+	if bool(quality.get("grass", true)):
+		var grass_path: = KENNEY + "nature/plant_bush.glb"
+		for i in range(160):
+			var a: = rng.randf_range(0, TAU)
+			var r: = rng.randf_range(60.0, 900.0)
+			_place_model(grass_path, Vector3(cos(a) * r, 0, sin(a) * r), rng.randf_range(0, 360), 
+				Vector3(1.2, 0.9, 1.2))
+
+
+func _add_lamp_pool(pos: Vector3, yaw_deg: float) -> void :
+	# a lamp post with no light under it: at night the city posts glowed and the tarmac stayed black.
+	# every pool goes into one merged mesh, so a whole street costs a single draw call.
+	if _pool_st == null:
+		_pool_st = SurfaceTool.new()
+		_pool_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var c: = pos + b * Vector3(0, 0, -2.0)
+	var cy: = pos.y + 0.20
+	# a hard-edged disc read as a painted circle on the tarmac, so the pool is built as concentric
+	# rings whose vertex alpha falls to zero at the rim: real light has no edge.
+	var seg: = 10
+	var radii: = [0.6, 3.4, 6.6]
+	var alphas: = [0.30, 0.13, 0.0]
+	for ri in range(radii.size() - 1):
+		var r0: float = radii[ri]
+		var r1: float = radii[ri + 1]
+		var a0: float = alphas[ri]
+		var a1: float = alphas[ri + 1]
+		for i in range(seg):
+			var t0: = TAU * float(i) / float(seg)
+			var t1: = TAU * float(i + 1) / float(seg)
+			var p00: = Vector3(c.x + cos(t0) * r0, cy, c.z + sin(t0) * r0)
+			var p01: = Vector3(c.x + cos(t1) * r0, cy, c.z + sin(t1) * r0)
+			var p10: = Vector3(c.x + cos(t0) * r1, cy, c.z + sin(t0) * r1)
+			var p11: = Vector3(c.x + cos(t1) * r1, cy, c.z + sin(t1) * r1)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a0))
+			_pool_st.add_vertex(p00)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a0))
+			_pool_st.add_vertex(p01)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a1))
+			_pool_st.add_vertex(p11)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a0))
+			_pool_st.add_vertex(p00)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a1))
+			_pool_st.add_vertex(p11)
+			_pool_st.set_color(Color(1.0, 1.0, 1.0, a1))
+			_pool_st.add_vertex(p10)
+
+
+func finish_lamps() -> void :
+	if _lamp_st == null:
+		return
+	_lamp_st.generate_normals()
+	var mesh: = _lamp_st.commit()
+	mesh.surface_set_material(0, mat_metal)
+	var mi: = MeshInstance3D.new()
+	mi.name = "CityLampPoles"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	_lamp_st = null
+	_lamp_head_st.generate_normals()
+	var hmesh: = _lamp_head_st.commit()
+	hmesh.surface_set_material(0, mat_lamp_head)
+	var hmi: = MeshInstance3D.new()
+	hmi.name = "CityLampHeads"
+	hmi.mesh = hmesh
+	hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(hmi)
+	_lamp_head_st = null
+
+
+func finish_lamp_pools() -> void :
+	pools_off = OS.get_environment("IBS_POOLS") == "0"
+	if _pool_st == null:
+		return
+	var mesh: = _pool_st.commit()
+	var mat: = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	# same warm colour as the real lamp light, so the decal and the omni light agree
+	mat.albedo_color = Color(1.0, 0.72, 0.42, 1.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.vertex_color_use_as_albedo = true
+	mesh.surface_set_material(0, mat)
+	var mi: = MeshInstance3D.new()
+	mi.name = "CityLampPools"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	lamp_pools.append(mi)
+	root.add_child(mi)
+	_pool_st = null
+
+
+func _street_lamps_on_block(r: Rect2) -> void :
+	# one lamp per block left the kerbs 120 m apart, so most of the city had no lamp within 100 m
+	# and the street-light pool had nothing near the bike to light. The reference city has a lamp
+	# every 25-30 m on both kerbs; these are batched, so the density costs almost nothing.
+	var step: = 30.0
+	var x0: float = r.position.x + 3.0
+	var x1: float = r.position.x + r.size.x - 3.0
+	var z0: float = r.position.y + 3.0
+	var z1: float = r.position.y + r.size.y - 3.0
+	var nz: int = maxi(1, int(round(r.size.y / step)))
+	for i in range(nz + 1):
+		var z: float = lerpf(z0, z1, float(i) / float(nz))
+		_place_lamp(Vector3(x0, 0.0, z), 90.0)
+		_place_lamp(Vector3(x1, 0.0, z), -90.0)
+	var nx: int = maxi(1, int(round(r.size.x / step)))
+	for i in range(nx + 1):
+		var x: float = lerpf(x0, x1, float(i) / float(nx))
+		_place_lamp(Vector3(x, 0.0, z0), 0.0)
+		_place_lamp(Vector3(x, 0.0, z1), 180.0)
+
+
+func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	# remember where the head is so the world can put a real light under the nearest ones at night
+	lamp_spots.append(pos + b * Vector3(0, 6.9, -1.1))
+	if pool:
+		_add_lamp_pool(pos, yaw_deg)
+	# batched: every pole and every lamp head goes into one merged mesh each, so a street full of
+	# lamps costs two draw calls instead of two nodes per lamp (the phone has 3 GB, not 8).
+	if _lamp_st == null:
+		_lamp_st = SurfaceTool.new()
+		_lamp_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_lamp_head_st = SurfaceTool.new()
+		_lamp_head_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.6, 0), Vector3(0.18, 7.2, 0.18), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.1, -1.1), Vector3(0.12, 0.12, 2.2), b)
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.0, -2.0), Vector3(0.5, 0.16, 0.9), b)
+
+
+
+func _build_hoardings() -> void :
+	# Roadside advertising hoardings. Parent's notes on the first pass: the panel sat 6.6-10.8 m up
+	# (it read as hung on the building, not as a kerb-side board), the art was one small line in a
+	# big empty box, and nothing actually glowed at night. So: 3 m legs, panel bottom edge at 3 m,
+	# a brand colour block with the name filling most of it, a tagline under the name, and its own
+	# backlit face plus wall spill so the panel is the brightest thing at night.
+	var pal: = [Color("#1f4e79"), Color("#b03a2e"), Color("#1e7a4a"), Color("#c98a12"), Color("#5b2c6f")]
+	var names: = ["ZAMA TYRES", "SHREE OIL", "NH-44 DHABA", "RATHORE STEEL", "BISLERI", "AKBARPUR"]
+	var tags: = ["HIGHWAY SPECIAL", "SINCE 1987", "OPEN 24 HOURS", "TRUSTED STEEL", "COLD & PURE", "YOUR CITY"]
+	var legs: = SurfaceTool.new()
+	legs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var panels: = SurfaceTool.new()
+	panels.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blocks: = SurfaceTool.new()
+	blocks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var glow: = SurfaceTool.new()
+	glow.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var spill: = SurfaceTool.new()
+	spill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var idx: = 0
+	for r in WorldLayout.city_blocks():
+		var centre: = Vector2(r.position.x + r.size.x * 0.5, r.position.y + r.size.y * 0.5)
+		if absf(centre.x) > 300.0 or absf(centre.y) > 300.0:
+			continue
+		var side: float = 1.0 if idx % 2 == 0 else - 1.0
+		var hx: float = r.position.x + (2.0 if side > 0.0 else r.size.x - 2.0)
+		var hz: float = r.position.y + 16.0 + float(idx % 5) * 17.0
+		var yaw: float = 90.0 if side > 0.0 else - 90.0
+		var b: = Basis(Vector3.UP, deg_to_rad(yaw))
+		var base: = Vector3(hx, 0.16, hz)
+		var col: Color = pal[idx % pal.size()]
+		# legs 3 m tall, panel 7.0 x 3.0 with its bottom edge at 3.0 m: eye height for someone walking
+		for lx in [ - 2.6, 2.6]:
+			_box_vc(legs, base + b * Vector3(lx, 1.5, 0), Vector3(0.24, 3.0, 0.24), b, Color("#4a4a48"))
+		_box_vc(legs, base + b * Vector3(0, 3.05, 0), Vector3(5.9, 0.16, 0.16), b, Color("#4a4a48"))
+		# panel body is a light neutral board; the brand colour block sits proud of it and centred,
+		# so the block has a visible edge instead of the whole panel being one flat colour
+		_box_vc(panels, base + b * Vector3(0, 4.5, 0), Vector3(7.0, 3.0, 0.16), b, Color("#d9d3c6").srgb_to_linear())
+		var bw: float = 6.0
+		_box_vc(panels, base + b * Vector3(0, 4.5, - 0.12), Vector3(bw + 0.16, 2.72, 0.06), b, col.darkened(0.55).srgb_to_linear())
+		_box_vc(blocks, base + b * Vector3(0, 4.5, - 0.16), Vector3(bw, 2.56, 0.06), b, col.srgb_to_linear())
+		# backlit face: unshaded emissive quad just in front of the panel, night only
+		# unshaded + vertex colour: the face is its albedo, so this has to be bright on its own
+		var gc: Color = col.lightened(0.08)
+		var gz: Vector3 = b * Vector3(0, 0, - 0.24)
+		_quad_vc(glow, base + gz + b * Vector3( - 3.42, 3.06, 0), base + gz + b * Vector3(3.42, 3.06, 0), 
+			base + gz + b * Vector3(3.42, 5.94, 0), base + gz + b * Vector3( - 3.42, 5.94, 0), gc)
+		# soft spill on the wall behind: a wide, very faint warm quad facing away from the road
+		var sz: Vector3 = b * Vector3(0, 0, 0.95)
+		var sc: Color = Color(1.0, 0.78, 0.52, 0.16)
+		_quad_vc(spill, base + sz + b * Vector3( - 4.6, 2.4, 0), base + sz + b * Vector3(4.6, 2.4, 0), 
+			base + sz + b * Vector3(4.6, 7.0, 0), base + sz + b * Vector3( - 4.6, 7.0, 0), sc)
+		# text: centred on the panel, and every name is fitted to its own width so at least 8% of the
+		# panel stays empty on each side. Names differ in length, so a fixed font size cannot work.
+		var allowed: float = 7.0 * 0.84
+		var label: = Label3D.new()
+		label.text = names[idx % names.size()]
+		label.font_size = 96
+		label.pixel_size = 0.0075
+		label.modulate = Color("#fff2d2")
+		label.outline_size = 0
+		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		label.position = base + b * Vector3(0, 4.88, - 0.26)
+		label.rotation.y = deg_to_rad(yaw + 180.0)
+		root.add_child(label)
+		var fnt: Font = label.font if label.font != null else ThemeDB.fallback_font
+		var tw: float = fnt.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, - 1, label.font_size).x * label.pixel_size
+		if tw > allowed and tw > 0.001:
+			label.pixel_size = label.pixel_size * (allowed / tw)
+			tw = fnt.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, - 1, label.font_size).x * label.pixel_size
+		print("HOARDNAME ", label.text, " w=", snappedf(tw, 0.01), " allowed=", snappedf(allowed, 0.01), " px=", snappedf(label.pixel_size, 0.0001), " left=", snappedf((7.0 - tw) * 0.5, 0.01))
+		var tag: = Label3D.new()
+		tag.text = tags[idx % tags.size()]
+		tag.font_size = 48
+		tag.pixel_size = 0.0060
+		tag.modulate = Color("#f2e2c4")
+		tag.outline_size = 0
+		tag.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		tag.position = base + b * Vector3(0, 3.72, - 0.26)
+		tag.rotation.y = deg_to_rad(yaw + 180.0)
+		root.add_child(tag)
+		var fnt2: Font = tag.font if tag.font != null else ThemeDB.fallback_font
+		var gw: float = fnt2.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, - 1, tag.font_size).x * tag.pixel_size
+		if gw > allowed * 0.6 and gw > 0.001:
+			tag.pixel_size = tag.pixel_size * ((allowed * 0.6) / gw)
+			gw = fnt2.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, - 1, tag.font_size).x * tag.pixel_size
+		print("HOARDTAG ", tag.text, " w=", snappedf(gw, 0.01), " px=", snappedf(tag.pixel_size, 0.0001))
+		idx += 1
+	_finish_surface(legs, mat_metal, "CityHoardingFrames")
+	_finish_surface(panels, mat_vc, "CityHoardingPanels")
+	_finish_surface(blocks, mat_vc, "CityHoardingBlocks")
+	var gmat: = StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.vertex_color_use_as_albedo = true
+	gmat.albedo_color = Color("#ffffff")
+	gmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gmat.emission_enabled = true
+	gmat.emission = Color("#fff0d0")
+	gmat.emission_energy_multiplier = 1.1
+	_finish_surface(glow, gmat, "CityHoardingGlow")
+	var smat: = StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	smat.vertex_color_use_as_albedo = true
+	smat.albedo_color = Color("#ffffff")
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_finish_surface(spill, smat, "CityHoardingSpill")
+
+
+func _build_hoardings_marker() -> void :
+	pass
+
+func _build_signals() -> void :
+
+	var coords: = [-240.0, 0.0, 240.0]
+	for x in coords:
+		for z in coords:
+			var pos: = Vector3(x + 8.0, 0.0, z + 8.0)
+			var pole: = MeshBuilder.new()
+			pole.begin()
+			pole.tube(Vector3(0, 0, 0), Vector3(0, 4.2, 0), 0.09, 0.09, 8)
+			pole.tube(Vector3(0, 4.1, 0), Vector3(-1.6, 4.1, 0), 0.07, 0.07, 6)
+			pole.box(Vector3(-1.6, 3.85, 0), Vector3(0.34, 0.9, 0.34))
+			var mesh: = pole.commit(mat_dark)
+			var mi: = MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.position = pos
+			root.add_child(mi)
+			var red: = _lamp_mesh(Vector3(-1.6, 4.12, 0.19), mat_red)
+			var green: = _lamp_mesh(Vector3(-1.6, 3.6, 0.19), mat_green)
+			root.add_child(red)
+			root.add_child(green)
+			red.position = pos
+			green.position = pos
+			signals.append({"pos": Vector3(x, 0, z), "red": red, "green": green, "axis": 0})
+
+			_crossing(Vector3(x, 0.045, z))
+
+
+func _lamp_mesh(offset: Vector3, mat: Material) -> MeshInstance3D:
+	var mb: = MeshBuilder.new()
+	mb.begin()
+	mb.sphere(offset, 0.11, 8, 6)
+	var mi: = MeshInstance3D.new()
+	# NOT an "@" auto-name: InstanceBatcher.flush() batches and frees every unnamed mesh under the
+	# world root, and these two lamps have to stay live so the signal phase can switch them
+	_lamp_i += 1
+	mi.name = "SignalLamp%d" % _lamp_i
+	mi.mesh = mb.commit(mat)
+	return mi
+
+
+func _crossing(pos: Vector3) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(6):
+		var z: = pos.z - 6.0 + float(i) * 2.2
+		_quad(st, Vector3(pos.x - 6.0, pos.y, z), Vector3(pos.x + 6.0, pos.y, z), 
+			Vector3(pos.x + 6.0, pos.y, z + 1.1), Vector3(pos.x - 6.0, pos.y, z + 1.1))
+	st.generate_normals()
+	var mesh: = st.commit()
+	mesh.surface_set_material(0, mat_marking)
+	var mi: = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if OS.get_environment("IBS_PAVEOVER") == "1":
+		var om: = StandardMaterial3D.new()
+		om.albedo_color = Color(1, 0, 1)
+		om.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		om.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = om
+	root.add_child(mi)
+
+
+func _build_pumps() -> void :
+	for p in WorldLayout.fuel_pumps():
+		var pos: Vector3 = p["pos"]
+		var st: = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_box_mesh(st, Vector3(0, 4.6, 0), Vector3(12.0, 0.5, 9.0), Basis.IDENTITY)
+		for sx in [-4.0, 4.0]:
+			for sz in [-3.0, 3.0]:
+				_box_mesh(st, Vector3(sx, 2.3, sz), Vector3(0.4, 4.6, 0.4), Basis.IDENTITY)
+		_box_mesh(st, Vector3(-2.0, 0.7, 0), Vector3(0.9, 1.4, 0.6), Basis.IDENTITY)
+		_box_mesh(st, Vector3(2.0, 0.7, 0), Vector3(0.9, 1.4, 0.6), Basis.IDENTITY)
+		st.generate_normals()
+		var mesh: = st.commit()
+		mesh.surface_set_material(0, _mat(Color("#e8e2d6"), 0.1, 0.7))
+		var mi: = MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = pos
+		root.add_child(mi)
+		pumps.append({"pos": pos, "radius": float(p["radius"])})
+
+
+func _build_coins() -> void :
+	var r: = RandomNumberGenerator.new()
+	r.seed = 771
+	for circuit in circuits:
+		var pts: PackedVector3Array = circuit["points"]
+		if pts.size() < 6:
+			continue
+		var count: = clampi(int(pts.size() / 26), 2, 8)
+		for i in range(count):
+			var idx: = r.randi_range(0, pts.size() - 1)
+			var p: = pts[idx]
+			coin_spawns.append(Vector3(p.x, p.y + 1.0, p.z))
+
+
+func _build_boundary() -> void :
+	var half: = WorldLayout.WORLD_HALF - 10.0
+	var walls: = [
+		{"pos": Vector3(0, 10, - half - 2000.0), "size": Vector3(half * 2.0, 40.0, 4.0)}, 
+		{"pos": Vector3(0, 10, half), "size": Vector3(half * 2.0, 40.0, 4.0)}, 
+		{"pos": Vector3( - half, 10, 0), "size": Vector3(4.0, 40.0, half * 2.0)}, 
+		{"pos": Vector3(half, 10, 0), "size": Vector3(4.0, 40.0, half * 2.0)}, 
+	]
+	for w in walls:
+		var body: = StaticBody3D.new()
+		body.set_meta("surface", "concrete")
+		var shape: = CollisionShape3D.new()
+		var box: = BoxShape3D.new()
+		box.size = w["size"]
+		shape.shape = box
+		shape.position = w["pos"]
+		body.add_child(shape)
+		root.add_child(body)

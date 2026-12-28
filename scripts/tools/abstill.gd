@@ -1,0 +1,135 @@
+extends Node
+## Deterministic A/B still: the world frozen before the first physics tick, so the camera is at the
+## exact spawn pose and nothing has moved. godot --path . scenes/abstill.tscn -- <tag> <quality> <hour>
+## Saves res://build/ab_<tag>.png
+
+func _ready() -> void :
+	var a: = OS.get_cmdline_user_args()
+	var tag: = String(a[0]) if a.size() > 0 else "ab"
+	var q: = int(a[1]) if a.size() > 1 else 2
+	var hour: = float(a[2]) if a.size() > 2 else 10.0
+	# freeze BEFORE the world exists: no physics tick ever runs, so the bike, traffic, pedestrians
+	# and clouds are all at their build-time pose and the camera is at its spawn transform.
+	Engine.time_scale = 0.0
+	GameState.set_setting("quality", q)
+	var world: Node = load("res://scenes/world.tscn").instantiate()
+	add_child(world)
+	var guard: = 0
+	while world.get("bike") == null and guard < 2000:
+		guard += 1
+		await get_tree().process_frame
+	if world.get("hud"):
+		world.hud.visible = false
+	if world.get("clock"):
+		world.clock.hours = hour
+	for i in range(20):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var cam: Node = world.get("cam")
+	# IBS_CAMOFF="x,y,z" nudges the still camera (used to frame a shop board from a known distance);
+	# the world itself does not move, so two shots with the same offset are still comparable
+	var off_s: = OS.get_environment("IBS_CAMOFF")
+	if cam and off_s != "":
+		var v: = off_s.split(",")
+		if v.size() == 3:
+			# the BikeCamera drives itself from _process every frame, so freeze it before nudging
+			cam.set_process(false)
+			cam.set_physics_process(false)
+			var d: = Vector3(float(v[0]), float(v[1]), float(v[2]))
+			var rot_s: = OS.get_environment("IBS_CAMROT")
+			if rot_s != "":
+				var rr: = rot_s.split(",")
+				if rr.size() == 2:
+					cam.rotation_degrees = Vector3(float(rr[0]), float(rr[1]), 0.0)
+			cam.global_position += d
+			if cam.get("cam"):
+				cam.cam.global_position += d
+			for i in range(3):
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+	if cam:
+		print("ABCAM pos=", cam.global_position, " rot=", cam.global_rotation_degrees, " fov=", cam.get("fov"), " mode=", cam.get("mode"), " vp=", get_viewport().get_visible_rect().size, " win=", DisplayServer.window_get_size(), " quality=", GameState.get_setting("quality") if GameState.has_method("get_setting") else "?", " campos_setting=", GameState.get_setting("camera_mode") if GameState.has_method("get_setting") else "?")
+	# --- text legibility probe: project every Devanagari label and the English junction boards
+	# into screen space from THIS camera, so the pixel height of the lettering is measured, not guessed.
+	if cam and OS.get_environment("IBS_TEXTPROBE") != "":
+		var cam3: Camera3D = cam.get("cam") if cam.get("cam") else cam
+		var vp: = get_viewport().get_visible_rect().size
+		var rows: = []
+		for n in _walk(get_tree().root):
+			if n is Label3D:
+				var l: Label3D = n
+				var g: = l.text.strip_edges()
+				if g == "":
+					continue
+				var deva: = false
+				for ch in g:
+					if ch.unicode_at(0) >= 0x0900 and ch.unicode_at(0) <= 0x097F:
+						deva = true
+						break
+				if not deva and not g.contains("STEEL"):
+					continue
+				var c: Vector3 = l.global_position
+				var up: Vector3 = c + l.global_transform.basis.y.normalized() * (l.font_size * l.pixel_size)
+				if cam3.is_position_behind(c):
+					continue
+				var p0: = cam3.unproject_position(c)
+				var p1: = cam3.unproject_position(up)
+				var hpx: = absf(p1.y - p0.y)
+				var d: = cam3.global_position.distance_to(c)
+				rows.append([g.split("\n")[0], snappedf(d, 0.1), snappedf(hpx, 0.1), Vector2i(p0), deva, c])
+		rows.sort_custom(func(a, b): return a[1] < b[1])
+		print("TEXTPROBE vp=", vp, " cam=", cam3.global_position, " fov=", cam3.fov)
+		for r in rows.slice(0, 14):
+			print("TEXTPROBE  d=", r[1], "m  linebox=", r[2], "px  at=", r[3], " deva=", r[4], " world=", r[5], " '", r[0], "'")
+	if cam and OS.get_environment("IBS_NEARDBG") != "":
+		var c3: Camera3D = cam.get("cam") if cam.get("cam") else cam
+		var rows2: = []
+		for n in _walk(get_tree().root):
+			if not (n is GeometryInstance3D):
+				continue
+			var gi: = n as GeometryInstance3D
+			var mm: Mesh = null
+			if gi is MeshInstance3D:
+				mm = (gi as MeshInstance3D).mesh
+			elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh:
+				mm = (gi as MultiMeshInstance3D).multimesh.mesh
+			if mm == null:
+				continue
+			var d2: = c3.global_position.distance_to(gi.global_position)
+			if gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh:
+				var mmx: = (gi as MultiMeshInstance3D).multimesh
+				var best: = 1e9
+				for ii in range(mmx.instance_count):
+					best = minf(best, c3.global_position.distance_to(mmx.get_instance_transform(ii).origin))
+				d2 = best
+			if d2 > 45.0:
+				continue
+			var sz: = mm.get_aabb().size
+			if sz.x * sz.y * sz.z < 0.5:
+				continue
+			if String(mm.resource_path).contains("tree") or String(mm.resource_path).contains("palm") or String(mm.resource_path).contains("plant") or String(mm.resource_path).contains("grass") or String(mm.resource_path).contains("rock"):
+				continue
+			var mat: = gi.material_override
+			if mat == null and mm.get_surface_count() > 0:
+				mat = mm.surface_get_material(0)
+			var ts: = "?"
+			if mat is StandardMaterial3D:
+				var sm: = mat as StandardMaterial3D
+				ts = (("%dx%d" % [sm.albedo_texture.get_width(), sm.albedo_texture.get_height()]) if sm.albedo_texture else "notex") + " col=" + sm.albedo_color.to_html(false)
+			if d2 > 70.0:
+				continue
+			rows2.append([snappedf(d2, 0.1), String(mm.resource_path).get_file(), str(snappedf(sz.x, 0.1)) + "x" + str(snappedf(sz.y, 0.1)) + "x" + str(snappedf(sz.z, 0.1)), ts, str(gi.name)])
+		rows2.sort_custom(func(a, b): return a[0] < b[0])
+		print("NEARDBG cam=", c3.global_position)
+		for r in rows2.slice(0, 30):
+			print("NEARDBG d=", r[0], " mesh=", r[1], " size=", r[2], " tex=", r[3], " node=", r[4])
+	var img: = get_viewport().get_texture().get_image()
+	print("ABSHOT ", tag, " saved=", img.save_png("res://build/ab_%s.png" % tag))
+	get_tree().quit()
+
+
+func _walk(n: Node) -> Array:
+	var out: = [n]
+	for c in n.get_children():
+		out.append_array(_walk(c))
+	return out
