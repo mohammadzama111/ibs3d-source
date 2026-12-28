@@ -491,7 +491,7 @@ func _make_materials() -> void :
 	if OS.get_environment("IBS_WEARRED") != "":
 		mat_road_wear = _mat(Color("#ff0000"), 0.0, 1.0)
 	else:
-		mat_road_wear = _mat(Color("#31363d"), 0.0, 0.72)
+		mat_road_wear = _mat(Color("#2b3037"), 0.0, 1.0)
 	# a rut in a kachcha lane is damp, compacted soil, not asphalt: brown, not blue-grey
 	# A rut is compacted, damp, shaded soil, not a trench: it reads darker than the lane because of
 	# TONE, not depth. #6b5334 was 43% darker than the lane in linear light, which at a junction
@@ -1508,8 +1508,8 @@ func _build_roads() -> void :
 			var hw_r: float = float(road["width"]) * 0.5
 			if hw_r >= 3.2:
 				for sgn in [ - 1.0, 1.0]:
-					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 - sgn * 0.42, 0.31, 0.024)
-					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 + sgn * 0.42, 0.31, 0.024)
+					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 - sgn * 0.42, 0.31, 0.05)
+					_wear_band(wear_st, samples, hw_r, sgn * hw_r * 0.55 + sgn * 0.42, 0.31, 0.05)
 			# Lane markings are a highway thing. Gating them on width alone painted a dashed centre
 			# line and an edge line on the 9 m village road and the 10 m ghat road too, which is
 			# most of why every road on the map read as the same road.
@@ -1524,7 +1524,7 @@ func _build_roads() -> void :
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
 				_edge_bites(dirt_st, samples, float(road["width"]) * 0.5, 0.024)
 				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026, slab_st, joint_st)
-				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.028)
+				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.044)
 				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
 				# knee high, half in the mitti patti. Sized against the 1.80 m reference.
 				for si in range(1, samples.size() - 1, 3):
