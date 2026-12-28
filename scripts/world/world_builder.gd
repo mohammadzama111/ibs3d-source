@@ -1937,11 +1937,14 @@ func _build_city() -> void :
 				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side)
 			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
-			if rng.randf() < 0.95:
+			# A frontage carries either a market cart or parked two-wheelers, never both: they were
+			# landing in the same 2 m and the moped read as part of the thela. The cart decides first.
+			var want_stall: bool = rng.randf() < 0.30
+			if not want_stall and rng.randf() < 0.95:
 				_parked_bikes(shop_st, Vector3(px, 0.16, front_z), foot, front_side)
 			# the street face, not the building centre: at the centre a bin ended up inside the shop
 			_street_furniture(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, i == 0)
-			_market_stall(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx)
+			_market_stall(shop_st, Vector3(px, 0.16, front_z), foot, front_side, idx, want_stall)
 
 		_street_lamps_on_block(r)
 		_city_street_detail(r, centre)
@@ -3597,12 +3600,12 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
 
 
-func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, clear: bool) -> void :
 	# A thela with a striped canopy, crates of produce and two wheels. The old stall was a grey box
 	# with four posts, which read as a shipping container in the middle of the street; a cart with a
 	# canopy and goods reads as a market from 20 m. It stands 3.4 m off the wall, near the kerb, so
 	# it never blocks the shop front it belongs to.
-	if rng.randf() > 0.22:
+	if not clear:
 		return
 	var sx: float = pos.x + rng.randf_range( - foot * 0.24, foot * 0.24)
 	var base: = Vector3(sx, 0.16, pos.z + side * 3.40)
@@ -3700,7 +3703,7 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		_last_pole = pbase
 
 
-func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
+func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> int :
 	# Two-wheelers parked nose-in along the kerb. Side profile, in order of what reads at 8 m: two
 	# round wheels, a frame triangle around a filled engine block, a tank with the seat above it,
 	# and a fork raked forward. The earlier version was two slabs on thin wheels and the parent read
@@ -3750,6 +3753,7 @@ func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> v
 		_bar(st, base + b * Vector3(0.12, 0.42, 0.1), base + b * Vector3(0.14, 0.38, - 0.66), 0.08, Color("#6e7478"))
 		_bar(st, base + b * Vector3(0.16, 0.16, 0.0), base + b * Vector3(0.16, 0.02, - 0.1), 0.05, Color("#4a4d50"))
 		_parked_count += 1
+	return n
 
 
 func _lane_offsets(w: float) -> Array :
