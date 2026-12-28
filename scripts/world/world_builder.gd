@@ -1656,6 +1656,12 @@ func _build_roads() -> void :
 			var kind_m: = String(road["kind"])
 			if kind_m == "highway" or kind_m == "ring":
 				_markings(mark_st, samples, float(road["width"]) * 0.5)
+			elif kind_m == "mountain":
+				# A hill road with no line at all reads as a footpath, whatever its width. The ghat
+				# gets edge lines on both sides and no centre dashes: on a 10 m two-lane climb the
+				# edge line is the thing that says "road", and a dashed centre line up a hairpin is
+				# the one marking Indian hill roads mostly do not have.
+				_edge_lines(mark_st, samples, float(road["width"]) * 0.5)
 			var kind: = String(road["kind"])
 			# A village road is concrete slabs laid end to end, not a poured ribbon: a mitti patti
 			# each side instead of a kerb, and a joint across it every 3 m. Without them 9 m of
@@ -2161,6 +2167,27 @@ func _markings(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
 		# highway it floated a lane and a half in from the shoulder.
 		_quad(st, p0 + left * (hw - 0.35) + Vector3(0, 0.035, 0), p1 + left * (hw - 0.35) + Vector3(0, 0.035, 0), 
 			p1 + left * (hw - 0.15) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.15) + Vector3(0, 0.035, 0))
+
+
+func _edge_lines(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
+	# Two continuous white strips just inside the edge, both sides. 0.15 m wide and 35 mm proud,
+	# the same numbers the highway edge line uses, so the ghat and the highway read as one network.
+	var w: = 0.15
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var dir: = p1 - p0
+		dir.y = 0.0
+		if dir.length() < 0.0005:
+			continue
+		dir = dir.normalized()
+		var left: = Vector3( - dir.z, 0.0, dir.x)
+		for sgn: float in [-1.0, 1.0]:
+			var a0: = p0 + left * sgn * (hw - 0.30) + Vector3(0, 0.035, 0)
+			var b0: = p1 + left * sgn * (hw - 0.30) + Vector3(0, 0.035, 0)
+			var a1: = p0 + left * sgn * (hw - 0.30 - w) + Vector3(0, 0.035, 0)
+			var b1: = p1 + left * sgn * (hw - 0.30 - w) + Vector3(0, 0.035, 0)
+			_quad(st, a0, b0, b1, a1)
 
 
 func _wind3(a: Vector3, b: Vector3, c: Vector3) -> Array:
@@ -6297,6 +6324,8 @@ func _build_mountain_props() -> void :
 	if road.is_empty():
 		return
 	var pts: = _sample_polyline(road["points"], 12.0)
+	var par_st: = SurfaceTool.new()
+	par_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(1, pts.size() - 1):
 		var p: = pts[i]
 		var dir: = (pts[i + 1] - pts[i - 1])
@@ -6313,13 +6342,20 @@ func _build_mountain_props() -> void :
 		var down: = left if drop_l >= drop_r else - left
 		_post(Vector3(p.x, p.y, p.z) + down * 6.0, yaw)
 
-		if i % 2 == 0:
-			_parapet(Vector3(p.x, p.y, p.z) + down * 6.6, yaw)
+		# A wall every 24 m with 17 m of nothing between the pieces is not a parapet, it is a row
+		# of slabs. One 13.2 m segment per 12 m sample: continuous, overlapping, no gaps.
+		var pw: = Vector3(p.x, p.y, p.z) + down * 6.0
+		_parapet_box(par_st, pw, yaw, WorldLayout.mountain_height(pw.x, pw.z))
 
 		if i % 4 == 1:
-			_place_model(KENNEY + "nature/rock_largeA.glb", 
-				Vector3(p.x + left.x * 9.0, p.y - 0.6, p.z + left.z * 9.0), 
-				rng.randf_range(0, 360), Vector3(6.0, 4.5, 6.0))
+			# terrain height, not road height: 9 m out on a slope the two are metres apart and the
+			# rock ended up hanging in the air over the drop.
+			var r1x: = p.x + left.x * 9.0
+			var r1z: = p.z + left.z * 9.0
+			var rs1: float = rng.randf_range(3.0, 4.6)
+			_place_model(KENNEY + "nature/rock_largeA.glb",
+				Vector3(r1x, WorldLayout.mountain_height(r1x, r1z) - rs1 * 0.4, r1z),
+				rng.randf_range(0, 360), Vector3(rs1, rs1 * 0.8, rs1))
 		# rocks and scrub spilling down the valley side: they give the drop its depth,
 		# which a bare slope cannot. No palms here - a ghat is rock, not beach.
 		if i % 2 == 0:
@@ -6340,18 +6376,31 @@ func _build_mountain_props() -> void :
 				var off: float = 11.0 + float(k) * 7.0
 				# cliff_rock is a thin slab (1 x 1 x 0.17), so scaling it up reads as a standing
 				# board rather than an outcrop. The rounded boulders take the same scale as rock.
+				var ox: = p.x - left.x * off
+				var oz: = p.z - left.z * off
+				# 9 x 7 x 9 turned the outcrop into a flat brown table with a sharp rim - a chadar,
+				# not a rock. Smaller, half buried, and never the same size twice.
+				var rs2: float = rng.randf_range(3.4, 5.2)
 				_place_model(KENNEY + "nature/rock_largeC.glb",
-					Vector3(p.x - left.x * off, p.y - 1.6, p.z - left.z * off),
-					rng.randf_range(0, 360), Vector3(9.0, 7.0, 9.0))
-			_place_model(KENNEY + "nature/plant_bushLarge.glb",
-				Vector3(p.x + left.x * 13.0, p.y - 0.3, p.z + left.z * 13.0),
-				rng.randf_range(0, 360), Vector3(3.4, 2.6, 3.4))
+					Vector3(ox, WorldLayout.mountain_height(ox, oz) - rs2 * 0.35, oz),
+					rng.randf_range(0, 360), Vector3(rs2, rs2 * 0.72, rs2 * rng.randf_range(0.85, 1.15)))
+			var ax: = p.x + left.x * 10.0
+			var az: = p.z + left.z * 10.0
+			var rs3: float = rng.randf_range(2.4, 3.6)
 			_place_model(KENNEY + "nature/rock_largeA.glb",
-				Vector3(p.x + left.x * 10.0, p.y - 0.3, p.z + left.z * 10.0),
-				rng.randf_range(0, 360), Vector3(4.0, 3.0, 4.0))
+				Vector3(ax, WorldLayout.mountain_height(ax, az) - rs3 * 0.45, az),
+				rng.randf_range(0, 360), Vector3(rs3, rs3 * 0.85, rs3))
+	_finish_surface(par_st, _mat(Color("#b9b6ae"), 0.0, 0.9), "GhatParapet")
 	# the tarmac on a hill road is never bare at its edge: tufts of grass push through the
 	# shoulder and brush leans in. Without this the ghat reads as a grey ribbon on a bald slope.
 	var cover_pts: = _sample_polyline(road["points"], 4.0)
+	# The ghat scrub used to be Kenney's grass_large at 1.6-2.8x. That model is a few flat crossed
+	# blades, so at that scale it read as dark green shards of broken glass standing in the slope,
+	# not plants. The median hedge already reads as a bush, so the ghat gets the same pointed clump
+	# geometry, smaller: a short prism body and two cones. One mesh, one material, no models.
+	var scrub_st: = SurfaceTool.new()
+	scrub_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var scrub_cols: Array = [Color(0.135, 0.175, 0.100), Color(0.165, 0.205, 0.115), Color(0.115, 0.150, 0.090)]
 	for i in range(1, cover_pts.size() - 1):
 		var cp: Vector3 = cover_pts[i]
 		var cdir: = (cover_pts[i + 1] - cover_pts[i - 1])
@@ -6361,22 +6410,18 @@ func _build_mountain_props() -> void :
 		cdir = cdir.normalized()
 		var cl: = Vector3( - cdir.z, 0, cdir.x)
 		for side: float in [-1.0, 1.0]:
-			# one tuft per side instead of two: grass_large is 149 triangles a clump and the ghat
-			# carried 2060 of them, 306k triangles of pure decoration. Halving it is invisible at
-			# riding speed and takes a quarter of the whole scene's triangle budget back.
-			for k in range(1):
-				var gd: float = rng.randf_range(3.4, 6.2)
-				var gp: Vector3 = cp + cl * side * gd + cdir * rng.randf_range(-1.6, 1.6)
-				var gy: = WorldLayout.mountain_height(gp.x, gp.z)
-				var gs: float = rng.randf_range(1.6, 2.8)
-				_place_model(KENNEY + "nature/grass_large.glb",
-					Vector3(gp.x, gy - 0.1, gp.z), rng.randf_range(0, 360), Vector3(gs, gs * 0.9, gs))
-			if i % 2 == 0:
-				var bd: float = rng.randf_range(7.0, 11.0)
-				var bp: Vector3 = cp + cl * side * bd
-				var by: = WorldLayout.mountain_height(bp.x, bp.z)
-				_place_model(KENNEY + "nature/plant_bush.glb",
-					Vector3(bp.x, by - 0.2, bp.z), rng.randf_range(0, 360), Vector3(2.6, 2.2, 2.6))
+			var gd: float = rng.randf_range(3.6, 7.2)
+			var gp: Vector3 = cp + cl * side * gd + cdir * rng.randf_range(-1.6, 1.6)
+			var gy: = WorldLayout.mountain_height(gp.x, gp.z)
+			var tall: float = rng.randf_range(0.42, 0.95)
+			var scol: Color = scrub_cols[rng.randi_range(0, scrub_cols.size() - 1)]
+			var sb: = Vector3(gp.x, gy - 0.06, gp.z)
+			_prism_vc(scrub_st, sb, rng.randf_range(0.30, 0.48), tall * 0.34, rng.randf_range(0.0, TAU), scol)
+			_cone_vc(scrub_st, sb, rng.randf_range(0.28, 0.46), tall, rng.randf_range(0.0, TAU), scol)
+			_cone_vc(scrub_st, sb + Vector3(rng.randf_range(-0.26, 0.26), tall * 0.30, rng.randf_range(-0.30, 0.30)),
+				rng.randf_range(0.16, 0.26), tall * rng.randf_range(0.55, 0.85), rng.randf_range(0.0, TAU),
+				scol.darkened(0.10))
+	_finish_surface(scrub_st, mat_vc, "GhatScrub")
 
 	var last: Vector3 = pts[pts.size() - 1]
 	# lamps at the hairpins. The ghat had no light at all, so at night it was a black ribbon on a
@@ -6478,18 +6523,17 @@ func _post(pos: Vector3, yaw_deg: float) -> void :
 	root.add_child(mi)
 
 
-func _parapet(pos: Vector3, yaw_deg: float) -> void :
-	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
-	var st: = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_box_mesh(st, Vector3(0, 0.45, 0), Vector3(7.0, 0.9, 0.3), b)
-	st.generate_normals()
-	var mesh: = st.commit()
-	mesh.surface_set_material(0, _mat(Color("#b9b6ae"), 0.0, 0.9))
-	var mi: = MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position = pos
-	root.add_child(mi)
+func _parapet_box(st: SurfaceTool, pos: Vector3, yaw_deg: float, ground_y: float) -> void :
+	# The wall must run ALONG the road. Rotating the box by the road yaw alone points its X axis
+	# ACROSS the road, so every parapet was a 7 m plank sticking out over the valley - that is the
+	# floating grey slab on the ghat edge. yaw - 90 puts the long axis along the carriageway.
+	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg - 90.0))
+	# and it has to reach the ground it stands on: 6 m out on a valley side the terrain is already
+	# a metre or two below the road, so a fixed 0.9 m box hung in the air there.
+	var top: float = 0.95
+	var bot: float = minf(ground_y - pos.y, 0.0) - 0.35
+	var h: float = top - bot
+	_box_mesh(st, pos + Vector3(0, bot + h * 0.5, 0), Vector3(13.2, h, 0.34), b)
 
 
 func _viewpoint(pos: Vector3) -> void :
