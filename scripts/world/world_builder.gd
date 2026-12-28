@@ -211,6 +211,7 @@ func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -
 	if OS.get_environment("IBS_BLDBOX") == "1":
 		_report_building_overlaps()
 	_emit("World ready", 1.0)
+	_id_pass()
 
 
 
@@ -462,7 +463,10 @@ func _emit(step: String, frac: float) -> void :
 
 
 func _make_materials() -> void :
-	mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
+	if OS.get_environment("IBS_MATDBG") != "":
+		mat_asphalt = _mat(Color("#00ff00"), 0.0, 1.0)
+	else:
+		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -517,6 +521,10 @@ func _make_materials() -> void :
 	mat_shade.albedo_color = Color(0.10, 0.11, 0.13, 0.30)
 	mat_shade.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_kerb.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if OS.get_environment("IBS_MATDBG") != "":
+		# one shot, one answer: dirt red, asphalt green, dark trims blue. Whatever colour the bad
+		# pixels turn is the material that draws them.
+		mat_dirt = _mat(Color("#ff0000"), 0.0, 1.0)
 	mat_dirt = _mat(Color("#9a7a55"), 0.0, 0.96)
 	# footpath wear: dust and paver grime, not village-lane mitti. The lane colour is a warm orange
 	# and along a kerb it read as a painted stripe, so this one is a desaturated grey-brown.
@@ -582,7 +590,16 @@ func _make_materials() -> void :
 	mat_shop_glass = _mat(Color("#3a4a56"), 0.4, 0.18)
 	mat_metal = _mat(Color("#8d939c"), 0.85, 0.35)
 	mat_white = _mat(Color("#e9edf2"), 0.0, 0.7)
-	mat_dark = _mat(Color("#14171c"), 0.0, 0.7)
+	if OS.get_environment("IBS_MATDBG") != "":
+		mat_kerb = _mat(Color("#00ffff"), 0.0, 1.0)
+		mat_rock = _mat(Color("#ffff00"), 0.0, 1.0)
+		mat_pave_wear = _mat(Color("#ff8000"), 0.0, 1.0)
+		mat_shade.albedo_color = Color(1, 0, 1, 0.9)
+		mat_grime.albedo_color = Color(0, 1, 1, 1)
+	if OS.get_environment("IBS_MATDBG") != "":
+		mat_dark = _mat(Color("#0000ff"), 0.0, 1.0)
+	else:
+		mat_dark = _mat(Color("#14171c"), 0.0, 0.7)
 	mat_red = _emissive(Color("#ff2b2b"), 1.6)
 	mat_green = _emissive(Color("#2bff62"), 1.6)
 	mat_amber = _emissive(Color("#ffb02b"), 1.4)
@@ -1747,6 +1764,35 @@ func _disc(st: SurfaceTool, c: Vector3, r: float, y: float, grass: bool) -> void
 			_tri_uv(st, c, p0, p1, y, wv, wv, wv)
 		else:
 			_tri_flat(st, c, p0, p1, y)
+
+
+func _id_pass() -> void :
+	# One shot answers "which mesh draws that pixel": every mesh gets its own flat unshaded colour
+	# and the colour -> name table is printed, so a bad pixel names its own source instead of a
+	# dozen hide tests. IBS_IDPASS=1.
+	print("IDPASS_CALLED env=%s" % OS.get_environment("IBS_IDPASS"))
+	if OS.get_environment("IBS_IDPASS") == "":
+		return
+	var pal: Array = []
+	for r in [0.0, 0.55, 1.0]:
+		for g in [0.0, 0.55, 1.0]:
+			for b in [0.0, 0.55, 1.0]:
+				if r + g + b > 0.1:
+					pal.append(Color(r, g, b))
+	print("IDPASS_START children=%d" % root.get_child_count())
+	var i: int = 0
+	for c in root.get_children():
+		var mi: = c as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var col: Color = pal[i % pal.size()]
+		var m: = StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = m
+		print("IDPASS %d %s %d %d %d" % [i, mi.name, int(col.r * 255.0), int(col.g * 255.0), int(col.b * 255.0)])
+		i += 1
 
 
 func _dump_meshes() -> void :
