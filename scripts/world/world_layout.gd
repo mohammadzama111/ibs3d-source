@@ -139,10 +139,22 @@ static func roads() -> Array:
 		Vector2(-30, -1840), Vector2(120, -1890), Vector2(230, -1960), 
 		Vector2(250, -2060), Vector2(190, -2140), 
 	]
-	for p in raw:
-		var x: float = p.x
-		var z: float = p.y
-		mpts.append(Vector3(x, mountain_height(x, z) + 0.25, z))
+	# The points were 70 m apart and only THOSE got a height, so the ribbon ran straight between them
+	# while the hill kept rising underneath: mid-segment the road was buried, and from a bike camera
+	# you looked at the inside of the mountain. Sample the line every 8 m and take the height at each
+	# sample, so the road follows the hill it is cut into.
+	for i in range(raw.size() - 1):
+		var a: Vector2 = raw[i]
+		var b: Vector2 = raw[i + 1]
+		var seg: = a.distance_to(b)
+		var n: = maxi(1, int(ceil(seg / 8.0)))
+		for k in range(n):
+			var t: float = float(k) / float(n)
+			var x: float = lerpf(a.x, b.x, t)
+			var z: float = lerpf(a.y, b.y, t)
+			mpts.append(Vector3(x, mountain_height(x, z) + 0.25, z))
+	var last: Vector2 = raw[raw.size() - 1]
+	mpts.append(Vector3(last.x, mountain_height(last.x, last.y) + 0.25, last.y))
 	out.append({"name": "Ghat Road", "points": mpts, "width": 10.0, 
 		"surface": "asphalt", "closed": false, "kind": "mountain"})
 
