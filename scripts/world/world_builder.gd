@@ -1036,7 +1036,7 @@ func _build_environment() -> void :
 	env.fog_light_color = Color("#8fa4b8")
 	env.fog_density = float(quality.get("fog_density", 0.0055))
 	env.fog_light_color = Color("#a9b6c0")
-	env.fog_sky_affect = 0.55
+	env.fog_sky_affect = 0.20
 	env.glow_enabled = false
 	we.environment = env
 	self.env = env
@@ -1393,6 +1393,7 @@ func _build_roads() -> void :
 			if kind == "village" and surface == "concrete":
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
 				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026)
+				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.028)
 				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
 				# knee high, half in the mitti patti. Sized against the 1.80 m reference.
 				for si in range(1, samples.size() - 1, 3):
@@ -1452,6 +1453,33 @@ func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
 			Basis(Vector3.UP, rng.randf_range(0.0, TAU)), col.darkened(0.05 * float(k)))
 
 
+func _road_patches(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+	# A concrete road is never one tone: dust, damp patches, spilled oil, and the sun baking some
+	# slabs more than others. Random soft-edged patches in the wear material do that with quads -
+	# no shader, no texture, no extra draw call.
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var d: = (p1 - p0)
+		d.y = 0.0
+		var seg: = d.length()
+		if seg < 0.5:
+			continue
+		var dir: = d / seg
+		var nrm: = Vector3( - dir.z, 0.0, dir.x)
+		var t: = rng.randf_range(0.0, 7.0)
+		while t < seg:
+			if rng.randf() < 0.38:
+				var c: Vector3 = p0 + dir * t + nrm * rng.randf_range( - hw * 0.85, hw * 0.85) + Vector3(0, y, 0)
+				var l: float = rng.randf_range(0.45, 1.15)
+				var wd: float = rng.randf_range(0.35, 0.95)
+				var ang: = rng.randf_range(0.0, PI)
+				var ux: = dir * cos(ang) + nrm * sin(ang)
+				var uy: = nrm * cos(ang) - dir * sin(ang)
+				_quad(st, c - ux * l - uy * wd, c + ux * l - uy * wd, c + ux * l + uy * wd, c - ux * l + uy * wd)
+			t += rng.randf_range(3.5, 7.5)
+
+
 func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
 	# Transverse joints every 3 m across a concrete road. Two quads per joint, and it is the one
 	# thing that says "slabs" instead of "poured strip" from the saddle.
@@ -1468,8 +1496,11 @@ func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float)
 		var t: = 0.0
 		while t < seg:
 			var p: Vector3 = p0 + dir * t + Vector3(0, y, 0)
-			_quad(st, p - side, p + side, p + side + dir * 0.10, p - side + dir * 0.10)
-			t += 3.0
+			# slabs are not laid by a metronome: the joint leans a few degrees and the spacing
+			# wanders between 2.4 and 3.8 m
+			var skew: Vector3 = dir * rng.randf_range( - 0.16, 0.16)
+			_quad(st, p - side + skew, p + side - skew, p + side - skew + dir * 0.10, p - side + skew + dir * 0.10)
+			t += rng.randf_range(2.4, 3.8)
 
 
 func _ribbon_mitre(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y: float) -> void :
@@ -4178,8 +4209,11 @@ func _village_ground_patches() -> void :
 	# One flat green plane behind every prop still reads as a lawn. These are irregular fans whose
 	# middle is a slightly different green and whose rim is the base grass colour, so the edge blends
 	# away instead of drawing a polygon line across the field.
-	var tones: Array = [Color(0.74, 0.88, 0.68), Color(0.88, 0.97, 0.78), Color(0.68, 0.84, 0.64), 
-		Color(0.95, 0.95, 0.72), Color(0.78, 0.92, 0.76), Color(1.0, 0.96, 0.76)]
+	# These tones are multiplied into the grass tile, so a green-biased tone (0.74, 0.88, 0.68)
+	# stayed neon however khaki the tile became: this layer is why half the frame was still bright
+	# green after the tile fix. Dry tones, same range of variation.
+	var tones: Array = [Color(0.90, 0.86, 0.62), Color(1.00, 0.94, 0.68), Color(0.82, 0.80, 0.58), 
+		Color(1.02, 0.96, 0.70), Color(0.92, 0.90, 0.64), Color(1.04, 0.98, 0.72)]
 	var n_broad: = FastNoiseLite.new()
 	n_broad.seed = 20913
 	n_broad.frequency = 0.0028
