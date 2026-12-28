@@ -468,8 +468,6 @@ func _make_materials() -> void :
 	else:
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
-	if OS.get_environment("IBS_VCWHITE") != "":
-		mat_asphalt.albedo_color = Color(1, 1, 1)
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
 	# slab tones: the same concrete, tinted per slab through vertex colours
 	mat_slab = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -1382,6 +1380,71 @@ func _build_mountain() -> void :
 
 
 
+func _wind_pair() -> void :
+	# Three quads in one frame, each answering one question, and none of them able to make another
+	# one lie:
+	#   A  our current winding, culling ON   - shows only if our convention is right
+	#   B  the reverse winding, culling ON   - shows only if the reverse is right
+	#   C  the reverse winding, culling OFF, vertex colours with one black corner - always shows,
+	#      so it answers "do vertex colours reach the shader" without depending on winding
+	if OS.get_environment("IBS_WINDPAIR") == "":
+		return
+	var mk: = func(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, reverse: bool) -> void :
+		var tris: Array = [[a, b, c], [a, c, d]] if not reverse else [[a, c, b], [a, d, c]]
+		for t in tris:
+			for v in t:
+				st.set_color(col)
+				st.add_vertex(v)
+	var add = func(name: String, mesh: ArrayMesh, cull: bool, col: Color) -> void :
+		var m: = _mat(col, 0.0, 1.0)
+		m.cull_mode = BaseMaterial3D.CULL_BACK if cull else BaseMaterial3D.CULL_DISABLED
+		mesh.surface_set_material(0, m)
+		var mi: = MeshInstance3D.new()
+		mi.name = name
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	# A: our winding, culling on
+	var sa: = SurfaceTool.new()
+	sa.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mk.call(sa, Vector3( - 5, 0.7, 503), Vector3( - 3.2, 0.7, 503), Vector3( - 3.2, 0.7, 506), Vector3( - 5, 0.7, 506), Color(1, 1, 1), false)
+	add.call("WindA", sa.commit(), true, Color(1, 0, 0))
+	# B: reversed winding, culling on
+	var sb: = SurfaceTool.new()
+	sb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mk.call(sb, Vector3( - 1.5, 0.7, 503), Vector3(0.3, 0.7, 503), Vector3(0.3, 0.7, 506), Vector3( - 1.5, 0.7, 506), Color(1, 1, 1), true)
+	add.call("WindB", sb.commit(), true, Color(0, 1, 0))
+	# C: reversed winding, culling off, vertex colours (one corner black)
+	var sc: = SurfaceTool.new()
+	sc.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c0: = Vector3(1.8, 0.7, 503)
+	var c1: = Vector3(4.4, 0.7, 503)
+	var c2: = Vector3(4.4, 0.7, 507)
+	var c3: = Vector3(1.8, 0.7, 507)
+	sc.set_color(Color(0, 0, 0))
+	sc.add_vertex(c0)
+	sc.set_color(Color(1, 1, 1))
+	sc.add_vertex(c2)
+	sc.set_color(Color(1, 1, 1))
+	sc.add_vertex(c1)
+	sc.set_color(Color(0, 0, 0))
+	sc.add_vertex(c0)
+	sc.set_color(Color(1, 1, 1))
+	sc.add_vertex(c3)
+	sc.set_color(Color(1, 1, 1))
+	sc.add_vertex(c2)
+	var mc: = _mat(Color(1, 1, 1), 0.0, 1.0)
+	mc.vertex_color_use_as_albedo = true
+	mc.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var meshm: = sc.commit()
+	meshm.surface_set_material(0, mc)
+	var mic: = MeshInstance3D.new()
+	mic.name = "WindC"
+	mic.mesh = meshm
+	mic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mic)
+
+
 func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
 	# Tyre wear baked into the asphalt itself. It used to be a separate ribbon 2-5 cm above the road,
 	# and a raised strip at a bike's eye level catches the sky: measured 34% LIGHTER than the asphalt
@@ -1406,7 +1469,7 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 		var tone: = 1.0
 		for t in tracks:
 			if absf(float(o) - float(t)) < 0.02:
-				tone = 0.0 if OS.get_environment("IBS_VCWHITE") != "" else 0.85
+				tone = 0.85
 		tones.append(tone)
 	for i in range(pts.size() - 1):
 		var a: = pts[i]
@@ -1631,6 +1694,7 @@ func _build_roads() -> void :
 		_disc(road_skirt_st, nd, 11.6, 0.0045, true)
 		_disc(dirt_st, nd, 9.0, 0.0062, false)
 	_finish_surface(asphalt_st, mat_asphalt, "RoadsAsphalt")
+	_wind_pair()
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
