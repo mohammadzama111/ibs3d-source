@@ -1047,7 +1047,12 @@ func _build_environment() -> void :
 	if OS.get_environment("IBS_AMBTEST") != "":
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color = Color("#b8c8d8")
-		env.ambient_light_energy = 0.55
+		var ae: = OS.get_environment("IBS_AMBTEST")
+		if ae.begins_with("#"):
+			env.ambient_light_color = Color(ae)
+			env.ambient_light_energy = 1.0
+		else:
+			env.ambient_light_energy = float(ae) if ae.is_valid_float() else 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.78
 	env.fog_enabled = bool(quality.get("fog", true))
@@ -1060,6 +1065,19 @@ func _build_environment() -> void :
 	self.env = env
 	root.add_child(we)
 
+	# Ambient is a dead end in this renderer: with AMBIENT_SOURCE_COLOR the energy (0.35, 0.45, 0.55,
+	# even 2.0) and the colour (#dde6ee vs #8a9aa8) all produce identical pixels, and with
+	# AMBIENT_SOURCE_SKY the energy is ignored too. A low fill light from the opposite side is the
+	# lever that actually lifts the sun-away faces, and it costs one directional light with no shadow.
+	if OS.get_environment("IBS_FILL") != "":
+		var fill: = DirectionalLight3D.new()
+		fill.name = "FillLight"
+		fill.rotation_degrees = Vector3( - 34.0, 145.0, 0.0)
+		fill.light_energy = float(OS.get_environment("IBS_FILL"))
+		fill.light_color = Color("#b9cfe4")
+		fill.shadow_enabled = false
+		fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		root.add_child(fill)
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-54, -35, 0)
