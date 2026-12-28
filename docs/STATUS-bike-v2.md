@@ -2585,3 +2585,23 @@ category totals). No game code touched.
 - pck 7,871,588 -> 8,032,660 B (+161 KB: the font). Web folder 40,401,734 B.
 - Screenshots (same camera as the colour A/B, 2560x1440 crops): /downloads/hindi3_left.png,
   /downloads/hindi3_right.png.
+
+## 2026-12-28 12:00 - next up: window rows vs balcony slab
+
+Live: 0.4.76. Committed since: 3439b0f (window target size + equal margins, no window in the
+4.30-7.00 m shop-board band on the street face), ac501d2 (abstill: nudge only the camera).
+Gate: wincheck 152/0, tests 66/66, tdraw 709 draws / 1025 objects / 951162 prims.
+
+Seen in the review zoom (`/downloads/zoom_brick.png`): the balcony **chhajja** (the eyebrow at
+`slab_y + 2.05` in `_shop_balconies`-style block around line 2988) crosses the window row at
+mid-glass, and the slab at `slab_y = floor_h * fl + 0.06` sometimes lands inside a row too.
+
+Cause: window rows are centred in `usable_h = wsize.y - top - 1.00` (`_add_windows`, ~line 440),
+so they have no relationship to the floor lines the balconies use. Two independent rhythms.
+
+Fix to try: give `_add_windows` the floor count (`floors = maxi(1, int(round(wsize.y / 2.9)))`,
+same formula the balcony uses) and centre each row inside its own floor band:
+`y = floor_h * (r + 1) - 0.35` (window bottom then sits ~0.55 m above the floor line, which is
+where a real sill is). Then a slab on a floor line is always below the glass and the chhajja at
++2.05 sits above it. Verify with wincheck (count and place) and a straight-on still of a wall
+with a balcony; do not ship without the render.
