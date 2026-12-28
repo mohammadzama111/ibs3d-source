@@ -5856,6 +5856,30 @@ func _build_highway_props() -> void :
 		z2 -= 80.0
 
 
+func _prism_vc(st: SurfaceTool, c: Vector3, r: float, h: float, yaw: float, col: Color) -> void :
+	# A six-sided prism instead of a box: same vertex count order, but no flat top and no straight
+	# edges, which is what a bush silhouette needs. Bottom vertices darker than the top, so the
+	# clump has a shadowed base without a second material.
+	var b: = Basis(Vector3.UP, yaw)
+	var top: = col.lightened(0.10)
+	var bot: = col.darkened(0.18)
+	for k in range(6):
+		var a0: = TAU * float(k) / 6.0 + 0.26
+		var a1: = TAU * float(k + 1) / 6.0 + 0.26
+		var p0: = c + b * Vector3(cos(a0) * r, 0.0, sin(a0) * r)
+		var p1: = c + b * Vector3(cos(a1) * r, 0.0, sin(a1) * r)
+		var q0: = p0 + Vector3(0, h, 0)
+		var q1: = p1 + Vector3(0, h, 0)
+		for pair in [[p0, bot], [q1, top], [q0, top], [p0, bot], [p1, bot], [q1, top]]:
+			st.set_color(pair[1])
+			st.add_vertex(pair[0])
+		# top cap
+		var ctr: = c + Vector3(0, h, 0)
+		for pair in [[ctr, top], [q0, top], [q1, top]]:
+			st.set_color(pair[1])
+			st.add_vertex(pair[0])
+
+
 func _median_hedge() -> void :
 	# A 24 m highway has a median, and an Indian median is a jhaadi strip, not a painted line.
 	# Each clump is THREE offset boxes at different yaws and heights, not one: a single box reads as
@@ -5870,15 +5894,12 @@ func _median_hedge() -> void :
 	while z < 1400.0:
 		var run: = rng2.randf_range(1.4, 2.6)
 		var tall: = rng2.randf_range(0.55, 1.15)
-		var base: = Color(0.255, 0.305, 0.185).lerp(Color(0.335, 0.375, 0.215), rng2.randf())
-		for k in range(3):
-			var hh: = tall * rng2.randf_range(0.45, 0.75)
-			var ww: = rng2.randf_range(0.42, 0.70)
-			var off: = Vector3(rng2.randf_range( - 0.30, 0.30), hh * 0.5 + 0.02 + float(k) * tall * 0.22, 
-				rng2.randf_range( - 0.35, 0.35))
-			var tone: = base.darkened(0.16 - 0.08 * float(k))
-			_box_vc(st, Vector3(0, 0, z + run * 0.5) + off, Vector3(ww, hh, run * rng2.randf_range(0.6, 1.0)), 
-				Basis(Vector3.UP, rng2.randf_range(0.0, TAU)), tone)
+		var base: = Color(0.175, 0.215, 0.130).lerp(Color(0.245, 0.285, 0.160), rng2.randf())
+		var c0: = Vector3(rng2.randf_range( - 0.15, 0.15), 0.02, z + run * 0.5)
+		_prism_vc(st, c0, rng2.randf_range(0.45, 0.62), tall, rng2.randf_range(0.0, TAU), base)
+		_prism_vc(st, c0 + Vector3(rng2.randf_range( - 0.35, 0.35), tall * 0.55, rng2.randf_range( - 0.40, 0.40)), 
+			rng2.randf_range(0.28, 0.42), tall * rng2.randf_range(0.45, 0.70), rng2.randf_range(0.0, TAU), 
+			base.darkened(0.08))
 		z += run + rng2.randf_range(2.0, 4.2)
 	# a kerbed soil strip under the hedge, so the clumps do not float on asphalt
 	var kerb: = SurfaceTool.new()
