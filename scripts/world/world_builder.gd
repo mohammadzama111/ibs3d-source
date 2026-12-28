@@ -233,54 +233,149 @@ func batch_static_props() -> void :
 		doomed.append(mi)
 	if doomed.is_empty():
 		return
-	var made: = 0
+	# Per-cell per-material merge. Measured before writing this: the props arrive as 217 batches and
+	# 317 of the world's builtin draws carry under 2,000 triangles - one draw call for 56 triangles.
+	# A GLOBAL merge was measured too and it cost draw calls, because one mesh holding the whole
+	# city's AABB can never be culled. So the merge is per cell: the AABB stays cell-sized and the
+	# culling still works. Cell size from IBS_CELL (default 200 m) so both sizes can be measured.
+	var cell_s: = OS.get_environment("IBS_CELL")
+	var mcell: float = float(cell_s) if cell_s != "" else 200.0
+	var buckets: Dictionary = {}
 	for key in groups.keys():
 		var g: Dictionary = groups[key]
-		var entries: Array = g["entries"]
-		var buckets: Dictionary = {}
-		var mesh_coloured: = _mesh_has_colours(g["mesh"])
-		for e in entries:
+		var mesh0: Mesh = g["mesh"]
+		for e in g["entries"]:
 			var m: Material = e["mat"]
-			var bk: String
-			bk = _mat_sig(m)
+			var xf: Transform3D = e["xf"]
+			var ci: = Vector2i(floori(xf.origin.x / mcell), floori(xf.origin.z / mcell))
+			var sig: String = _mat_sig(m)
+			var bk: String = "%d_%d|%s" % [ci.x, ci.y, sig]
 			if not buckets.has(bk):
-				buckets[bk] = {"mat": m, "xf": [], "cols": []}
-			buckets[bk]["xf"].append(e["xf"])
-			buckets[bk]["cols"].append((m as StandardMaterial3D).albedo_color if bk.begins_with("colour") else Color.WHITE)
-		for bk in buckets.keys():
-			var b: Dictionary = buckets[bk]
-			var xforms: Array = b["xf"]
-			var mm: = MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			var use_col: = false
-			if use_col:
-				mm.use_colors = true
-			mm.mesh = g["mesh"]
-			mm.instance_count = xforms.size()
-			for i in range(xforms.size()):
-				mm.set_instance_transform(i, xforms[i])
-				if use_col:
-					mm.set_instance_color(i, b["cols"][i])
-			var mmi: = MultiMeshInstance3D.new()
-			mmi.name = "PropBatch%d" % made
-			made += 1
-			mmi.multimesh = mm
-			if use_col:
-				var shared: = (b["mat"] as StandardMaterial3D).duplicate() as StandardMaterial3D
-				shared.albedo_color = Color.WHITE
-				shared.vertex_color_use_as_albedo = true
-				mmi.material_override = shared
-			else:
-				mmi.material_override = b["mat"]
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			root.add_child(mmi)
+				buckets[bk] = {
+					"mat": m,
+					"centre": Vector3((float(ci.x) + 0.5) * mcell, 0.0, (float(ci.y) + 0.5) * mcell),
+					"entries": [],
+				}
+			buckets[bk]["entries"].append({"mesh": mesh0, "xf": xf})
+	var made: = 0
+	# Vertex-colour merge. Grouping by (cell, material signature) only got 944 props down to 197
+	# batches, because every prop carries its own tint and the tint IS the signature. Baking the tint
+	# into vertex colours lets every plain-coloured prop in a cell share ONE white material, so the
+	# cell becomes one draw. Measured baseline before this: draws=692 (avg of 10, +-24).
+	var vc_buckets: Dictionary = {}
+	var kept_buckets: Dictionary = {}
+	for bk in buckets.keys():
+		var b: Dictionary = buckets[bk]
+		var mat0: Material = b["mat"]
+		var plain: = mat0 is StandardMaterial3D
+		if plain:
+			var sm0: StandardMaterial3D = mat0
+			plain = sm0.albedo_color.a >= 0.999 and sm0.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm0.albedo_texture == null and not sm0.emission_enabled
+		if plain:
+			var cell_key: String = String(bk).split("|")[0]
+			if not vc_buckets.has(cell_key):
+				vc_buckets[cell_key] = {"centre": b["centre"], "items": []}
+			for e4 in b["entries"]:
+				vc_buckets[cell_key]["items"].append({
+					"mesh": e4["mesh"], "xf": e4["xf"],
+					"tint": (mat0 as StandardMaterial3D).albedo_color,
+					"rough": (mat0 as StandardMaterial3D).roughness,
+				})
+		else:
+			kept_buckets[bk] = b
+	var vc_mat: StandardMaterial3D = null
+	for ck in vc_buckets.keys():
+		var vb: Dictionary = vc_buckets[ck]
+		var centre2: Vector3 = vb["centre"]
+		var verts: = PackedVector3Array()
+		var norms: = PackedVector3Array()
+		var cols: = PackedColorArray()
+		var uvs: = PackedVector2Array()
+		var idx: = PackedInt32Array()
+		var base: = 0
+		var rough_sum: = 0.0
+		var rough_n: = 0
+		for it in vb["items"]:
+			var msh: Mesh = it["mesh"]
+			var xf2: Transform3D = it["xf"]
+			xf2.origin -= centre2
+			var arr: Array = msh.surface_get_arrays(0)
+			var v0: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var n0: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+			var i0: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var u0: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+			var tint: Color = it["tint"]
+			for vi in range(v0.size()):
+				verts.append(xf2 * v0[vi])
+				if n0.size() > vi:
+					norms.append((xf2.basis * n0[vi]).normalized())
+				else:
+					norms.append(Vector3.UP)
+				cols.append(tint)
+				if u0.size() > vi:
+					uvs.append(u0[vi])
+				else:
+					uvs.append(Vector2.ZERO)
+			for ii in range(i0.size()):
+				idx.append(base + i0[ii])
+			base += v0.size()
+			rough_sum += float(it["rough"])
+			rough_n += 1
+		if verts.is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		arrays[Mesh.ARRAY_COLOR] = cols
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = idx
+		var am: = ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if vc_mat == null:
+			vc_mat = StandardMaterial3D.new()
+			vc_mat.albedo_color = Color.WHITE
+			vc_mat.vertex_color_use_as_albedo = true
+			vc_mat.roughness = 0.9
+			vc_mat.cull_mode = BaseMaterial3D.CULL_BACK
+		var mi_new: = MeshInstance3D.new()
+		mi_new.name = "PropCell%d" % made
+		mi_new.mesh = am
+		mi_new.material_override = vc_mat
+		mi_new.position = centre2
+		mi_new.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(mi_new)
+		made += 1
+	for bk in kept_buckets.keys():
+		var b: Dictionary = kept_buckets[bk]
+		var centre: Vector3 = b["centre"]
+		var entries: Array = b["entries"]
+		var mat0: Material = b["mat"]
+		# transparent / vertex-coloured / non-standard materials keep the old per-mesh multimesh
+		var xforms: Array = []
+		for e3 in entries:
+			xforms.append(e3["xf"])
+		var mesh1: Mesh = entries[0]["mesh"]
+		var mm: = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh1
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i])
+		var mmi2: = MultiMeshInstance3D.new()
+		mmi2.name = "PropBatch%d" % made
+		made += 1
+		mmi2.multimesh = mm
+		mmi2.material_override = mat0
+		mmi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(mmi2)
 
 	for mi in doomed:
 		var par: Node = mi.get_parent()
 		if par != null:
 			par.remove_child(mi)
 		mi.queue_free()
-	print("BATCHED props=", doomed.size(), " groups=", made)
+	print("BATCHED props=%d groups=%d cell=%.0f buckets=%d" % [doomed.size(), made, mcell, buckets.size()])
 
 
 func _prepare_nature_tints() -> void :
