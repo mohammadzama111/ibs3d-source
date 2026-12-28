@@ -141,10 +141,17 @@ func _ready() -> void :
 		print("MERGECHECK mat %-22s nodes=%d" % [k, mcls[k]])
 	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
 	await RenderingServer.frame_post_draw
-	print("FRAMENOW draws=%d objects=%d prims=%d" % [
-		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
-		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
-		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	# average over frames: a single frame moved by +-24 draws between runs of the same build, which is
+	# exactly the size of the effect being measured.
+	var dsum: = 0.0
+	var osum: = 0.0
+	var psum: = 0.0
+	for i in range(10):
+		await get_tree().process_frame
+		dsum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		osum += Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
+		psum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	print("FRAMENOW draws=%.0f objects=%.0f prims=%.0f (avg of 10)" % [dsum / 10.0, osum / 10.0, psum / 10.0])
 	if OS.has_environment("IBS_NOPROBE"):
 		get_tree().quit()
 		return
