@@ -2982,7 +2982,10 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# The board panel is 0.18 deep, so its face is bz + 0.09: painted detail placed at bz + 0.03 was
 	# flush with the panel and never drew. Every overlay now sits 6 cm proud of the face.
 	var bfz: float = bz + side * 0.09
-	var ink2: Color = Color("#241f1a")
+	# Painted ink, not printer's black: a deep maroon on most boards and a dark green where the board
+	# is itself red, so the sign still separates from its paint. A row of equal black bars read as a
+	# redacted document; word groups with gaps and uneven heights read as a painted name.
+	var ink2: Color = Color("#1f3a24") if (bc.r > 0.6 and bc.r > bc.g and bc.r > bc.b) else Color("#4a1a1a")
 	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
 	_box_vc(shop_st, pos + Vector3(0, by - bh * 0.5 + 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
 	for sx2: float in [ - 1.0, 1.0]:
@@ -2992,15 +2995,24 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# faded lettering: three word-sized bars, lighter than the border, darker than the paint. It reads
 	# as a painted name at distance without a Label3D and without a draw call.
 	var ghost: Color = Color("#241f1a")
-	# Five short bars of different widths on one line read as words; three fat ones read as a stripe.
-	var gw: = [0.15, 0.20, 0.13, 0.18, 0.12]
-	var gx2: float = - w * 0.40
-	for gi2 in range(5):
-		var bw2: float = w * float(gw[gi2])
-		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.20, bfz), Vector3(bw2, 0.26, 0.12), Basis(), ghost)
-		gx2 += bw2 + w * 0.035
-	# the name line under it, thinner
-	_box_vc(shop_st, pos + Vector3(0, by - 0.26, bfz), Vector3(w * 0.5, 0.14, 0.12), Basis(), ghost)
+	# Three word groups with a real gap between them, each a different height, each hanging from a
+	# shirorekha the way Devanagari lettering does. Equal bars on one line read as a barcode.
+	var gspec: = [[0.23, 0.30, 1.05], [0.15, 0.19, 1.12], [0.26, 0.27, 1.04]]
+	var gtotal: float = 0.0
+	for sp in gspec:
+		gtotal += w * float(sp[0])
+	var ggap: float = maxf(0.06, (w * 0.84 - gtotal) * 0.5)
+	var gx2: float = - w * 0.42
+	for sp in gspec:
+		var bw2: float = w * float(sp[0])
+		var bh2: float = float(sp[1])
+		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.14, bfz), Vector3(bw2, bh2, 0.12), Basis(), ghost)
+		# the shirorekha: the line the letters hang from, a touch wider than the word
+		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.14 + bh2 * 0.5 + 0.035, bfz),
+			Vector3(bw2 * float(sp[2]), 0.06, 0.12), Basis(), ghost)
+		gx2 += bw2 + ggap
+	# the smaller line under it, one short word, off centre
+	_box_vc(shop_st, pos + Vector3( - w * 0.06, by - 0.30, bfz), Vector3(w * 0.34, 0.10, 0.12), Basis(), ghost)
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
 		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
