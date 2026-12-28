@@ -3142,10 +3142,23 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				_box_vc(st, pos + b * Vector3(bx + sxe2 * (bw * 0.42), slab_y + 1.62, face_sgn * (half + bd * 0.92)), 
 					Vector3(0.05, 0.9, 0.05), b, Color("#6f7579"))
 			var cloth_cols: = [Color("#d8d2c0"), Color("#b8452f"), Color("#3f6f9c"), Color("#c9a227"), Color("#7a8f5a")]
+			# The wire the clothes hang on. Without it three coloured boxes floated under the chhajja
+			# and read as flat cards, not laundry: nothing showed what held them up. Each piece now
+			# hangs from the wire, leans a few degrees, and is a different length.
+			var wire_y: float = slab_y + 1.52
+			var wx0: float = bx - bw * 0.42
+			var wlen: float = bw * 0.84
+			if OS.has_environment("IBS_LAUNDRY"):
+				print("LAUNDRY pos=(%.1f,%.1f) wire_y=%.2f face=%.0f half=%.1f bd=%.2f bw=%.2f" % [pos.x, pos.z, wire_y, face_sgn, half, bd, bw])
+			_box_vc(st, pos + b * Vector3(bx, wire_y, face_sgn * (half + bd * 0.92)), 
+				Vector3(wlen, 0.022, 0.022), b, Color("#4c5155"))
 			for ci2 in range(3):
-				var cx2: float = bx - bw * 0.28 + bw * 0.28 * float(ci2)
-				_box_vc(st, pos + b * Vector3(cx2, slab_y + 1.42, face_sgn * (half + bd * 0.92)), 
-					Vector3(bw * 0.16, rng.randf_range(0.35, 0.6), 0.03), b, cloth_cols[(idx + ci2) % cloth_cols.size()])
+				var cx2: float = wx0 + wlen * (0.22 + 0.28 * float(ci2))
+				var ch: float = rng.randf_range(0.42, 0.72)
+				var lean: float = rng.randf_range( - 4.0, 4.0)
+				var cbasis: Basis = b * Basis(Vector3.FORWARD, deg_to_rad(lean))
+				_box_vc(st, pos + cbasis * Vector3(cx2, wire_y - ch * 0.5 - 0.02, face_sgn * (half + bd * 0.92)), 
+					Vector3(bw * 0.17, ch, 0.028), cbasis, cloth_cols[(idx + ci2) % cloth_cols.size()])
 
 	# Per-building concrete tone. Two buildings side by side used to read as one wall because every
 	# concrete piece used the same #a49d8e; a small deterministic shift per building (never a random
