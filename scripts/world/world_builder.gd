@@ -1207,6 +1207,9 @@ func _ground_tone_at(x: float, z: float) -> Color :
 	var z0: = floorf((z + half) / step) * step - half
 	var fx: = clampf((x - x0) / step, 0.0, 1.0)
 	var fz: = clampf((z - z0) / step, 0.0, 1.0)
+	if OS.get_environment("IBS_GTDBG") != "":
+		if Vector2(x - ( - 785.0), z - 315.0).length() < 14.0:
+			print("GTONE ", x, ",", z, " -> ", _ground_tone(_gt_nb, _gt_nm, _gt_nw, x, z))
 	var c00: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0, z0)
 	var c10: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0 + step, z0)
 	var c01: = _ground_tone(_gt_nb, _gt_nm, _gt_nw, x0, z0 + step)
@@ -2764,6 +2767,12 @@ func _build_village() -> void :
 	if OS.get_environment("IBS_RUTRED") != "":
 		rut_mat = _mat(Color("#ff0000"), 0.0, 1.0)
 	var lane_mats: Array = [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_ground_blend, rut_mat]
+	if OS.get_environment("IBS_LANEBANDS") != "":
+		# band 0 red, 1 green, 2 blue, 3 yellow, 4 magenta: one shot says which band a bad patch
+		# belongs to instead of guessing from tone
+		lane_mats = [_mat(Color("#ff0000"), 0.0, 1.0), _mat(Color("#00ff00"), 0.0, 1.0), 
+			_mat(Color("#0000ff"), 0.0, 1.0), _mat(Color("#ffff00"), 0.0, 1.0), 
+			_mat(Color("#ff00ff"), 0.0, 1.0)]
 	for b3 in range(5):
 		var lst2: SurfaceTool = lanes[b3]
 		var lmesh: = lst2.commit()
@@ -4574,7 +4583,7 @@ func _village_lanes(lanes: Array, pads: Array) -> void :
 		# stop at the chowk rim: lanes that ran into the middle all overlapped there, and that pile of
 		# coplanar quads is what made the junction look stepped
 		var cdir: = Vector3(chowk.x - a.x, 0.0, chowk.z - a.z).normalized()
-		_lane_soft(lanes, a, chowk - cdir * 12.2, rng.randf_range(1.5, 2.1), ly, i)
+		_lane_soft(lanes, a, chowk - cdir * 10.5, rng.randf_range(1.5, 2.1), ly, i)
 	# the chowk itself: a packed-earth circle where the lanes meet
 	# The chowk has to be the top surface at the junction. At y + 0.012 it was BELOW the highest
 	# lanes (y + 0.018), so wherever 20 lanes converge their strips and their dark rims poked
@@ -4595,14 +4604,13 @@ func _village_lanes(lanes: Array, pads: Array) -> void :
 		_tri_flat(lanes[2], i0, i1, m1, y2)
 		_tri_flat(lanes[2], i0, m1, m0, y2)
 		var wv: = Color(1, 1, 1)
-		# No grass fade ring round the junction. Twenty lanes arrive here, so every ring laid round
-		# the chowk stacked on the lane bands and the pile rendered as a dark band round the edge -
-		# that band was the black mass. The rim tone fills the outer ring instead, so the disc's
-		# edge is the same mitti as the lanes that meet it.
-		# Filling that ring with the rim tone instead made it worse (1483 -> 3969 dark pixels):
-		# any ring drawn at this radius renders dark, so the ring is left out until the reason is
-		# known. The thin line that remains is the 1.2 cm step between the disc and the lanes.
-		pass
+		# Left as it was: removing this ring or filling it with the rim tone both made the junction
+		# read WORSE on screen (a thin black arc round the whole chowk instead of one dark patch),
+		# so the change was reverted rather than shipped. The cause is still open; see the commit.
+		_tri_uv(lanes[3], m0, m1, o1, y2, _ground_tone_at(m0.x, m0.z), _ground_tone_at(m1.x, m1.z), 
+			_ground_tone_at(o1.x, o1.z))
+		_tri_uv(lanes[3], m0, o1, o0, y2, _ground_tone_at(m0.x, m0.z), _ground_tone_at(o1.x, o1.z), 
+			_ground_tone_at(o0.x, o0.z))
 	# each house aangan is a soft packed-earth patch, not a slab
 	for p in range(pads.size()):
 		var pc: Vector3 = pads[p]
