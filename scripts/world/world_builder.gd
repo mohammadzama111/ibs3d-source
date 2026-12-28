@@ -6326,6 +6326,9 @@ func _build_mountain_props() -> void :
 	var pts: = _sample_polyline(road["points"], 12.0)
 	var par_st: = SurfaceTool.new()
 	par_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wall_pts: Array = []
+	var wall_gnd: = PackedFloat32Array()
+	var wall_top: = PackedFloat32Array()
 	for i in range(1, pts.size() - 1):
 		var p: = pts[i]
 		var dir: = (pts[i + 1] - pts[i - 1])
@@ -6344,8 +6347,10 @@ func _build_mountain_props() -> void :
 
 		# A wall every 24 m with 17 m of nothing between the pieces is not a parapet, it is a row
 		# of slabs. One 13.2 m segment per 12 m sample: continuous, overlapping, no gaps.
-		var pw: = Vector3(p.x, p.y, p.z) + down * 6.0
-		_parapet_box(par_st, pw, yaw, WorldLayout.mountain_height(pw.x, pw.z))
+		var pw: = Vector3(p.x, p.y, p.z) + down * 5.6
+		wall_pts.append(pw)
+		wall_gnd.append(WorldLayout.mountain_height(pw.x, pw.z))
+		wall_top.append(p.y + 0.72)
 
 		if i % 4 == 1:
 			# terrain height, not road height: 9 m out on a slope the two are metres apart and the
@@ -6390,7 +6395,13 @@ func _build_mountain_props() -> void :
 			_place_model(KENNEY + "nature/rock_largeA.glb",
 				Vector3(ax, WorldLayout.mountain_height(ax, az) - rs3 * 0.45, az),
 				rng.randf_range(0, 360), Vector3(rs3, rs3 * 0.85, rs3))
-	_finish_surface(par_st, _mat(Color("#b9b6ae"), 0.0, 0.9), "GhatParapet")
+	_ghat_wall(par_st, wall_pts, wall_gnd, wall_top)
+	# Dust-grey stone, not white. The first version was #b9b6ae at roughness 0.9 and it read as
+	# white plastic: the brightest thing in the frame on a hillside of mitti and scrub.
+	if OS.get_environment("IBS_PARARED") != "":
+		_finish_surface(par_st, _mat(Color(1.0, 0.0, 0.0), 0.0, 1.0), "GhatParapet")
+	else:
+		_finish_surface(par_st, mat_vc, "GhatParapet")
 	# the tarmac on a hill road is never bare at its edge: tufts of grass push through the
 	# shoulder and brush leans in. Without this the ghat reads as a grey ribbon on a bald slope.
 	var cover_pts: = _sample_polyline(road["points"], 4.0)
@@ -6523,17 +6534,53 @@ func _post(pos: Vector3, yaw_deg: float) -> void :
 	root.add_child(mi)
 
 
-func _parapet_box(st: SurfaceTool, pos: Vector3, yaw_deg: float, ground_y: float) -> void :
-	# The wall must run ALONG the road. Rotating the box by the road yaw alone points its X axis
-	# ACROSS the road, so every parapet was a 7 m plank sticking out over the valley - that is the
-	# floating grey slab on the ghat edge. yaw - 90 puts the long axis along the carriageway.
-	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg - 90.0))
-	# and it has to reach the ground it stands on: 6 m out on a valley side the terrain is already
-	# a metre or two below the road, so a fixed 0.9 m box hung in the air there.
-	var top: float = 0.95
-	var bot: float = minf(ground_y - pos.y, 0.0) - 0.35
-	var h: float = top - bot
-	_box_mesh(st, pos + Vector3(0, bot + h * 0.5, 0), Vector3(13.2, h, 0.34), b)
+func _quad_out(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, col: Color = Color(1, 1, 1)) -> void :
+	# _wind3 only fixes flat (XZ) faces; a vertical face keeps whatever order it was handed, so the
+	# order is chosen here against the direction the face has to look at.
+	var q: Array = [a, b, c, d]
+	if (b - a).cross(c - a).dot(out) < 0.0:
+		q = [d, c, b, a]
+	for v in [q[0], q[1], q[2], q[0], q[2], q[3]]:
+		st.set_uv(Vector2.ZERO)
+		st.set_color(col)
+		st.add_vertex(v)
+
+
+func _ghat_wall(st: SurfaceTool, pts: Array, gnd: PackedFloat32Array, top: PackedFloat32Array) -> void :
+	# One continuous wall along the valley edge. The boxes it replaces showed a joint every 12 m and
+	# stepped outward wherever the road curved, which read as white fence panels, not a parapet.
+	# 0.34 m thick, top 0.72 m above the carriageway (shoulder height on a bike, not eye height),
+	# base reaching the ground it stands on.
+	var half: = 0.17
+	for i in range(pts.size() - 1):
+		var p0: Vector3 = pts[i]
+		var p1: Vector3 = pts[i + 1]
+		var d: = p1 - p0
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		d = d.normalized()
+		var n: = Vector3( - d.z, 0.0, d.x)
+		var b0: float = minf(gnd[i], p0.y) - 0.35
+		var b1: float = minf(gnd[i + 1], p1.y) - 0.35
+		var t0: float = top[i]
+		var t1: float = top[i + 1]
+		# The road side of the wall is the one a rider sees, so it is a shade lighter than the back,
+		# and the top cap is lighter still: a single flat tone on a 0.7 m band reads as a painted
+		# stripe, whatever colour it is. That is why the first grey version disappeared into the mitti.
+		for sgn: float in [ - 1.0, 1.0]:
+			var a0: = p0 + n * sgn * half
+			var a1: = p1 + n * sgn * half
+			var fcol: = Color(0.255, 0.243, 0.216) if sgn < 0.0 else Color(0.205, 0.196, 0.175)
+			_quad_out(st, Vector3(a0.x, b0, a0.z), Vector3(a1.x, b1, a1.z), 
+				Vector3(a1.x, t1, a1.z), Vector3(a0.x, t0, a0.z), n * sgn, fcol)
+		var c0: = p0 - n * half
+		var c1: = p1 - n * half
+		var e0: = p0 + n * half
+		var e1: = p1 + n * half
+		_quad_out(st, Vector3(c0.x, t0, c0.z), Vector3(c1.x, t1, c1.z), 
+			Vector3(e1.x, t1, e1.z), Vector3(e0.x, t0, e0.z), Vector3.UP, 
+			Color(0.400, 0.384, 0.348))
 
 
 func _viewpoint(pos: Vector3) -> void :
@@ -6942,6 +6989,8 @@ func _build_coins() -> void :
 			var idx: = r.randi_range(0, pts.size() - 1)
 			var p: = pts[idx]
 			coin_spawns.append(Vector3(p.x, p.y + 1.0, p.z))
+			if OS.get_environment("IBS_COINDBG") != "" and p.z < -900.0:
+				print("COIN ", Vector3(p.x, p.y + 1.0, p.z), " road_y ", p.y)
 
 
 func _build_boundary() -> void :
