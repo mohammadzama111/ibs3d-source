@@ -2961,12 +2961,25 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# name must be at least 20 px tall in a 1280 px frame. 20 px at 15 m with a 70 deg fov is a glyph
 	# of 0.33 m, a 2.7:1 split puts the big word at 1.07 m, and with margins that is a 2.30 m board.
 	# Indian bazaar boards do cover the shopfront like this; a 1.16 m strip was a nameplate, not a sign.
-	var bh: float = 2.70
-	var by: float = 4.30
+	var bh: float = 2.35
+	var by: float = 4.10
 	if OS.get_environment("IBS_SHOPPROBE") != "" and _shop_label_count < 4:
 		# board centre and its outward normal, so a still camera can stand in front of a real shop
 		print("SHOPPROBE p=", pos + Vector3(0, by, zf + side * 0.2), " n=", Vector3(0, 0, side), " kind=", kind, " name=", _shop_name(idx))
-	_box_vc(shop_st, pos + Vector3(0, by, zf), Vector3(w + 0.5, bh, 0.18), Basis(), bc)
+	# The board stood at the same depth as the building's floor ledge and a beam crossed the sign from
+	# a rider's eye height. It now hangs 0.16 m proud of the wall, in front of the ledge.
+	var bz: float = zf + side * 0.16
+	_box_vc(shop_st, pos + Vector3(0, by, bz), Vector3(w + 0.5, bh, 0.18), Basis(), bc)
+	# Every board carries a painted border and a stripe band. Shops far from the centre get no lettering
+	# (labels are a draw call each), and a bare painted panel read as a blank wall; this costs no extra
+	# draw call because it is the same vertex-coloured mesh as the rest of the frontage.
+	var ink2: Color = Color("#fbf7ef") if bc.get_luminance() < 0.55 else Color("#22201c")
+	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.07, bz + side * 0.02), Vector3(w + 0.4, 0.09, 0.16), Basis(), ink2)
+	_box_vc(shop_st, pos + Vector3(0, by - bh * 0.5 + 0.07, bz + side * 0.02), Vector3(w + 0.4, 0.09, 0.16), Basis(), ink2)
+	for sx2: float in [ - 1.0, 1.0]:
+		_box_vc(shop_st, pos + Vector3(sx2 * (w * 0.5 + 0.17), by, bz + side * 0.02), Vector3(0.09, bh - 0.1, 0.16), Basis(), ink2)
+	# a second, thinner band: the double rule most Indian boards use above and below the lettering
+	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.20, bz + side * 0.03), Vector3(w + 0.2, 0.035, 0.14), Basis(), ink2.darkened(0.15))
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
 		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
@@ -2974,7 +2987,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		# label below. The glow used to sit at zf - side * 0.12, i.e. INSIDE the building behind the
 		# painted board, which is why it never showed on screen (a magenta probe found zero magenta
 		# pixels anywhere in the frame). It belongs on the street face, same offset as the label.
-		var gz: float = zf + side * 0.12
+		var gz: float = zf + side * 0.28
 		# tinted with the board's own paint, lifted towards white: a cream panel on every shop made
 		# the whole bazaar one colour at night.
 		var glow_col: Color = bc.lightened(0.55)
@@ -3032,7 +3045,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		big.modulate = ink
 		big.outline_size = 0
 		big.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		big.position = pos + Vector3(0, by + 0.46, zf + side * 0.12)
+		big.position = pos + Vector3(0, by + 0.36, zf + side * 0.30)
 		big.rotation.y = 0.0 if side > 0.0 else PI
 		root.add_child(big)
 		if two.size() > 1:
@@ -3047,7 +3060,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 			small.outline_size = 0
 			small.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 			# the awning covers the board from about 3.3 m up, so the name line sits just above it
-			small.position = pos + Vector3(0, by - 0.22, zf + side * 0.12)
+			small.position = pos + Vector3(0, by - 0.30, zf + side * 0.30)
 			small.rotation.y = 0.0 if side > 0.0 else PI
 			root.add_child(small)
 
