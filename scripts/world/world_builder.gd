@@ -1305,6 +1305,7 @@ func _mountain_road_pts() -> PackedVector3Array:
 # road's own height and blend back to the hill over 11 m, so the face stands in the open and the join
 # is a slope, not a seam.
 var _ghat_bench_pts: PackedVector3Array = PackedVector3Array()
+var _ghat_buckets: Dictionary = {}
 # +1 where the hill rises on the left of travel, -1 where it rises on the right: the bank belongs
 # on the uphill side only. Raising ground on the valley side too walled the road in on the wrong
 # side and buried the drop.
@@ -1331,6 +1332,22 @@ func _ghat_bench_pts_build() -> void :
 				var hl: = WorldLayout.mountain_height(p.x + lf.x * 12.0, p.z + lf.z * 12.0)
 				var hr: = WorldLayout.mountain_height(p.x - lf.x * 12.0, p.z - lf.z * 12.0)
 				_ghat_bench_sg.append(1.0 if hl >= hr else - 1.0)
+			# Every corridor query used to test all 260 road samples, and the corridor mesh asks
+			# ~24,000 times: that alone was 50 s of world build. Bucket the samples by 32 m so a
+			# query only sees the ones that can possibly be nearest (registered out to 60 m, the
+			# reach of the valley drop).
+			for i in range(_ghat_bench_pts.size()):
+				var bp: Vector3 = _ghat_bench_pts[i]
+				var bx0: int = int(floor((bp.x - 60.0) / 32.0))
+				var bx1: int = int(floor((bp.x + 60.0) / 32.0))
+				var bz0: int = int(floor((bp.z - 60.0) / 32.0))
+				var bz1: int = int(floor((bp.z + 60.0) / 32.0))
+				for bx in range(bx0, bx1 + 1):
+					for bz in range(bz0, bz1 + 1):
+						var key: int = bx * 100003 + bz
+						if not _ghat_buckets.has(key):
+							_ghat_buckets[key] = []
+						_ghat_buckets[key].append(i)
 			return
 
 # returns the road height where the corridor is, blended with the hill height outside it
@@ -1348,7 +1365,13 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# normals vary like ground.
 	var flat_r: = 5.6
 	var blend_r: = 11.0
-	for i in range(_ghat_bench_pts.size() - 1):
+	var bkey: int = int(floor(x / 32.0)) * 100003 + int(floor(z / 32.0))
+	var cand: Array = _ghat_buckets.get(bkey, [])
+	if cand.is_empty():
+		return hill_y
+	for i in cand:
+		if i + 1 >= _ghat_bench_pts.size():
+			continue
 		var a: Vector3 = _ghat_bench_pts[i]
 		var b: Vector3 = _ghat_bench_pts[i + 1]
 		var ax: = b.x - a.x
@@ -1404,9 +1427,48 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
 	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
 	# normal up without opening a gap under the cut face.
-	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37)
+	# the road sits only 0.25 m above this surface, and 0.22 m of bump brought the two within 3 cm:
+	# at distance the depth buffer lost and grey terrain patches showed through the asphalt. Keep the
+	# unevenness off the carriageway and let it in past the verge.
+	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37) * clampf((d - 6.0) / 4.0, 0.0, 1.0)
 	var out: = mixed + bump
 	return out
+
+
+func _cell_near_road(c: Vector3, r: float) -> bool :
+	# cheap squared-distance test against the sampled road, with an axis early-out so the cells far
+	# from the road cost almost nothing
+	var r2: = r * r
+	for p in _ghat_bench_pts:
+		var dx: = c.x - p.x
+		if dx > r or dx < - r:
+			continue
+		var dz: = c.z - p.z
+		if dz > r or dz < - r:
+			continue
+		if dx * dx + dz * dz < r2:
+			return true
+	return false
+
+
+func _corr_pt(p00: Vector3, p10: Vector3, p01: Vector3, p11: Vector3, u: float, v: float) -> Vector3 :
+	var x: float = lerpf(lerpf(p00.x, p10.x, u), lerpf(p01.x, p11.x, u), v)
+	var z: float = lerpf(lerpf(p00.z, p10.z, u), lerpf(p01.z, p11.z, u), v)
+	var hy: = _ghat_bench_height(x, z, WorldLayout.mountain_height(x, z))
+	return Vector3(x, hy, z)
+
+
+func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void :
+	# the grid winding left faces pointing down; order each triangle so its normal points up
+	var n: = (b - a).cross(c - a)
+	if n.y < 0.0:
+		var t: = b
+		b = c
+		c = t
+	for v in [a, b, c]:
+		st.set_color(_mountain_tone(v))
+		st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
+		st.add_vertex(v)
 
 
 func _mountain_tone(v: Vector3) -> Color :
@@ -1472,6 +1534,19 @@ func _build_mountain() -> void :
 			hy = _ghat_bench_height(x, z, hy)
 			row.append(Vector3(x, hy, z))
 		grid.append(row)
+	# mark the cells within 42 m of the ghat road once, instead of testing every cell against every
+	# road point
+	var dxc: float = (x_max - x_min) / float(nx)
+	var dzc: float = (z_max - z_min) / float(nz)
+	var near_cells: = {}
+	for p in _ghat_bench_pts:
+		var i0: int = clampi(int((p.x - 42.0 - x_min) / dxc), 0, nx - 1)
+		var i1: int = clampi(int((p.x + 42.0 - x_min) / dxc), 0, nx - 1)
+		var j0: int = clampi(int((p.z - 42.0 - z_min) / dzc), 0, nz - 1)
+		var j1: int = clampi(int((p.z + 42.0 - z_min) / dzc), 0, nz - 1)
+		for ii in range(i0, i1 + 1):
+			for jj in range(j0, j1 + 1):
+				near_cells[ii * 4096 + jj] = true
 	for i in range(nx):
 		for j in range(nz):
 			var p00: Vector3 = grid[i][j]
@@ -1479,10 +1554,33 @@ func _build_mountain() -> void :
 			var p11: Vector3 = grid[i + 1][j + 1]
 			var p01: Vector3 = grid[i][j + 1]
 
-			for tri in [[p00, p11, p10], [p00, p01, p11]]:
-				# the grid winding left every face pointing DOWN, so the whole mountain was lit only by
-				# ambient and rendered as one flat pale grey no matter what colour the vertex data held.
-				# Order each triangle so its normal points up before it is committed.
+			# A 12.7 m cell cannot carry a 2 m bench or a valley lip: it can only draw a straight
+			# line between two far-apart samples, which is why every verge read as a flat pad. The
+			# whole map stays at 12.7 m (a 3 GB phone cannot afford more); only the cells within
+			# 42 m of the ghat road are subdivided, to about 4 m.
+			if near_cells.has(i * 4096 + j):
+				var sub: int = 3
+				# build the corner grid once per cell: 16 sub-quads share 25 corners, and every corner
+				# costs a _ghat_bench_height call (260 road points), so this is the difference between
+				# a 50 s world build and a 15 s one.
+				var cg: Array = []
+				for su in range(sub + 1):
+					var cr: Array = []
+					for sv in range(sub + 1):
+						cr.append(_corr_pt(p00, p10, p01, p11, float(su) / float(sub), float(sv) / float(sub)))
+					cg.append(cr)
+				for su in range(sub):
+					for sv in range(sub):
+						var q00: Vector3 = cg[su][sv]
+						var q10: Vector3 = cg[su + 1][sv]
+						var q11: Vector3 = cg[su + 1][sv + 1]
+						var q01: Vector3 = cg[su][sv + 1]
+						_emit_up_tri(st, q00, q11, q10)
+						_emit_up_tri(st, q00, q01, q11)
+				continue
+			_emit_up_tri(st, p00, p11, p10)
+			_emit_up_tri(st, p00, p01, p11)
+			for tri in []:
 				var ta: Vector3 = tri[0]
 				var tb: Vector3 = tri[1]
 				var tc: Vector3 = tri[2]
