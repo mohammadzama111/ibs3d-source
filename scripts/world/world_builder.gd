@@ -6546,12 +6546,29 @@ func _ghat_rock_cut() -> void :
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
+	# SurfaceTool refuses set_uv once its vertex format is fixed (that aborted the whole surface
+	# with "Invalid array format"), so give the finished surface its UVs here instead: 2.5 m per
+	# 256x256 tile, measured in world metres so the tile never stretches with the face.
+	var arr: = mesh.surface_get_arrays(0)
+	var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uvs: = PackedVector2Array()
+	uvs.resize(vv.size())
+	for i in range(vv.size()):
+		uvs[i] = Vector2((vv[i].x * 0.8 + vv[i].z * 0.6) / 2.5, vv[i].y / 2.5)
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	var rmesh: = ArrayMesh.new()
+	rmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh = rmesh
 	var cut_col: = Color("#93867a")
 	if OS.get_environment("IBS_CUTRED") == "1":
 		cut_col = Color(1.0, 0.0, 0.0)
 	var mat: = _mat(cut_col, 0.0, 0.95)
 	mat.albedo_color = Color(1.0, 1.0, 1.0)
 	mat.vertex_color_use_as_albedo = true
+	var rocktex: = load("res://assets/tex/rock_tile_256.png")
+	if rocktex != null:
+		mat.albedo_texture = rocktex
+		print("CUTDBG tex loaded ", rocktex.get_width(), "x", rocktex.get_height())
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		var ab: = mesh.get_aabb()
