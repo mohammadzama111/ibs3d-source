@@ -260,7 +260,8 @@ func _panel_base(title_text: String) -> VBoxContainer:
 	var more: = UITheme.dim_label("SCROLL FOR MORE  v", 16, UITheme.ACCENT)
 	more.name = "ScrollHint"
 	more.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	more.position = Vector2( - 260, - 26)
+	# kept off the very edge: a phone navigation bar can sit over the bottom few pixels
+	more.position = Vector2( - 260, - 44)
 	more.size = Vector2(220, 20)
 	more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_panel.add_child(more)

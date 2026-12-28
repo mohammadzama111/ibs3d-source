@@ -3231,10 +3231,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				_box_vc(st, pos + b * Vector3(ax0 + sxe4 * 0.38, ay - 0.30, az0 - sgn * 0.12), 
 					Vector3(0.05, 0.24, 0.05), b, Color("#6f7579"))
 			# louvres: five thin slats across the face, slightly proud of it
-			for li in range(5):
-				var ly: float = ay - 0.22 + 0.11 * float(li)
+			for li in range(6):
+				var ly: float = ay - 0.24 + 0.082 * float(li)
 				_box_vc(st, pos + b * Vector3(ax0, ly, az0 + sgn * 0.27), 
-					Vector3(0.78, 0.035, 0.03), b, Color("#9aa1a4"))
+					Vector3(0.78, 0.045, 0.035), b, Color("#6d7478"))
 			# drain pipe down the wall from the low corner, with a small elbow into the unit
 			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 0.36, az0 + sgn * 0.10), 
 				Vector3(0.05, 0.14, 0.05), b, Color("#d8d8d2"))
