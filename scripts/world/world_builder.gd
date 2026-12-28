@@ -941,7 +941,7 @@ func _build_environment() -> void :
 	sun.rotation_degrees = Vector3(-54, -35, 0)
 	sun.light_energy = 0.82
 	sun.light_color = Color("#fff3e0")
-	sun.shadow_enabled = bool(quality.get("shadows", true))
+	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == ""
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = float(quality.get("shadow_dist", 80.0))
 	sun.shadow_bias = 0.04
@@ -1874,8 +1874,9 @@ func _build_city() -> void :
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),
 			# so each building also drops a plain box that renders ONLY into the shadow map. Twelve
 			# triangles per building, no colour pass cost, and the street finally gets a shadow.
-			_bld_shadow.append(Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_b)).scaled(
-				Vector3(foot * 0.94, mh, foot * 0.94)), Vector3(px, 0.05 + mh * 0.5, pz)))
+			if OS.get_environment("IBS_NOSHADOWPROXY") == "":
+				_bld_shadow.append(Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_b)).scaled(
+					Vector3(foot * 0.94, mh, foot * 0.94)), Vector3(px, 0.05 + mh * 0.5, pz)))
 			# shop awning and shop front on the street side of the block
 			if rng.randf() < 0.62:
 				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side)
@@ -3172,7 +3173,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# as a chamfer from the road without cutting the model.
 	var pil_top: float = top - 0.45
 	var pil_bot: float = 5.2
-	if pil_top - pil_bot > 1.0:
+	if pil_top - pil_bot > 1.0 and OS.get_environment("IBS_NOPILASTER") == "":
 		var pil_h: float = pil_top - pil_bot
 		var pil_y: float = (pil_top + pil_bot) * 0.5
 		for sx3: float in [ - 1.0, 1.0]:
