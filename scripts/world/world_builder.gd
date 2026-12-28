@@ -881,8 +881,10 @@ func _apply_grass_texture(m: StandardMaterial3D) -> void :
 			var fy: = float(y)
 			var a: = _tile_noise(n, fx, fy)
 			var b: = _tile_noise(n2, fx, fy)
-			var c: = Color(0.30, 0.40, 0.21).lerp(Color(0.24, 0.33, 0.16), a)
-			c = c.lerp(Color(0.40, 0.41, 0.25), pow(b, 3.0) * 0.50)
+			# khaki, not lawn: the tile itself was a saturated green, and multiplying a green tile by
+			# a green tint can only ever give green. Dry grass reads as yellow-green with brown in it.
+			var c: = Color(0.38, 0.40, 0.21).lerp(Color(0.30, 0.31, 0.17), a)
+			c = c.lerp(Color(0.50, 0.44, 0.24), pow(b, 3.0) * 0.60)
 			if b > 0.60:
 				c = c.darkened(0.16)
 			img.set_pixel(x, y, c)
@@ -1032,8 +1034,9 @@ func _build_environment() -> void :
 	env.tonemap_exposure = 0.78
 	env.fog_enabled = bool(quality.get("fog", true))
 	env.fog_light_color = Color("#8fa4b8")
-	env.fog_density = float(quality.get("fog_density", 0.0018))
-	env.fog_sky_affect = 0.35
+	env.fog_density = float(quality.get("fog_density", 0.0055))
+	env.fog_light_color = Color("#a9b6c0")
+	env.fog_sky_affect = 0.55
 	env.glow_enabled = false
 	we.environment = env
 	self.env = env
@@ -1135,14 +1138,20 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	var a: = n_broad.get_noise_2d(x, z) * 0.5 + 0.5
 	var b: = n_mid.get_noise_2d(x, z) * 0.5 + 0.5
 	var w: = n_worn.get_noise_2d(x, z) * 0.5 + 0.5
-	var c: = Color(0.80, 0.82, 0.78)
-	c = c.lerp(Color(1.14, 1.02, 0.70), clampf((a - 0.38) * 2.2, 0.0, 1.0))
-	c = c.lerp(Color(0.60, 0.76, 0.56), clampf((0.48 - a) * 2.0, 0.0, 1.0))
-	var k: = 0.70 + b * 0.52
+	# UP ka maidan lawn nahi hai: dhool bhara, patchy, peela-hara, aur jagah-jagah mitti khuli. The
+	# base was a neutral 0.80/0.82/0.78 multiplied into a green tile, which came out neon.
+	var c: = Color(0.88, 0.85, 0.72)
+	c = c.lerp(Color(1.18, 1.03, 0.64), clampf((a - 0.34) * 2.6, 0.0, 1.0))
+	c = c.lerp(Color(0.68, 0.77, 0.60), clampf((0.44 - a) * 1.5, 0.0, 1.0))
+	var k: = 0.74 + b * 0.44
 	c = Color(c.r * k, c.g * k, c.b * k, 1.0)
-	if w > 0.56:
-		var t: = clampf((w - 0.56) * 2.8, 0.0, 1.0) * 0.65
-		c = c.lerp(Color(0.72, 0.66, 0.55, 1.0), t)
+	# bare soil: bigger, browner patches, and a second softer ring round each of them
+	if w > 0.50:
+		var t: = clampf((w - 0.50) * 2.4, 0.0, 1.0) * 0.80
+		c = c.lerp(Color(0.70, 0.61, 0.47, 1.0), t)
+	elif w > 0.42:
+		var t2: = clampf((w - 0.42) * 3.0, 0.0, 1.0) * 0.35
+		c = c.lerp(Color(0.86, 0.80, 0.62, 1.0), t2)
 	return c
 
 
@@ -1384,6 +1393,20 @@ func _build_roads() -> void :
 			if kind == "village" and surface == "concrete":
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
 				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026)
+				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
+				# knee high, half in the mitti patti. Sized against the 1.80 m reference.
+				for si in range(1, samples.size() - 1, 3):
+					if rng.randf() > 0.55:
+						continue
+					var pd: Vector3 = samples[si + 1] - samples[si - 1]
+					pd.y = 0.0
+					if pd.length() < 0.01:
+						continue
+					pd = pd.normalized()
+					var pn: = Vector3( - pd.z, 0.0, pd.x)
+					var sgn: float = 1.0 if rng.randf() < 0.5 else - 1.0
+					_heap(dirt_st, samples[si] + pn * sgn * (float(road["width"]) * 0.5 + 0.95), 
+						rng.randf_range(0.55, 0.85), rng.randf_range(0.38, 0.55))
 			if kind == "city" or kind == "ring" or kind == "industrial":
 				# 4.2 m: the strip a pedestrian actually walks on. At 1.5 m the paving stopped at the
 				# kerb and everything between it and the block edge was grass - the "footpath is
@@ -1416,6 +1439,17 @@ func _build_roads() -> void :
 	_finish_surface(road_mid_st, mat_lane_mid, "RoadDirtMid")
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
+
+
+func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
+	# A heap of soil or bhusa at the road edge: three shrinking slabs, each turned a little, which
+	# reads as a loose heap at 10 m without a cone mesh. Knee high on a 1.80 m person.
+	var col: = Color("#8a7350")
+	for k in range(3):
+		var t: float = float(k) / 3.0
+		var rr: float = r * (1.0 - t * 0.5)
+		_box_vc(st, c + Vector3(0, h * (0.16 + 0.30 * float(k)), 0), Vector3(rr * 2.0, h * 0.42, rr * 1.7), 
+			Basis(Vector3.UP, rng.randf_range(0.0, TAU)), col.darkened(0.05 * float(k)))
 
 
 func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :

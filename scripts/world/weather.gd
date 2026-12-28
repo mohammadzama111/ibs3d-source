@@ -16,7 +16,7 @@ var time_to_change: = 95.0
 var wet: = false
 
 var rain_particles: CPUParticles3D
-var fog_density_base: = 0.0018
+var fog_density_base: = 0.0034
 var env: Environment
 var bike: PlayerBike
 var player: Node3D
@@ -31,7 +31,7 @@ var _rng: = RandomNumberGenerator.new()
 func setup(environment: Environment, follow: Node3D, quality: Dictionary) -> void :
 	env = environment
 	player = follow
-	fog_density_base = float(quality.get("fog_density", 0.0018))
+	fog_density_base = float(quality.get("fog_density", 0.0034))
 	_rng.seed = 4242
 	_build_rain(int(quality.get("rain", 400)))
 	_pick_next(true)
