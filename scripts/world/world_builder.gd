@@ -5149,8 +5149,31 @@ func _build_scatter() -> void :
 		for i in range(160):
 			var a: = rng.randf_range(0, TAU)
 			var r: = rng.randf_range(60.0, 900.0)
-			_place_model(grass_path, Vector3(cos(a) * r, 0, sin(a) * r), rng.randf_range(0, 360), 
+			var gp: = Vector3(cos(a) * r, 0, sin(a) * r)
+			# The scatter was random over the whole map, so a bush could land in the middle of a road:
+			# one was standing on the asphalt in front of the camera. Grass belongs off the carriageway
+			# and off the footpath, so anything within 2 m of a road centre line's edge is dropped.
+			if _on_road(gp, 2.0):
+				continue
+			_place_model(grass_path, gp, rng.randf_range(0, 360), 
 				Vector3(1.2, 0.9, 1.2))
+
+
+func _on_road(p: Vector3, margin: float) -> bool :
+	# true when p is within margin of a road's edge. road_rects holds each road's centre line samples
+	# and its width, so this is a point-to-segment distance on every segment of every road.
+	for r in road_rects:
+		var pts: Array = r["points"]
+		var hw: float = float(r["width"]) * 0.5 + margin
+		for i in range(pts.size() - 1):
+			var a: Vector3 = pts[i]
+			var b2: Vector3 = pts[i + 1]
+			var ab: = Vector2(b2.x - a.x, b2.z - a.z)
+			var ap: = Vector2(p.x - a.x, p.z - a.z)
+			var t: float = clampf(ap.dot(ab) / maxf(0.0001, ab.length_squared()), 0.0, 1.0)
+			if (ap - ab * t).length() < hw:
+				return true
+	return false
 
 
 func _add_lamp_pool(pos: Vector3, yaw_deg: float) -> void :
