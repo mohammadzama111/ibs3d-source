@@ -1811,11 +1811,58 @@ func _dump_meshes() -> void :
 		print("MESH %s centre=(%.0f,%.0f,%.0f) size=(%.0f,%.0f,%.0f)" % [mi.name, o.x, o.y, o.z, a.size.x, a.size.y, a.size.z])
 
 
+## Triangles found facing the wrong way, by mesh name. ADVISORY for now: it prints, it does not
+## fail a build, because the pass/fail rule still needs calibrating against a known-good quad.
+static var wind_fails: Dictionary = {}
+
+
+func _check_winding(mesh: Mesh, name: String) -> void :
+	# One gate for the disease that has now bitten three times: a triangle wound the other way is
+	# invisible on a solid closed shape and a black patch or a see-through box on anything else,
+	# and it survives every material, lighting and shadow test because nothing is wrong with those.
+	# Flat layers must face UP; everything else must face away from its own centre.
+	var arr: = mesh.surface_get_arrays(0)
+	if arr.size() < Mesh.ARRAY_MAX:
+		return
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	if verts == null or verts.size() < 3:
+		return
+	var ab: = mesh.get_aabb()
+	var flat: = ab.size.y < 0.30
+	var centre: = ab.get_center()
+	var tris: int = verts.size() / 3
+	var step: int = 1 if tris <= 5000 else 20
+	var bad: int = 0
+	var i: int = 0
+	while i + 2 < verts.size():
+		var a: = verts[i]
+		var b: = verts[i + 1]
+		var c: = verts[i + 2]
+		var n: = (b - a).cross(c - a)
+		if n.length() > 1.0e-9:
+			n = n.normalized()
+			if flat:
+				# Godot's front face is the clockwise winding, so a correctly wound ground quad
+				# gives a cross product pointing DOWN. Calibrated on RoadSlabTones, which renders
+				# correctly: every one of its triangles comes out with n.y < 0.
+				if n.y >= -0.05:
+					bad += 1
+			else:
+				var d: = (a + b + c) / 3.0 - centre
+				if d.length() > 1.0e-4 and n.dot(d.normalized()) < -0.05:
+					bad += 1
+		i += 3 * step
+	if bad > 0:
+		wind_fails[name] = bad
+		print("WINDFAIL %s inverted=%d sampled_from=%d flat=%s" % [name, bad, tris, str(flat)])
+
+
 func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	st.generate_normals()
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
+	_check_winding(mesh, name)
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_DUMPMESH") != "":
 		var ab: = mesh.get_aabb()
