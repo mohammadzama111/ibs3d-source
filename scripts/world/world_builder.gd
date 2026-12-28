@@ -1458,7 +1458,7 @@ func _corr_pt(p00: Vector3, p10: Vector3, p01: Vector3, p11: Vector3, u: float, 
 	return Vector3(x, hy, z)
 
 
-func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void :
+func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, road_near: float = 0.0) -> void :
 	# the grid winding left faces pointing down; order each triangle so its normal points up
 	var n: = (b - a).cross(c - a)
 	if n.y < 0.0:
@@ -1466,12 +1466,12 @@ func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void :
 		b = c
 		c = t
 	for v in [a, b, c]:
-		st.set_color(_mountain_tone(v))
+		st.set_color(_mountain_tone(v, road_near))
 		st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
 		st.add_vertex(v)
 
 
-func _mountain_tone(v: Vector3) -> Color :
+func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# Extracted from _build_mountain so a finer road-corridor mesh can carry the SAME tone as the
 	# terrain around it; a separate tone there would show as a band at the seam.
 	var h: = clampf(v.y / 200.0, 0.0, 1.0)
@@ -1505,7 +1505,11 @@ func _mountain_tone(v: Vector3) -> Color :
 	var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
 	var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
 	c = c.lerp(earth, smoothstep(0.68, 0.92, patch) * 0.50)
-	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * 0.75)
+	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
+	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
+	# there is grass and earth, not bare rock.
+	var stone_w: float = 0.75 * (1.0 - 0.92 * clampf(road_near, 0.0, 1.0))
+	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * stone_w)
 	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
@@ -1539,6 +1543,7 @@ func _build_mountain() -> void :
 	var dxc: float = (x_max - x_min) / float(nx)
 	var dzc: float = (z_max - z_min) / float(nz)
 	var near_cells: = {}
+	var cell_road: = {}
 	for p in _ghat_bench_pts:
 		var i0: int = clampi(int((p.x - 42.0 - x_min) / dxc), 0, nx - 1)
 		var i1: int = clampi(int((p.x + 42.0 - x_min) / dxc), 0, nx - 1)
@@ -1546,7 +1551,11 @@ func _build_mountain() -> void :
 		var j1: int = clampi(int((p.z + 42.0 - z_min) / dzc), 0, nz - 1)
 		for ii in range(i0, i1 + 1):
 			for jj in range(j0, j1 + 1):
-				near_cells[ii * 4096 + jj] = true
+				var kk: int = ii * 4096 + jj
+				near_cells[kk] = true
+				var cd: float = Vector2(grid[ii][jj].x - p.x, grid[ii][jj].z - p.z).length()
+				if not cell_road.has(kk) or cd < float(cell_road[kk]):
+					cell_road[kk] = cd
 	for i in range(nx):
 		for j in range(nz):
 			var p00: Vector3 = grid[i][j]
@@ -1558,7 +1567,9 @@ func _build_mountain() -> void :
 			# line between two far-apart samples, which is why every verge read as a flat pad. The
 			# whole map stays at 12.7 m (a 3 GB phone cannot afford more); only the cells within
 			# 42 m of the ghat road are subdivided, to about 4 m.
-			if near_cells.has(i * 4096 + j):
+			var ckey: int = i * 4096 + j
+			if near_cells.has(ckey):
+				var rnear: float = clampf(1.0 - (float(cell_road.get(ckey, 999.0)) - 9.0) / 15.0, 0.0, 1.0)
 				var sub: int = 3
 				# build the corner grid once per cell: 16 sub-quads share 25 corners, and every corner
 				# costs a _ghat_bench_height call (260 road points), so this is the difference between
@@ -1575,8 +1586,8 @@ func _build_mountain() -> void :
 						var q10: Vector3 = cg[su + 1][sv]
 						var q11: Vector3 = cg[su + 1][sv + 1]
 						var q01: Vector3 = cg[su][sv + 1]
-						_emit_up_tri(st, q00, q11, q10)
-						_emit_up_tri(st, q00, q01, q11)
+						_emit_up_tri(st, q00, q11, q10, rnear)
+						_emit_up_tri(st, q00, q01, q11, rnear)
 				continue
 			_emit_up_tri(st, p00, p11, p10)
 			_emit_up_tri(st, p00, p01, p11)
