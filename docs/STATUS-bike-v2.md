@@ -2605,3 +2605,24 @@ same formula the balcony uses) and centre each row inside its own floor band:
 where a real sill is). Then a slab on a floor line is always below the glass and the chhajja at
 +2.05 sits above it. Verify with wincheck (count and place) and a straight-on still of a wall
 with a balcony; do not ship without the render.
+
+## 2026-12-28 12:15 - why every perf number so far was wrong
+
+`WorldBuilder.build()` is DEAD CODE: `grep -r "builder.build(" scripts/` finds nothing. The world is
+assembled in `scripts/world/world.gd::_build_world()`, which calls the builder's steps one per frame
+(`_make_materials`, `_build_environment`, `_build_ground`, roads, city, village, industrial, highway,
+trees, signals/fuel), then `_step("Spawning the bike", 0.92)` -> `_spawn_bike()`, then
+`_step("Ready", 1.0)`.
+
+So `drawcheck.gd` / `primsplit.gd` / tdraw waiting on `world.bike != null` measured the world at ~92%:
+signals, fuel pumps, coins, boundary and `batch_static_props()` had not run yet. That is why the same
+build reported 812,662 / 951,162 / 938,296 primitives. Nothing was hanging and there is no loading
+screen bug - the probes were simply in a function nothing calls.
+
+Fix for the next run, in this order:
+1. `world.gd`: `var _world_ready: = false` set at the end of `_build_world()`, plus `signal world_ready`.
+2. Every measurement tool waits on `_world_ready` (or the signal), never on `bike != null`.
+3. Sanity print in each measurement: building count (`_bld_boxes.size()`) - it is only correct on a
+   complete world, so a wrong gate shows up as a wrong count.
+4. Only then: draws/objects/prims twice, at 1280x720 and 640x360. Draw calls and prims must not move
+   with resolution; frame time will.
