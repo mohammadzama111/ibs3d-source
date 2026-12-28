@@ -105,6 +105,7 @@ var mat_rut: StandardMaterial3D
 var mat_asphalt: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
 var mat_slab: StandardMaterial3D
+var mat_joint_slab: StandardMaterial3D
 var mat_kerb: StandardMaterial3D
 var mat_joint: StandardMaterial3D
 var mat_shade: StandardMaterial3D
@@ -470,6 +471,9 @@ func _make_materials() -> void :
 	# _wind3 instead of drawing both faces, because a back face shades from its flipped normal and
 	# that is what painted dark lines across the slab.
 	mat_slab.cull_mode = BaseMaterial3D.CULL_DISABLED
+# A concrete road's joint is a groove in the same concrete, not a strip of asphalt: the wear
+# colour (#31363d) is the other road's colour, and it read as a black line wherever two slabs met.
+	mat_joint_slab = _mat(Color("#6e7174"), 0.0, 1.0)
 	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
@@ -1399,6 +1403,8 @@ func _build_roads() -> void :
 	# per-slab tone: one quad per concrete slab, tinted a few percent either way
 	var slab_st: = SurfaceTool.new()
 	slab_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var joint_st: = SurfaceTool.new()
+	joint_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	# A junction used to be the place where two road ribbons simply overlapped, so the edges fanned
 	# out into a wedge that no amount of grass skirt could hide. Build the junction as its own disc
@@ -1490,7 +1496,7 @@ func _build_roads() -> void :
 			if kind == "village" and surface == "concrete":
 				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
 				_edge_bites(dirt_st, samples, float(road["width"]) * 0.5, 0.024)
-				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026, slab_st)
+				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026, slab_st, joint_st)
 				_road_patches(wear_st, samples, float(road["width"]) * 0.5, 0.028)
 				# mitti ke dher: a village road always has soil, sand or bhusa heaped on its edge,
 				# knee high, half in the mitti patti. Sized against the 1.80 m reference.
@@ -1539,6 +1545,7 @@ func _build_roads() -> void :
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
+	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
@@ -1610,7 +1617,7 @@ func _edge_bites(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) 
 			t += rng.randf_range(2.5, 8.0)
 
 
-func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float, slab_st: SurfaceTool = null) -> void :
+func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float, slab_st: SurfaceTool = null, joint_st: SurfaceTool = null) -> void :
 	# Transverse joints every 3 m across a concrete road. Two quads per joint, and it is the one
 	# thing that says "slabs" instead of "poured strip" from the saddle.
 	for i in range(pts.size() - 1):
@@ -1649,7 +1656,11 @@ func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float,
 			# slabs are not laid by a metronome: the joint leans a few degrees and the spacing
 			# wanders between 2.4 and 3.8 m
 			var skew: Vector3 = dir * rng.randf_range( - 0.16, 0.16)
-			_quad(st, p - side + skew, p + side - skew, p + side - skew + dir * 0.10, p - side + skew + dir * 0.10)
+			# the joint sits 1 mm ABOVE the slab, never below it: anything under another layer
+			# shows through the moment two quads meet, and 2 mm is enough to be seen
+			var jy: = Vector3(0, 0.005, 0)
+			var jt: SurfaceTool = joint_st if joint_st != null else st
+			_quad(jt, p - side + skew + jy, p + side - skew + jy, p + side - skew + dir * 0.10 + jy, p - side + skew + dir * 0.10 + jy)
 			t += rng.randf_range(2.4, 3.8)
 
 
