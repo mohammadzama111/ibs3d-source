@@ -50,6 +50,27 @@ func _ready() -> void :
 			for i in range(3):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
+	# IBS_ACCAM=1: aim the still camera at the first AC unit the world builder placed, from 3.4 m
+	# out on its own wall normal, so the unit fills enough pixels to judge its shape.
+	if cam and OS.get_environment("IBS_ACCAM") != "":
+		var pts: Array = []
+		for n in _walk(get_tree().root):
+			var ap = n.get("ac_points")
+			if ap != null and ap.size() > 0:
+				pts = ap
+				break
+		if pts.size() > 0:
+			cam.set_process(false)
+			cam.set_physics_process(false)
+			var tgt: Vector3 = pts[0][0]
+			var nrm: Vector3 = pts[0][1]
+			var c3: Camera3D = cam.get("cam") if cam.get("cam") else cam
+			c3.global_position = tgt + nrm * 3.4 + Vector3(0.0, 0.35, 0.0)
+			c3.look_at(tgt + Vector3(0.0, -0.15, 0.0), Vector3.UP)
+			print("ACCAM target=", tgt, " n=", nrm, " units=", pts.size())
+			for i in range(3):
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
 	if cam:
 		print("ABCAM pos=", cam.global_position, " rot=", cam.global_rotation_degrees, " fov=", cam.get("fov"), " mode=", cam.get("mode"), " vp=", get_viewport().get_visible_rect().size, " win=", DisplayServer.window_get_size(), " quality=", GameState.get_setting("quality") if GameState.has_method("get_setting") else "?", " campos_setting=", GameState.get_setting("camera_mode") if GameState.has_method("get_setting") else "?")
 	# --- text legibility probe: project every Devanagari label and the English junction boards

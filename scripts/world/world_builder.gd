@@ -73,6 +73,7 @@ var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
 var _bld_boxes: Array = []
+var ac_points: Array = []
 ## One entry per building placed with a facade: {pos, quads}. A building with 0 quads has no
 ## windows at all, which is the regression that shipped once and nobody caught.
 var window_report: Array = []
@@ -3216,8 +3217,29 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var ay: float = h * 0.75
 		if ay < top - 0.8:
 			var sgn: float = 1.0 if idx % 4 == 0 else - 1.0
-			_box_vc(st, pos + b * Vector3( - foot * 0.22, ay, sgn * (half + 0.28)), Vector3(0.9, 0.62, 0.52), b, Color("#c9ccce"))
-			_box_vc(st, pos + b * Vector3( - foot * 0.22, ay, sgn * (half + 0.56)), Vector3(0.7, 0.44, 0.05), b, Color("#8e9497"))
+			var ax0: float = - foot * 0.22
+			var az0: float = sgn * (half + 0.28)
+			# recorded so a still camera can be aimed at a real unit instead of hunting for one
+			ac_points.append([pos + b * Vector3(ax0, ay, az0), (b * Vector3(0.0, 0.0, sgn)).normalized()])
+			_box_vc(st, pos + b * Vector3(ax0, ay, az0), Vector3(0.94, 0.64, 0.52), b, Color("#c9ccce"))
+			# The unit read as a card stuck on the wall: a box with nothing else has no scale. A real
+			# split AC hangs on two angle brackets, has louvres on the face and a drain pipe running
+			# down the wall from one corner.
+			for sxe4: float in [ - 1.0, 1.0]:
+				_box_vc(st, pos + b * Vector3(ax0 + sxe4 * 0.38, ay - 0.36, az0 + sgn * 0.06), 
+					Vector3(0.05, 0.10, 0.46), b, Color("#6f7579"))
+				_box_vc(st, pos + b * Vector3(ax0 + sxe4 * 0.38, ay - 0.30, az0 - sgn * 0.12), 
+					Vector3(0.05, 0.24, 0.05), b, Color("#6f7579"))
+			# louvres: five thin slats across the face, slightly proud of it
+			for li in range(5):
+				var ly: float = ay - 0.22 + 0.11 * float(li)
+				_box_vc(st, pos + b * Vector3(ax0, ly, az0 + sgn * 0.27), 
+					Vector3(0.78, 0.035, 0.03), b, Color("#9aa1a4"))
+			# drain pipe down the wall from the low corner, with a small elbow into the unit
+			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 0.36, az0 + sgn * 0.10), 
+				Vector3(0.05, 0.14, 0.05), b, Color("#d8d8d2"))
+			_box_vc(st, pos + b * Vector3(ax0 + 0.34, ay - 1.10, az0 + sgn * 0.10), 
+				Vector3(0.05, 1.40, 0.05), b, Color("#d8d8d2"))
 	if idx % 5 == 0:
 		var jy: float = h * 0.28
 		if jy > 5.4 and jy < top - 0.6:
