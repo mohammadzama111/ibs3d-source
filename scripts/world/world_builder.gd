@@ -72,6 +72,7 @@ var _facade_by_rows: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
+var _bld_boxes: Array = []
 ## One entry per building placed with a facade: {pos, quads}. A building with 0 quads has no
 ## windows at all, which is the regression that shipped once and nobody caught.
 var window_report: Array = []
@@ -132,6 +133,8 @@ func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -
 	_build_boundary()
 	_batcher.flush(root)
 	batch_static_props()
+	if OS.get_environment("IBS_BLDBOX") == "1":
+		_report_building_overlaps()
 	_emit("World ready", 1.0)
 
 
@@ -1665,6 +1668,24 @@ func _bin(pos: Vector3) -> void :
 	root.add_child(mi)
 
 
+func _report_building_overlaps() -> void :
+	# Two buildings whose footprints intersect read as one facade with a pale sheet laid over it,
+	# because the nearer wall of one pokes through the other. Count and name them instead of guessing.
+	var hits: = 0
+	for i in range(_bld_boxes.size()):
+		for j in range(i + 1, _bld_boxes.size()):
+			var a: Array = _bld_boxes[i]
+			var b: Array = _bld_boxes[j]
+			var dx: float = absf(a[0].x - b[0].x) - (float(a[1]) + float(b[1])) * 0.5
+			var dz: float = absf(a[0].z - b[0].z) - (float(a[1]) + float(b[1])) * 0.5
+			if dx < - 0.3 and dz < - 0.3:
+				hits += 1
+				if hits <= 8:
+					print("BLDOVERLAP %s@%s  x  %s@%s  overlap_x=%.2f overlap_z=%.2f" % [
+						String(a[3]).get_file(), a[0], String(b[3]).get_file(), b[0], - dx, - dz])
+	print("BLDBOX buildings=%d overlapping_pairs=%d" % [_bld_boxes.size(), hits])
+
+
 func _build_city() -> void :
 	var commercial: = ["building-a", "building-b", "building-c", "building-d", "building-e", 
 		"building-f", "building-g", "building-h", "building-i", "building-j", "building-k", "building-l"]
@@ -1730,6 +1751,8 @@ func _build_city() -> void :
 			var yaw_b: = rng.randf_range( - 2.0, 2.0)
 			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
 				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))), front_side)
+			if OS.get_environment("IBS_BLDBOX") == "1":
+				_bld_boxes.append([Vector3(px, 0.0, pz), foot, height, path])
 			var mh: float = _model_height(path, foot)
 			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),

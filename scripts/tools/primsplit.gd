@@ -1,0 +1,82 @@
+extends Node
+# read-only diagnostic: where the triangles and draw calls actually are, per mesh, plus a frame time.
+# godot --path . scenes/primsplit.tscn   (needs a real renderer: --headless reports 0)
+
+func _ready() -> void :
+	GameState.set_setting("quality", 1)
+	var world: Node = load("res://scenes/world.tscn").instantiate()
+	add_child(world)
+	var guard: = 0
+	while world.get("bike") == null and guard < 900:
+		guard += 1
+		await get_tree().process_frame
+	for i in range(20):
+		await get_tree().process_frame
+	# per-mesh triangle accounting over the whole tree (no culling), keyed by mesh resource path
+	var by_path: = {}
+	var by_class: = {}
+	for n in _walk(get_tree().root):
+		if n is MeshInstance3D:
+			var mi: MeshInstance3D = n
+			var key: String = mi.mesh.resource_path if mi.mesh and mi.mesh.resource_path != "" else "<builtin>"
+			var tris: int = _tris(mi.mesh)
+			var e: Array = by_path.get(key, [0, 0, 0])
+			e[0] += tris
+			e[1] += 1
+			e[2] = maxi(e[2], tris)
+			by_path[key] = e
+			by_class["MeshInstance3D"] = by_class.get("MeshInstance3D", 0) + tris
+		elif n is MultiMeshInstance3D:
+			var mm: MultiMeshInstance3D = n
+			var key2: String = mm.multimesh.mesh.resource_path if mm.multimesh and mm.multimesh.mesh and mm.multimesh.mesh.resource_path != "" else "<builtin>"
+			var t2: int = _tris(mm.multimesh.mesh) * mm.multimesh.instance_count if mm.multimesh else 0
+			var e2: Array = by_path.get(key2, [0, 0, 0])
+			e2[0] += t2
+			e2[1] += 1
+			e2[2] = maxi(e2[2], t2)
+			by_path[key2] = e2
+			by_class["MultiMeshInstance3D"] = by_class.get("MultiMeshInstance3D", 0) + t2
+	var rows: = []
+	for k in by_path:
+		rows.append([k, by_path[k][0], by_path[k][1], by_path[k][2]])
+	rows.sort_custom(func(a, b): return a[1] > b[1])
+	var total: int = 0
+	for r in rows:
+		total += r[1]
+	print("PRIMTREE total_tris=%d meshes=%d" % [total, rows.size()])
+	for i in range(mini(14, rows.size())):
+		print("PRIMROW %-58s tris=%8d inst=%4d worst=%7d" % [rows[i][0].substr(0, 58), rows[i][1], rows[i][2], rows[i][3]])
+	for k in by_class:
+		print("PRIMCLS %s tris=%d" % [k, by_class[k]])
+	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
+	await RenderingServer.frame_post_draw
+	var t0: = Time.get_ticks_usec()
+	for i in range(120):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var dt: = float(Time.get_ticks_usec() - t0) / 120000.0
+	print("FRAMETIME avg_ms=%.2f draws=%d objects=%d prims=%d" % [dt,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	get_tree().quit()
+
+
+func _tris(m: Mesh) -> int:
+	if m == null:
+		return 0
+	var s: = 0
+	for i in range(m.get_surface_count()):
+		var arr: = m.surface_get_arrays(i)
+		if arr.size() > Mesh.ARRAY_INDEX and arr[Mesh.ARRAY_INDEX] != null:
+			s += int(arr[Mesh.ARRAY_INDEX].size()) / 3
+		elif arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
+			s += int(arr[Mesh.ARRAY_VERTEX].size()) / 3
+	return s
+
+
+func _walk(n: Node) -> Array:
+	var out: = [n]
+	for c in n.get_children():
+		out.append_array(_walk(c))
+	return out
