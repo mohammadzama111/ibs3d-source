@@ -393,7 +393,7 @@ func _make_windows() -> void :
 	# emission_texture does not mask on this renderer, so lit windows are real quads with an
 	# untextured emissive material: emission without a map cannot bleed onto the wall.
 	_win_mesh = QuadMesh.new()
-	_win_mesh.size = Vector2(1.25, 1.55)
+	_win_mesh.size = Vector2(1.30, 1.55)
 	_win_mat = StandardMaterial3D.new()
 	_win_mat.albedo_color = Color("#22303f")
 	_win_mat.roughness = 0.25
@@ -407,14 +407,14 @@ func _make_windows() -> void :
 		_win_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# a frame quad behind every window: without it a dark rectangle on a flat wall reads as a hole
 	_frame_mesh = QuadMesh.new()
-	_frame_mesh.size = Vector2(1.55, 1.85)
+	_frame_mesh.size = Vector2(1.62, 1.86)
 	_frame_mat = StandardMaterial3D.new()
 	_frame_mat.albedo_color = Color("#efe9dd")
 	_frame_mat.roughness = 0.9
 	_frame_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
-func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
+func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: float = 0.0) -> int :
 	if _win_mesh == null or _win_mat == null:
 		return 0
 	if wsize.y < 3.0:
@@ -432,27 +432,48 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
 		[Vector3(1, 0, 0), Vector3(0, 0, -1), wsize.z, wsize.x * 0.5],
 		[Vector3(-1, 0, 0), Vector3(0, 0, 1), wsize.z, wsize.x * 0.5],
 	]
-	# low buildings (village houses, 4 m) used to get no windows at all: the first row started at
-	# 2.4 m and the loop needed a metre and a half above it. Start lower on a short wall.
-	var y0: = 2.4 if wsize.y >= 5.0 else 1.55
-	var y: = y0
-	while y < wsize.y - 1.2:
+	# Window rhythm: pick the target size first, then fit as many as the wall takes and share the
+	# leftover equally at both ends. The old code rounded a fixed 2.9 m pitch down per face, so a
+	# 17.7 m wall carried five windows with 3 m of blank plaster at each end and every face had its
+	# own rhythm - the wall read as "stuffed" instead of built. One target, equal margins, same
+	# window on every building.
+	var win_w: = 1.30
+	var win_h: = 1.55
+	var gap_x: = 0.80
+	var gap_y: = 1.45
+	var edge: = 0.85
+	var top: = 1.10
+	var usable_h: = maxf(win_h, wsize.y - top - 1.00)
+	var n_rows: = maxi(1, int(floor((usable_h + gap_y) / (win_h + gap_y))))
+	var rows_span: = float(n_rows) * win_h + float(n_rows - 1) * gap_y
+	var y_first: = top + (usable_h - rows_span) * 0.5 + win_h * 0.5
+	for r in range(n_rows):
+		var y: = y_first + float(r) * (win_h + gap_y)
+		# The shop board covers 4.30-7.00 m of the street face. A window behind it would read as
+		# glass floating inside the sign, so the board wins that band on that one face.
+		var band_hit: = board_side != 0.0 and (y + win_h * 0.5) > 4.30 and (y - win_h * 0.5) < 7.00
 		var fi: = -1
 		for f in faces:
 			fi += 1
 			var n: Vector3 = f[0]
+			if band_hit and absf(n.z) > 0.5 and signf(n.z) == signf(board_side):
+				if OS.get_environment("IBS_WINSKIP") == "1":
+					print("WINSKIP z=", n.z, " y=", y)
+				continue
 			var u: Vector3 = f[1]
 			var width: float = f[2]
 			var half: float = f[3]
-			# a narrow wall (a 4.4 m village house face) still gets one window: rounding down to 0
-			# left three of its four faces bare, which is exactly what the strict gate now flags
-			var cols: = maxi(1, int(floor((width - 2.0) / 2.9)))
-			var span: = float(cols - 1) * 2.9
+			var usable_w: = maxf(win_w, width - 2.0 * edge)
+			var cols: = maxi(1, int(floor((usable_w + gap_x) / (win_w + gap_x))))
+			var span: = float(cols) * win_w + float(cols - 1) * gap_x
+			var start_off: = - span * 0.5 + win_w * 0.5
 			for c in range(cols):
-				var off: = -span * 0.5 + float(c) * 2.9
+				var off: = start_off + float(c) * (win_w + gap_x)
 				# a third of the windows stay dark, otherwise the block reads as a grid of LEDs
 				var seed_i: = int(absi(off * 7.0) + absi(y * 13.0) + absi(n.x * 3.0 + n.z * 5.0))
-				if seed_i % 10 < 3:
+				# never skip the only window on a narrow face: a bare wall is the bug the guard
+				# exists for, and a 1-column face has nothing else to show
+				if seed_i % 10 < 3 and cols > 1:
 					continue
 				var p_local: Vector3 = u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0)
 				# self-check: a quad must sit OUTSIDE the wall it belongs to. Two negatives in this
@@ -463,7 +484,13 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3) -> int :
 				_batcher.add(_win_mesh, _win_mat, xf)
 				placed += 1
 				faces_n[fi] += 1
-		y += 3.15
+			if faces_n[fi] == 0:
+				# every column on this face was skipped: put one window back in the middle
+				var p_c: Vector3 = n * (half + 0.07) + Vector3(0.0, y, 0.0)
+				var xf_c: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_c)
+				_batcher.add(_win_mesh, _win_mat, xf_c)
+				placed += 1
+				faces_n[fi] += 1
 	_last_face_counts = faces_n
 	return placed
 
@@ -1428,7 +1455,7 @@ func _facade_for(i: int, floors: int = 0) -> Material:
 	return _facade_mats[absi(i) % _facade_mats.size()]
 
 
-func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null) -> void :
+func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null, board_side: float = 0.0) -> void :
 	var s: = _scene(path)
 	if s == null:
 		# a missing asset used to vanish without a trace, which is how four of every five
@@ -1453,7 +1480,7 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 	_batcher.add_scene(s, xf, 1.0, facade, facade != null, _facade_trim.get(facade, null))
 
 	if facade != null:
-		var quads: int = _add_windows(pos + Vector3(0, y_offset, 0) + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * c_offset, yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul)
+		var quads: int = _add_windows(pos + Vector3(0, y_offset, 0) + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * c_offset, yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul, board_side)
 		window_report.append({"pos": pos, "quads": quads, "size": size * scale_mul, "faces": _last_face_counts.duplicate(), "violations": _face_violations})
 		_face_violations = 0
 
@@ -1700,7 +1727,7 @@ func _build_city() -> void :
 			var height: = rng.randf_range(7.0, 16.0)
 			var yaw_b: = rng.randf_range( - 2.0, 2.0)
 			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
-				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))))
+				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))), front_side)
 			var mh: float = _model_height(path, foot)
 			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),
