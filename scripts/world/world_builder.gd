@@ -6327,6 +6327,25 @@ func _rest_area(pos: Vector3) -> void :
 
 
 
+# A per-segment hash, and value noise built from it. The rock face was driven entirely by sines,
+# so every parameter had a period and the eye found the rhythm: it read as a picket fence. A hash
+# never repeats, and interpolating it between segment centres keeps the surface smooth without
+# introducing a period.
+func _hash01(i: int, salt: int) -> float :
+	var h: int = (i * 2654435761 + salt * 40503) & 0x7FFFFFFF
+	h = h ^ (h >> 13)
+	h = (h * 1274126177) & 0x7FFFFFFF
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFFFF) / 16777215.0
+
+
+func _vn(s: float, salt: int) -> float :
+	var fi: float = floor(s / 6.0)
+	var t: float = s / 6.0 - fi
+	var k: float = t * t * (3.0 - 2.0 * t)
+	return lerpf(_hash01(int(fi), salt), _hash01(int(fi) + 1, salt), k)
+
+
 func _ghat_rock_cut() -> void :
 	# a cut face on the uphill side of the ghat road: the thing that makes a hill road read as a hill
 	# road instead of a strip of asphalt on a smooth ramp.
@@ -6382,37 +6401,36 @@ func _ghat_rock_cut() -> void :
 		# face renders as a precast concrete panel whatever colour it is.
 		var outn: = Vector3( - left.x * sg, 0.0, - left.z * sg).normalized()
 		var s0: = float(i) * 6.0
-		var hb0: = h0 * (1.0 + 0.26 * sin(s0 * 0.11) + 0.09 * sin(s0 * 0.031 + 2.1))
-		var hb1: = h1 * (1.0 + 0.26 * sin((s0 + 6.0) * 0.11) + 0.09 * sin((s0 + 6.0) * 0.031 + 2.1))
+		var hb0: = h0 * (0.86 + 0.52 * _vn(s0, 11))
+		var hb1: = h1 * (0.86 + 0.52 * _vn(s0 + 6.0, 11))
 		var base0: = b0.y - 0.95
 		var base1: = b1.y - 0.95
-		var yf: Callable = func(u: float, f: float) -> float:
-			var tilt: = 0.13 * sin(s0 * 0.06 + f * 3.4) + 0.06 * sin(s0 * 0.19 + f * 7.0)
-			var ff: = clampf(f + tilt, 0.0, 1.0)
-			var hh: = lerpf(hb0, hb1, u)
-			var bb: = lerpf(base0, base1, u)
-			var yy: = bb + hh * ff
-			if f >= 0.999:
-				yy += 0.07 * sin(u * 9.0 + s0 * 0.9)
-			return yy
 		var bands: = [
-			[0.0, 0.16, 0.93], [0.16, 0.33, 1.07], [0.33, 0.50, 0.96],
-			[0.50, 0.68, 1.10], [0.68, 0.84, 0.98], [0.84, 1.0, 1.04]]
+			[0.0, 0.17, 0.88], [0.17, 0.35, 1.14], [0.35, 0.52, 0.94],
+			[0.52, 0.70, 1.18], [0.70, 0.86, 0.96], [0.86, 1.0, 1.08]]
 		var bidx: int = 0
 		for bd in bands:
 			var f0: float = bd[0]
 			var f1: float = bd[1]
 			var shade: float = bd[2]
-			for half in range(2):
-				var u0: = float(half) * 0.5
-				var u1: = u0 + 0.5
-				var ang: = 0.13 * sin(s0 * 0.23 + float(bidx) * 1.3)
-				var til: = 0.10 * sin(s0 * 0.17 + float(bidx) * 2.1)
+			# each bed is cut into blocks at different places along the road, so no vertical joint
+			# runs the whole height of the face
+			var shift: = _hash01(bidx, 71) * 0.34
+			var cuts: Array = [0.0, shift, shift + 0.34, 1.0]
+			for pc in range(3):
+				var u0: float = cuts[pc]
+				var u1: float = cuts[pc + 1]
+				if u1 - u0 < 0.05:
+					continue
+				var um: = (u0 + u1) * 0.5
+				var ang: = (_vn(s0 + um * 6.0, 91) - 0.5) * 0.30
+				var til: = (_vn(s0 + um * 6.0, 103) - 0.5) * 0.24
 				var n2: = outn.rotated(Vector3.UP, ang) + Vector3.UP * til
 				n2 = n2.normalized()
-				var proud: = 0.03 + 0.05 * sin(s0 * 0.29 + float(bidx) * 1.7)
-				var lean0: = hb0 * 0.17
-				var lean1: = hb1 * 0.17
+				var yf: Callable = func(u: float, f: float) -> float:
+					var tilt: = (_vn(s0 + u * 6.0, 31 + bidx) - 0.5) * 0.22
+					var ff: = clampf(f + tilt, 0.0, 1.0)
+					return lerpf(base0, base1, u) + lerpf(hb0, hb1, u) * ff
 				var qa: = Vector3.ZERO
 				var qb: = Vector3.ZERO
 				var qc: = Vector3.ZERO
@@ -6421,7 +6439,10 @@ func _ghat_rock_cut() -> void :
 					var uu: = u0 if kk == 0 else u1
 					var bx: = lerpf(b0.x, b1.x, uu)
 					var bz: = lerpf(b0.z, b1.z, uu)
-					var lean: = lerpf(lean0, lean1, uu)
+					var lean: = lerpf(hb0, hb1, uu) * 0.17
+					# proud is a function of position, not of the block, so two neighbouring blocks
+					# share the same offset at the joint and no gap opens between them
+					var proud: = 0.02 + 0.07 * _vn(s0 + uu * 6.0, 47)
 					var ya: float = yf.call(uu, f0)
 					var yb: float = yf.call(uu, f1)
 					var o0: = proud + lean * f0
@@ -6434,14 +6455,12 @@ func _ghat_rock_cut() -> void :
 					else:
 						qb = pa
 						qc = pb
-				# winding must agree with the face normal: with back-face culling on, a quad that
-				# faces inward vanishes instead of shading oddly.
 				if (qb - qa).cross(qc - qa).dot(n2) > 0.0:
 					var tmp: = qb
 					qb = qd
 					qd = tmp
-				var tv: = 1.0 + 0.06 * sin(s0 * 0.37 + float(bidx) * 2.1)
-				var bc: = Color("#9c8f7a") * (shade * tv)
+				var tv: = 0.82 + 0.36 * _vn(s0 + um * 6.0, 137)
+				var bc: = Color("#8b8d84") * (shade * tv)
 				bc.a = 1.0
 				bc = bc.srgb_to_linear()
 				_quad_vcn(st, qa, qb, qc, qd, bc, n2)
