@@ -3036,7 +3036,10 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# Painted ink, not printer's black: a deep maroon on most boards and a dark green where the board
 	# is itself red, so the sign still separates from its paint. A row of equal black bars read as a
 	# redacted document; word groups with gaps and uneven heights read as a painted name.
-	var ink2: Color = Color("#1f3a24") if (bc.r > 0.6 and bc.r > bc.g and bc.r > bc.b) else Color("#4a1a1a")
+	# Ink follows the paint. Near-black on a yellow board reads as black tape stuck on; a dark brown
+	# sits in the paint. On a red board the ink goes dark green, otherwise maroon.
+	var ink2: Color = Color("#4a2e14") if (bc.g > bc.b * 1.6 and bc.r > 0.75) else (
+		Color("#1f3a24") if (bc.r > 0.6 and bc.r > bc.g and bc.r > bc.b) else Color("#4a1a1a"))
 	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 - 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
 	_box_vc(shop_st, pos + Vector3(0, by - bh * 0.5 + 0.09, bfz), Vector3(w + 0.4, 0.16, 0.12), Basis(), ink2)
 	for sx2: float in [ - 1.0, 1.0]:
@@ -3627,17 +3630,22 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 	# gets the tangle of cable that is the first thing you see in an Indian bazaar.
 	if first_in_block:
 		_last_pole = Vector3.ZERO
-	if rng.randf() < 0.55:
-		var pbase: = Vector3(pos.x - foot * 0.5 - 0.7, 0.0, pos.z + side * 1.55)
+	# Poles sit 26-34 m apart, which is what a real street does. They used to be a 55% dice roll per
+	# building, so two neighbouring poles could be 46 m apart and the cable between them was never
+	# built - the fault was the spacing, not the wire.
+	var pbase: = Vector3(pos.x - foot * 0.5 - 0.7, 0.0, pos.z + side * 1.55)
+	if _last_pole == Vector3.ZERO or _last_pole.distance_to(pbase) > 26.0:
 		_pole_count += 1
 		if OS.get_environment("IBS_PROP") != "" and _pole_count < 5:
 			print("POLEPOS ", pbase)
-		_box_vc(st, pbase + Vector3(0, 3.9, 0), Vector3(0.22, 7.8, 0.22), Basis(), Color("#9a958a"))
-		_box_vc(st, pbase + Vector3(0, 0.35, 0), Vector3(0.34, 0.7, 0.34), Basis(), Color("#8b8579"))
+		# a UP concrete pole is 25-30 cm at the base and tapers; at 22 cm of white it read as a signpost
+		_box_vc(st, pbase + Vector3(0, 1.6, 0), Vector3(0.30, 3.2, 0.30), Basis(), Color("#7d776b"))
+		_box_vc(st, pbase + Vector3(0, 5.5, 0), Vector3(0.24, 4.6, 0.24), Basis(), Color("#847f73"))
+		_box_vc(st, pbase + Vector3(0, 0.30, 0), Vector3(0.42, 0.60, 0.42), Basis(), Color("#7d776c"))
 		for ay: float in [6.55, 7.25]:
-			_box_vc(st, pbase + Vector3(0, ay, 0), Vector3(1.55, 0.09, 0.12), Basis(), Color("#5b5f62"))
-			for sx: float in [ - 0.62, 0.0, 0.62]:
-				_box_vc(st, pbase + Vector3(sx, ay + 0.13, 0), Vector3(0.08, 0.17, 0.08), Basis(), Color("#cfcabb"))
+			_box_vc(st, pbase + Vector3(0, ay, 0), Vector3(1.75, 0.10, 0.14), Basis(), Color("#5b5f62"))
+			for sx: float in [ - 0.70, 0.0, 0.70]:
+				_box_vc(st, pbase + Vector3(sx, ay + 0.20, 0), Vector3(0.14, 0.30, 0.14), Basis(), Color("#d8d3c4"))
 		if idx % 3 == 0:
 			_cyl_vc(st, pbase + Vector3(0.30, 5.55, 0), 0.26, 0.92, 8, Basis(), Color("#7c8488"))
 		if _last_pole != Vector3.ZERO and _last_pole.distance_to(pbase) < 46.0:
