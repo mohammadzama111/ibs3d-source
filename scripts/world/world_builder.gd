@@ -1378,6 +1378,12 @@ func _build_roads() -> void :
 			if kind_m == "highway" or kind_m == "ring":
 				_markings(mark_st, samples, float(road["width"]) * 0.5)
 			var kind: = String(road["kind"])
+			# A village road is concrete slabs laid end to end, not a poured ribbon: a mitti patti
+			# each side instead of a kerb, and a joint across it every 3 m. Without them 9 m of
+			# concrete reads as a runway with a village dropped beside it.
+			if kind == "village" and surface == "concrete":
+				_ribbon_mitre(dirt_st, samples, float(road["width"]) * 0.5 + 1.2, 0.012)
+				_slab_joints(wear_st, samples, float(road["width"]) * 0.5, 0.026)
 			if kind == "city" or kind == "ring" or kind == "industrial":
 				# 4.2 m: the strip a pedestrian actually walks on. At 1.5 m the paving stopped at the
 				# kerb and everything between it and the block edge was grass - the "footpath is
@@ -1410,6 +1416,26 @@ func _build_roads() -> void :
 	_finish_surface(road_mid_st, mat_lane_mid, "RoadDirtMid")
 	_finish_surface(dirt_st, mat_dirt, "RoadsDirt")
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
+
+
+func _slab_joints(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+	# Transverse joints every 3 m across a concrete road. Two quads per joint, and it is the one
+	# thing that says "slabs" instead of "poured strip" from the saddle.
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var d: = (p1 - p0)
+		d.y = 0.0
+		var seg: = d.length()
+		if seg < 0.01:
+			continue
+		var dir: = d / seg
+		var side: = Vector3( - dir.z, 0.0, dir.x) * (hw - 0.12)
+		var t: = 0.0
+		while t < seg:
+			var p: Vector3 = p0 + dir * t + Vector3(0, y, 0)
+			_quad(st, p - side, p + side, p + side + dir * 0.10, p - side + dir * 0.10)
+			t += 3.0
 
 
 func _ribbon_mitre(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y: float) -> void :
@@ -3943,8 +3969,8 @@ func _parked_cycle(st: SurfaceTool, pos: Vector3, foot: float, side: float, at_x
 		_bar(st, drive, pedal_at, 0.042, steel)
 		_box_vc(st, pedal_at + b * Vector3(drive_off * 0.8, 0, 0), Vector3(0.17, 0.05, 0.11), b, dark)
 	# chain: two runs from the chainring to the rear hub
-	_bar(st, drive + wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, 0.055, 0), 0.032, Color("#33363a"))
-	_bar(st, drive - wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, - 0.055, 0), 0.032, Color("#33363a"))
+	_bar(st, drive + wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, 0.055, 0), 0.019, Color("#33363a"))
+	_bar(st, drive - wside * Vector3(0, 0.11, 0), rear_hub + b * Vector3(drive_off, - 0.055, 0), 0.019, Color("#33363a"))
 	# mudguards over both wheels: three short bars each, hugging the tyre at r + 0.05
 	for hub: Vector3 in [front_hub, rear_hub]:
 		for k in range(3):
