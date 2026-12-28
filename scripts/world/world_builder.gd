@@ -31,6 +31,62 @@ var coin_spawns: Array = []
 var road_rects: Array = []
 var rng: = RandomNumberGenerator.new()
 
+# ---- prop measuring (IBS_PROPSIZE=1, debug only) --------------------------------
+# Every street prop is merged into one SurfaceTool per block, so there is no node left to ask for
+# an AABB. These hooks record the exact vertex extents added between _dbg_begin and _dbg_end, so a
+# prop's real height gets printed against a 1.80 m person instead of being judged by eye on a
+# compressed still. Off unless the env var is set, and it costs nothing when off.
+var _dbg_on: bool = OS.get_environment("IBS_PROPSIZE") != ""
+var _dbg_tag: String = ""
+var _dbg_min: Vector3 = Vector3.ZERO
+var _dbg_max: Vector3 = Vector3.ZERO
+var _dbg_have: bool = false
+var _dbg_prints: Dictionary = {}
+var _dbg_labels: int = 0
+
+const HUMAN_M: float = 1.80
+
+func _dbg_begin(tag: String) -> void :
+	if not _dbg_on:
+		return
+	_dbg_tag = tag
+	_dbg_have = false
+
+func _dbg_pt(p: Vector3) -> void :
+	if not _dbg_have:
+		_dbg_min = p
+		_dbg_max = p
+		_dbg_have = true
+		return
+	_dbg_min = Vector3(minf(_dbg_min.x, p.x), minf(_dbg_min.y, p.y), minf(_dbg_min.z, p.z))
+	_dbg_max = Vector3(maxf(_dbg_max.x, p.x), maxf(_dbg_max.y, p.y), maxf(_dbg_max.z, p.z))
+
+func _dbg_end() -> void :
+	if not _dbg_on or not _dbg_have:
+		return
+	var h: float = _dbg_max.y - _dbg_min.y
+	var w: float = _dbg_max.x - _dbg_min.x
+	var d: float = _dbg_max.z - _dbg_min.z
+	var n: int = int(_dbg_prints.get(_dbg_tag, 0)) + 1
+	_dbg_prints[_dbg_tag] = n
+	if n <= 3:
+		print("PROPSIZE %-13s h=%.2f w=%.2f d=%.2f y0=%.2f y1=%.2f vs180=%.2f" % [
+			_dbg_tag, h, w, d, _dbg_min.y, _dbg_max.y, h / HUMAN_M])
+	if n <= 2 and root != null and _dbg_labels < 6 and _dbg_tag in ["thela", "rehri"]:
+		_dbg_labels += 1
+		var lb: = Label3D.new()
+		lb.text = "%s H %.2f m" % [_dbg_tag, h]
+		lb.font_size = 64
+		lb.pixel_size = 0.005
+		lb.modulate = Color("#ffffff")
+		lb.outline_modulate = Color("#000000")
+		lb.outline_size = 20
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.no_depth_test = true
+		lb.position = Vector3((_dbg_min.x + _dbg_max.x) * 0.5, _dbg_max.y + 0.45, (_dbg_min.z + _dbg_max.z) * 0.5)
+		root.add_child(lb)
+	_dbg_have = false
+
 var _batcher: = InstanceBatcher.new()
 var _scene_cache: Dictionary = {}
 var _missing_assets: Dictionary = {}
@@ -2880,6 +2936,11 @@ func _quad_vc(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, c
 
 func _box_vc(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, col: Color) -> void :
 	var h: = size * 0.5
+	if _dbg_on:
+		for sx in [ - 1.0, 1.0]:
+			for sy in [ - 1.0, 1.0]:
+				for sz in [ - 1.0, 1.0]:
+					_dbg_pt(centre + basis * Vector3(sx * h.x, sy * h.y, sz * h.z))
 	var corners: = [
 		centre + basis * Vector3( - h.x, - h.y, - h.z), centre + basis * Vector3(h.x, - h.y, - h.z), 
 		centre + basis * Vector3(h.x, h.y, - h.z), centre + basis * Vector3( - h.x, h.y, - h.z), 
@@ -3166,6 +3227,11 @@ func _wheel(st: SurfaceTool, centre: Vector3, r: float, w: float, b: Basis, col:
 		var a1: = TAU * float(i + 1) / float(segs)
 		var p0: Vector3 = centre + b * Vector3(cos(a0) * r, sin(a0) * r, 0)
 		var p1: Vector3 = centre + b * Vector3(cos(a1) * r, sin(a1) * r, 0)
+		if _dbg_on:
+			_dbg_pt(p0 + half)
+			_dbg_pt(p1 + half)
+			_dbg_pt(p0 - half)
+			_dbg_pt(p1 - half)
 		for v in [p0 + half, p1 + half, p1 - half, p0 + half, p1 - half, p0 - half]:
 			st.set_uv(Vector2.ZERO)
 			st.set_color(col)
@@ -3185,6 +3251,11 @@ func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b:
 		var a1: = TAU * float(i + 1) / float(segs)
 		var p0: Vector3 = centre + b * Vector3(cos(a0) * r, 0, sin(a0) * r)
 		var p1: Vector3 = centre + b * Vector3(cos(a1) * r, 0, sin(a1) * r)
+		if _dbg_on:
+			_dbg_pt(p0 + up)
+			_dbg_pt(p1 + up)
+			_dbg_pt(p0 + dn)
+			_dbg_pt(p1 + dn)
 		for v in [p0 + up, p1 + up, p1 + dn, p0 + up, p1 + dn, p0 + dn]:
 			st.set_uv(Vector2.ZERO)
 			st.set_color(col)
@@ -3582,6 +3653,7 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 
 	# a hand cart (thela) near the kerb: flat bed, two big wheels, two handles
 	if rng.randf() < 0.35:
+		_dbg_begin("rehri")
 		var tx: float = pos.x + rng.randf_range( - foot * 0.3, foot * 0.3)
 		var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 25.0, 25.0)))
 		var base: = Vector3(tx, 0.16, zf + side * 2.05)
@@ -3599,6 +3671,7 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, 0.2), Vector3(0.46, 0.06, 0.36), tb, Color("#d98324"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.78, - 0.28), Vector3(0.5, 0.22, 0.4), tb, Color("#8a6a42"))
 		_box_vc(st, base + tb * Vector3(0.2, 0.9, - 0.28), Vector3(0.46, 0.06, 0.36), tb, Color("#5f7f52"))
+		_dbg_end()
 
 
 func _shop_stock(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
@@ -3606,6 +3679,7 @@ func _shop_stock(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 	# crates. Cheap, and it is what makes a row of shop fronts look traded-in rather than built.
 	if rng.randf() > 0.45:
 		return
+	_dbg_begin("shop_stock")
 	var sx: float = pos.x + rng.randf_range( - foot * 0.30, foot * 0.30)
 	var base: = Vector3(sx, 0.16, pos.z + side * 1.15)
 	var tb: = Basis(Vector3.UP, deg_to_rad(rng.randf_range( - 18.0, 18.0)))
@@ -3623,6 +3697,7 @@ func _shop_stock(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 	for ci in range(2):
 		_box_vc(st, base + tb * Vector3(cx4, 0.20 + 0.32 * float(ci), 0), Vector3(0.50, 0.30, 0.44), tb, Color("#8a6a42"))
 		_box_vc(st, base + tb * Vector3(cx4, 0.33 + 0.32 * float(ci), 0), Vector3(0.44, 0.06, 0.38), tb, Color("#3f7a9c") if ci == 0 else Color("#c4553f"))
+	_dbg_end()
 
 
 func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, clear: bool) -> void :
@@ -3641,6 +3716,7 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 	var wood: = Color("#7a5433")
 	var wood_d: = Color("#5d3f26")
 	var steel: = Color("#4a4d50")
+	_dbg_begin("thela")
 	# bed and side rails
 	_box_vc(st, base + tb * Vector3(0, 0.74, 0), Vector3(2.20, 0.10, 1.00), tb, wood)
 	for sz: float in [ - 1.0, 1.0]:
@@ -3659,16 +3735,21 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 	for si in range(6):
 		var cxp: float = - 1.10 + 0.366 * (float(si) + 0.5)
 		_box_vc(st, base + tb * Vector3(cxp, 1.98, 0), Vector3(0.366, 0.06, 1.55), tb, stripes[si % 2])
+	_dbg_end()
 	# IBS_SCALEREF=1 puts a 1.80 m white post beside the cart, so a still can be judged against a
 	# person instead of by eye. Debug only; never on in a build.
 	if OS.get_environment("IBS_SCALEREF") != "":
+		_dbg_begin("scaleref_post")
 		_box_vc(st, base + tb * Vector3(1.75, 0.90, 0.0), Vector3(0.16, 1.80, 0.16), tb, Color("#ffffff"))
+		_dbg_end()
 	# goods: crates of produce on the bed, each a box with a bright top
+	_dbg_begin("thela_crates")
 	var crates: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52")]
 	for ci in range(3):
 		var cx3: float = - 0.62 + 0.62 * float(ci)
 		_box_vc(st, base + tb * Vector3(cx3, 0.98, 0), Vector3(0.52, 0.34, 0.62), tb, Color("#8a6a42"))
 		_box_vc(st, base + tb * Vector3(cx3, 1.17, 0), Vector3(0.46, 0.10, 0.56), tb, crates[(idx + ci) % crates.size()])
+	_dbg_end()
 
 
 var _last_pole: Vector3 = Vector3.ZERO
@@ -3692,6 +3773,7 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		var bx: float = pos.x + rng.randf_range( - foot * 0.26, foot * 0.26)
 		var bz: float = pos.z + side * 1.90
 		var drum: Color = Color("#2f5d3a") if rng.randf() < 0.55 else Color("#2f4f7a")
+		_dbg_begin("bin")
 		_bin_count += 1
 		if OS.get_environment("IBS_PROP") != "" and _bin_count < 5:
 			print("BINPOS ", Vector3(bx, 0.6, bz))
@@ -3699,6 +3781,7 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		_cyl_vc(st, Vector3(bx, 0.68, bz), 0.31, 0.84, 10, Basis(), drum)
 		_cyl_vc(st, Vector3(bx, 1.12, bz), 0.34, 0.09, 10, Basis(), drum.darkened(0.28))
 		_cyl_vc(st, Vector3(bx, 0.95, bz), 0.315, 0.11, 10, Basis(), Color("#e8e2d0"))
+		_dbg_end()
 
 	# Bijli ka pole: a square concrete post with two cross-arms and insulators, sometimes a transformer
 	# drum, and the wires to the pole before it. The wire is drawn as six sagging spans, so the street
@@ -3714,6 +3797,7 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 		if OS.get_environment("IBS_PROP") != "" and _pole_count < 5:
 			print("POLEPOS ", pbase)
 		# a UP concrete pole is 25-30 cm at the base and tapers; at 22 cm of white it read as a signpost
+		_dbg_begin("pole_body")
 		_box_vc(st, pbase + Vector3(0, 1.6, 0), Vector3(0.30, 3.2, 0.30), Basis(), Color("#7d776b"))
 		_box_vc(st, pbase + Vector3(0, 5.5, 0), Vector3(0.24, 4.6, 0.24), Basis(), Color("#847f73"))
 		_box_vc(st, pbase + Vector3(0, 0.30, 0), Vector3(0.42, 0.60, 0.42), Basis(), Color("#7d776c"))
@@ -3723,10 +3807,13 @@ func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, 
 				_box_vc(st, pbase + Vector3(sx, ay + 0.20, 0), Vector3(0.14, 0.30, 0.14), Basis(), Color("#d8d3c4"))
 		if idx % 3 == 0:
 			_cyl_vc(st, pbase + Vector3(0.30, 5.55, 0), 0.26, 0.92, 8, Basis(), Color("#7c8488"))
+		_dbg_end()
 		# a junction box and its cable loop: every pole in a bazaar has one
 		if idx % 2 == 0:
+			_dbg_begin("junction_box")
 			_box_vc(st, pbase + Vector3(0.16, 3.90, 0), Vector3(0.16, 0.62, 0.44), Basis(), Color("#7e8486"))
 			_bar(st, pbase + Vector3(0.16, 4.20, 0.22), pbase + Vector3(0.16, 4.85, 0.02), 0.03, Color("#2a2c2e"))
+			_dbg_end()
 		if _last_pole != Vector3.ZERO and _last_pole.distance_to(pbase) < 46.0:
 			for wy: float in [6.55, 7.25]:
 				for k in range(6):
@@ -4908,6 +4995,8 @@ func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
 	var holder: = Node3D.new()
 	holder.name = "BusShelter"
 	holder.position = pos
+	if _dbg_on:
+		print("SHELTERPOS ", pos, " yaw ", yaw_deg)
 	holder.rotation.y = deg_to_rad(yaw_deg)
 	root.add_child(holder)
 
@@ -4916,9 +5005,9 @@ func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
 		[Vector3(0.14, 2.3, 2.3), Vector3(-1.95, 1.15, 0), mat_concrete],   # left wall
 		[Vector3(0.14, 2.3, 2.3), Vector3(1.95, 1.15, 0), mat_concrete],    # right wall
 		[Vector3(4.6, 0.14, 2.8), Vector3(0, 2.42, -0.05), mat_metal],      # roof
-		[Vector3(3.4, 0.12, 0.5), Vector3(0, 0.56, -0.85), mat_dark],       # bench seat
-		[Vector3(0.12, 0.5, 0.4), Vector3(-1.4, 0.28, -0.85), mat_metal],   # bench leg
-		[Vector3(0.12, 0.5, 0.4), Vector3(1.4, 0.28, -0.85), mat_metal],    # bench leg
+		[Vector3(3.4, 0.12, 0.5), Vector3(0, 0.40, -0.85), mat_dark],       # bench seat, 0.46 m top
+		[Vector3(0.12, 0.31, 0.4), Vector3(-1.4, 0.185, -0.85), mat_metal], # bench leg
+		[Vector3(0.12, 0.31, 0.4), Vector3(1.4, 0.185, -0.85), mat_metal],  # bench leg
 		[Vector3(5.6, 0.10, 3.4), Vector3(0, 0.05, 0), mat_concrete],       # apron so it is not sitting on grass
 		[Vector3(2.4, 0.55, 0.08), Vector3(0, 2.12, 1.30), mat_dark],       # fascia sign board
 	]
@@ -4926,6 +5015,10 @@ func _bus_shelter(pos: Vector3, yaw_deg: float) -> void :
 		var mi: = MeshInstance3D.new()
 		var bm: = BoxMesh.new()
 		bm.size = part[0]
+		if _dbg_on:
+			var ab: AABB = bm.get_aabb()
+			print("SHELTERPART %d h=%.2f y0=%.2f y1=%.2f w=%.2f d=%.2f" % [
+				parts.find(part), ab.size.y, part[1].y + ab.position.y, part[1].y + ab.end.y, ab.size.x, ab.size.z])
 		mi.mesh = bm
 		mi.position = part[1]
 		mi.material_override = part[2]
