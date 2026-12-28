@@ -136,6 +136,50 @@ func _ready() -> void :
 			var sm4: StandardMaterial3D = mt
 			if sm4.albedo_color.a >= 0.999 and sm4.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 				opaque += 1
+	# big-span meshes: candidates for a vertex-level split, and the ones a split would seam
+	var big: Array = []
+	var distinct_builtin_meshes: Dictionary = {}
+	for n in _walk(get_tree().root):
+		var mm3: Mesh = null
+		var nm: String = ""
+		if n is MeshInstance3D:
+			mm3 = n.mesh
+			nm = "MI " + String(n.name) + " <" + String(n.get_parent().name if n.get_parent() else "-") + ">"
+		elif n is MultiMeshInstance3D:
+			mm3 = n.multimesh.mesh if n.multimesh else null
+			nm = "MM " + String(n.name) + " <" + String(n.get_parent().name if n.get_parent() else "-") + ">"
+		else:
+			continue
+		if mm3 == null:
+			continue
+		if mm3.resource_path == "" and n is MeshInstance3D:
+			distinct_builtin_meshes[mm3.get_instance_id()] = true
+		var ab: AABB = mm3.get_aabb()
+		if ab.size.x > 200.0 or ab.size.z > 200.0:
+			big.append([nm, ab.size.x, ab.size.z, _tris(mm3)])
+	big.sort_custom(func(a, b): return a[3] > b[3])
+	print("BIGAABB count=%d distinct_builtin_meshes=%d" % [big.size(), distinct_builtin_meshes.size()])
+	# how far a material merge of the city-wide builtin meshes could go: these already have
+	# city-sized AABBs, so merging them loses no culling at all
+	var mats_seen: Dictionary = {}
+	var mi_nodes: = 0
+	for n in _walk(get_tree().root):
+		if not (n is MeshInstance3D):
+			continue
+		var m4: Mesh = n.mesh
+		if m4 == null or m4.resource_path != "":
+			continue
+		mi_nodes += 1
+		var mt4: Material = n.material_override
+		if mt4 == null and n.get_surface_override_material_count() > 0:
+			mt4 = n.get_surface_override_material(0)
+		if mt4 == null and m4.get_surface_count() > 0:
+			mt4 = m4.surface_get_material(0)
+		if mt4 != null:
+			mats_seen[mt4.get_instance_id()] = true
+	print("MATMERGE builtin_mi_nodes=%d distinct_materials=%d" % [mi_nodes, mats_seen.size()])
+	for i in range(mini(12, big.size())):
+		print("BIGROW %-42s sx=%.0f sz=%.0f tris=%d" % [String(big[i][0]).substr(0, 42), big[i][1], big[i][2], big[i][3]])
 	print("MERGECHECK builtin_nodes=%d pathless=%d quad=%d opaque_std=%d" % [pathless, pathless, quadm, opaque])
 	for k in mcls:
 		print("MERGECHECK mat %-22s nodes=%d" % [k, mcls[k]])
