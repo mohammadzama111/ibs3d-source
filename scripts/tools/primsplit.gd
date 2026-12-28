@@ -105,12 +105,49 @@ func _ready() -> void :
 			if r[3] < 2000:
 				small_draws += r[1]
 	print("BUILTIN groups=%d draws=%d tiny_group_draws=%d" % [bi_groups, bi_draws, small_draws])
+	# what a merge would actually be able to touch: material class and mesh kind of every builtin node
+	var mcls: = {}
+	var pathless: = 0
+	var quadm: = 0
+	var opaque: = 0
+	for n in _walk(get_tree().root):
+		var mm2: Mesh = null
+		var mt: Material = null
+		if n is MeshInstance3D:
+			mm2 = n.mesh
+			mt = n.material_override
+			if mt == null and n.get_surface_override_material_count() > 0:
+				mt = n.get_surface_override_material(0)
+			if mt == null and mm2 and mm2.get_surface_count() > 0:
+				mt = mm2.surface_get_material(0)
+		elif n is MultiMeshInstance3D:
+			mm2 = n.multimesh.mesh if n.multimesh else null
+			mt = n.material_override
+		else:
+			continue
+		if mm2 == null or mm2.resource_path != "":
+			continue
+		if mm2 is QuadMesh:
+			quadm += 1
+		pathless += 1
+		var cname: = "null" if mt == null else mt.get_class()
+		mcls[cname] = mcls.get(cname, 0) + 1
+		if mt is StandardMaterial3D:
+			var sm4: StandardMaterial3D = mt
+			if sm4.albedo_color.a >= 0.999 and sm4.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+				opaque += 1
+	print("MERGECHECK builtin_nodes=%d pathless=%d quad=%d opaque_std=%d" % [pathless, pathless, quadm, opaque])
+	for k in mcls:
+		print("MERGECHECK mat %-22s nodes=%d" % [k, mcls[k]])
 	# frame time over 120 frames at this window size (software GL in CI: the delta is what transfers)
 	await RenderingServer.frame_post_draw
 	print("FRAMENOW draws=%d objects=%d prims=%d" % [
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	if OS.has_environment("IBS_NOPROBE"):
+		get_tree().quit()
+		return
 	var t0: = Time.get_ticks_usec()
 	for i in range(40):
 		await get_tree().process_frame
