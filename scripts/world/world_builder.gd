@@ -7041,6 +7041,7 @@ func _ghat_rock_cut() -> void :
 		mat_rock_sh.set_shader_parameter("rock", rocktex)
 	mesh.surface_set_material(0, mat_rock_sh)
 	if OS.get_environment("IBS_CUTDBG") == "1":
+		print("CUTDBG mesh verts=", mesh.surface_get_array_len(0), " idx=", mesh.surface_get_array_index_len(0), " tris=", int(mesh.surface_get_array_index_len(0) / 3))
 		var ab: = mesh.get_aabb()
 		print("CUTDBG aabb=", ab.position, " size=", ab.size, " segs=", hs.size())
 		var probe: = Vector2(190.0, -1120.0)
@@ -7357,8 +7358,15 @@ func _build_mountain_props() -> void :
 			continue
 		cdir = cdir.normalized()
 		var cl: = Vector3( - cdir.z, 0, cdir.x)
+		# Which side is uphill decides where scrub may stand. On the uphill side the cut face rises
+		# at 5.4 m, and scrub planted 5-7 m out sat inside the rock and poked out of the wall as
+		# green cones growing from a cliff. Uphill scrub goes on the verge in front of the wall
+		# (3.4-4.9 m); the valley side keeps the full spread.
+		var h_l: = WorldLayout.mountain_height(cp.x + cl.x * 10.0, cp.z + cl.z * 10.0)
+		var h_r: = WorldLayout.mountain_height(cp.x - cl.x * 10.0, cp.z - cl.z * 10.0)
+		var up_side: float = 1.0 if h_l >= h_r else -1.0
 		for side: float in [-1.0, 1.0]:
-			var gd: float = rng.randf_range(3.6, 7.2)
+			var gd: float = rng.randf_range(3.4, 4.9) if side == up_side else rng.randf_range(3.6, 7.2)
 			var gp: Vector3 = cp + cl * side * gd + cdir * rng.randf_range(-1.6, 1.6)
 			var gy: = WorldLayout.mountain_height(gp.x, gp.z)
 			var tall: float = rng.randf_range(0.42, 0.95)
