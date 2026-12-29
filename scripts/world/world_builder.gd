@@ -4942,32 +4942,58 @@ func _cloud_texture() -> ImageTexture :
 # The sheets are a BAND, not layers spread over 100 m: 3 quads inside a 3 m vertical band, 45-60 m
 # across and overlapping, so they read as one bank of mist with thickness.
 func _mist_points() -> Array:
-	var cam: Vector3 = Vector3(142.6471, 250.0406, -1904.412)
-	var road_y: float = 243.0
+	# Along the whole ghat road, not around one camera. The question is "does the bike see mist
+	# anywhere on this road", so the sight line is tested from the ROAD point where the bike will be.
+	# Candidates sit 14-44 m to either side, at a height within 7 m of the road, and are kept only if
+	# the sight line from the road is clear. Banks end up 150 m or more apart wherever the terrain
+	# allows one, which is what keeps them from stacking into a white wall.
+	var rpts: PackedVector3Array = _mountain_road_pts()
 	var out: Array = []
-	var n_drop: int = 0
-	var n_los: int = 0
-	var gx: float = 150.0
-	while gx < 600.0:
-		var gz: float = -2400.0
-		while gz < -1912.0:
-			var gy: float = WorldLayout.mountain_height(gx, gz)
-			var drop: float = road_y - gy
-			if drop >= - 6.0 and drop <= 8.0:
-				n_drop += 1
-				var p: Vector3 = Vector3(gx, gy + 1.5, gz)
+	# Walk outward from the road point nearest the standard camera in BOTH directions, so one bank
+	# always lands in view and the rest spread along the ghat. Walking from the start of the road put
+	# all eleven banks somewhere else and the camera frame went from 21826 px to 3577.
+	var near_i: int = 0
+	var near_d: float = 1e18
+	for j in range(rpts.size()):
+		var dj: float = rpts[j].distance_to(Vector3(159.35, 248.0, -1906.74))
+		if dj < near_d:
+			near_d = dj
+			near_i = j
+	var order: Array = []
+	for step in range(0, rpts.size(), 5):
+		order.append(step)
+	order.sort_custom(func(a, b): return absi(int(a) - near_i) < absi(int(b) - near_i))
+	var last: Vector3 = Vector3(1e9, 0.0, 0.0)
+	for oi in order:
+		var i: int = int(oi)
+		if i < 10 or i > rpts.size() - 10:
+			continue
+		var rp: Vector3 = rpts[i]
+		if rp.distance_to(last) < 150.0:
+			continue
+		var tan: Vector3 = (rpts[i] - rpts[i - 10]).normalized()
+		var perp: Vector3 = Vector3( - tan.z, 0.0, tan.x).normalized()
+		var found: bool = false
+		for side in [ - 1.0, 1.0]:
+			for dd in [14.0, 22.0, 32.0, 44.0]:
+				var c: Vector3 = rp + perp * (float(dd) * float(side))
+				var gy: float = WorldLayout.mountain_height(c.x, c.z)
+				if absf(gy - rp.y) > 7.0:
+					continue
+				var p: Vector3 = Vector3(c.x, gy + 1.2, c.z)
 				var blocked: bool = false
-				for t in range(1, 12):
-					var q: Vector3 = cam.lerp(p, float(t) / 12.0)
-					if WorldLayout.mountain_height(q.x, q.z) > q.y + 3.0:
+				for t in range(1, 10):
+					var q: Vector3 = rp.lerp(p, float(t) / 10.0)
+					if WorldLayout.mountain_height(q.x, q.z) > q.y + 2.0:
 						blocked = true
 						break
 				if not blocked:
 					out.append(p)
-					n_los += 1
-			gz += 10.0
-		gx += 10.0
-	print("MISTDBG drop_ok=", n_drop, " los_ok=", n_los)
+					last = p
+					found = true
+					break
+			if found:
+				break
 	return out
 
 
@@ -4975,61 +5001,58 @@ func _build_ghat_mist() -> void :
 	if OS.get_environment("IBS_MIST") == "0":
 		return
 	var pts: Array = _mist_points()
-	print("MISTDBG candidates=", pts.size())
-	if pts.size() < 4:
+	print("MISTDBG banks=", pts.size())
+
+	if pts.size() < 2:
 		return
-	# A shader, not a StandardMaterial3D, for one reason: the near fade has to happen on the GPU.
-	# A 45-60 m sheet centred 12 m from the road still lies over the road, so the bike does ride
-	# under it - and a sheet seen from inside is a white flash over the whole screen. Fading alpha
-	# inside 6-18 m in the fragment shader costs nothing per frame; doing it on the CPU would mean
-	# measuring every bank against the bike every frame.
 	var mat: = ShaderMaterial.new()
 	var sh: = Shader.new()
+	# Two things happen in the fragment shader, both for free on the GPU:
+	# - near fade inside 6-18 m, so a sheet passing over the bike is not a white flash;
+	# - a radial edge fade on UV, because a mist sheet with a straight edge is a rectangle. The
+	#   texture alone left a visible border, which is what made the first version read as a band.
 	sh.code = """
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
 uniform sampler2D mist_tex : filter_linear_mipmap;
-uniform vec4 mist_tint : source_color = vec4(0.87, 0.89, 0.93, 0.34);
+uniform vec4 mist_tint : source_color = vec4(0.88, 0.90, 0.94, 0.62);
 void fragment() {
 	float d = length(VERTEX);
 	float near_fade = smoothstep(6.0, 18.0, d);
 	vec4 c = texture(mist_tex, UV);
+	float r = length(UV - vec2(0.5)) * 2.0;
+	float edge = 1.0 - smoothstep(0.45, 1.0, r);
 	ALBEDO = mist_tint.rgb;
-	ALPHA = c.a * mist_tint.a * near_fade * COLOR.r;
+	ALPHA = c.a * mist_tint.a * near_fade * edge * COLOR.r;
 }
 """
 	mat.shader = sh
 	mat.set_shader_parameter("mist_tex", _cloud_texture())
-	mat.set_shader_parameter("mist_tint", Color(0.87, 0.89, 0.93, 0.34))
+	mat.set_shader_parameter("mist_tint", Color(0.88, 0.90, 0.94, 0.62))
 	var quad: = QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var mm: = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = quad
-	# four banks along the dip, each three sheets inside a 3 m band
-	var banks: int = mini(4, int(pts.size() / 3))
-	mm.instance_count = banks * 3
-	# per-instance colour carries the distance fade: a bank far from the camera comes in at a lower
-	# alpha, so fifteen banks along the road never stack into a white wall at the far end. Without
-	# this the near banks are fine and the distance turns to milk.
 	mm.use_colors = true
+	mm.instance_count = pts.size() * 3
 	var rng2: = RandomNumberGenerator.new()
 	rng2.seed = 4242
-	for bi in range(banks):
-		var p0: Vector3 = pts[bi * (pts.size() / banks)]
+	# three depth levels inside each bank: the lowest sheet is the thinnest and the highest carries
+	# most of the density, so the bank has a top and a bottom instead of one flat alpha
+	var level: Array = [0.55, 0.78, 1.0]
+	for bi in range(pts.size()):
+		var p0: Vector3 = pts[bi]
 		for k in range(3):
-			var sx: float = rng2.randf_range(45.0, 60.0)
-			var sz: float = rng2.randf_range(45.0, 60.0)
+			var sx: float = rng2.randf_range(45.0, 62.0)
+			var sz: float = rng2.randf_range(45.0, 62.0)
 			var b: = Basis(Vector3.UP, rng2.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, - PI * 0.5) * Basis.from_scale(Vector3(sx, sz, 1.0))
-			# a low band: 0.6-2.4 m off the ground, so the bike passes ABOVE the sheet rather than
-			# through it, and a sheet can never cover the whole screen from inside
-			var off: Vector3 = Vector3(rng2.randf_range(-12.0, 12.0), 0.6 + float(k) * 0.9, rng2.randf_range(-12.0, 12.0))
+			# low band, 0.6-2.4 m: the bike passes above the sheet, never through it
+			var off: Vector3 = Vector3(rng2.randf_range(-14.0, 14.0), 0.6 + float(k) * 0.9, rng2.randf_range(-14.0, 14.0))
 			mm.set_instance_transform(bi * 3 + k, Transform3D(b, p0 + off))
 			var dist: float = p0.distance_to(Vector3(142.6471, 250.0406, -1904.412))
 			var fade: float = clampf(1.0 - (dist - 120.0) / 420.0, 0.25, 1.0)
-			mm.set_instance_color(bi * 3 + k, Color(fade, fade, fade, 1.0))
-			if k == 0:
-				print("MISTDBG bank=", bi, " at=", p0 + off)
+			mm.set_instance_color(bi * 3 + k, Color(float(level[k]) * fade, 0.0, 0.0, 1.0))
 	var mmi: = MultiMeshInstance3D.new()
 	mmi.name = "GhatMist"
 	mmi.multimesh = mm
