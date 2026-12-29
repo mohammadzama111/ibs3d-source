@@ -684,6 +684,11 @@ func _ready() -> void :
 			if mode2 == "2":
 				_lampcam_from = vv2 + tg2 * 9.0 + nn2 * 1.6 + Vector3(0.0, 1.1, 0.0)
 				_lampcam_at = vv2 - tg2 * 4.0
+			elif mode2 == "4":
+				# rider's eye: far enough back and high enough to see the crest against the sky,
+				# which is the view the skyline question is about
+				_lampcam_from = vv2 + nn2 * 13.0 + Vector3(0.0, 1.7, 0.0)
+				_lampcam_at = vv2 + Vector3(0.0, 2.4, 0.0)
 			elif mode2 == "3":
 				_lampcam_from = vv2 + nn2 * 2.6 + Vector3(0.0, 8.0, 0.0)
 				_lampcam_at = vv2

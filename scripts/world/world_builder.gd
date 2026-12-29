@@ -27,6 +27,8 @@ var pools_off: bool = false
 var _lamp_st: SurfaceTool = null
 var _lamp_head_st: SurfaceTool = null
 var _lamp_lens_st: SurfaceTool = null
+# 0 turns the crest break-up off, for an A/B against the straight skyline it replaced
+var _crest_amp: float = 1.0
 var _joint_st: SurfaceTool = null
 var _pave_st: SurfaceTool = null
 var _pave_patch_st: SurfaceTool = null
@@ -7912,6 +7914,9 @@ func _vn(s: float, salt: int) -> float :
 
 
 func _ghat_rock_cut() -> void :
+	var crest_env: String = OS.get_environment("IBS_CREST")
+	if crest_env != "":
+		_crest_amp = float(crest_env)
 	# a cut face on the uphill side of the ghat road: the thing that makes a hill road read as a hill
 	# road instead of a strip of asphalt on a smooth ramp.
 	var road: = {}
@@ -7975,6 +7980,15 @@ func _ghat_rock_cut() -> void :
 			hs[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# soil and grass spilling over the crest, its own surface: a cut face does not end at a rock
+	# edge with clean air behind it, the hillside above it breaks over the top and hangs a little
+	# way down the rock. Without this the wall meets the hill on a hard seam and reads as a panel
+	# stuck into a mound.
+	var _soil_paint: bool = OS.get_environment("IBS_SOILPAINT") == "1"
+	var _lip_on: bool = OS.get_environment("IBS_LIP") != "0"
+	var lip_st: = SurfaceTool.new()
+	lip_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lip_quads: int = 0
 	for i in range(hs.size()):
 		var p0: Vector3 = pts[i]
 		var p1: Vector3 = pts[i + 1]
@@ -8006,6 +8020,55 @@ func _ghat_rock_cut() -> void :
 			continue
 		var hb0: = h0 * (0.94 + 0.24 * _vn(s0, 11))
 		var hb1: = h1 * (0.94 + 0.24 * _vn(s0 + 6.0, 11))
+		# the crest soil: follows the same crest line the rock now ends on, spills 0.3-1.15 m down
+		# the face, and is coloured earth with grass patches on the noisy parts
+		var lseg: int = 3
+		for lj in range(lseg):
+			var lu0: = float(lj) / float(lseg)
+			var lu1: = float(lj + 1) / float(lseg)
+			var lp: Array = []
+			var ld: Array = []
+			var lc: Array = []
+			for lu in [lu0, lu1]:
+				var sl3: float = s0 + lu * 6.0
+				var bx3: = lerpf(b0.x, b1.x, lu)
+				var bz3: = lerpf(b0.z, b1.z, lu)
+				var hh3: = lerpf(hb0, hb1, lu)
+				# The lip has to start ON the rock's own top edge and stand well outside the face.
+				# A first version sat 0.10 m out and mirrored the top row exactly; the row BELOW it
+				# bulges by up to 0.3 m more (the _cut_disp swell is sampled per row), so the strip
+				# was swallowed by the rock everywhere except a few fins that poked above the skyline
+				# - measured: 0 painted pixels from the rider camera, 216 from the grazing one, all of
+				# them above the crest. 0.55 m out clears the deepest row bulge with margin.
+				var ledge_j_top: = 0.05 * (_vn2(sl3 * 0.35, 6.0, 5) - 0.5)
+				var yc: = lerpf(b0.y, b1.y, lu) - 0.95 + hh3 * (1.0 + ledge_j_top)
+				yc += (_vn2(sl3 * 0.42, 3.7, 41) - 0.5) * 1.10 * _crest_amp
+				var of3: = 0.03 + hh3 * 0.17 - 0.40 + _cut_disp(sl3, 1.0)
+				of3 += (_vn2(sl3 * 0.31, 9.1, 43) - 0.5) * 0.85 * _crest_amp
+				lp.append(Vector3(bx3 + outn.x * of3, yc, bz3 + outn.z * of3))
+				ld.append(0.50 + 1.15 * _vn2(sl3, 1.7, 47))
+				lc.append(_vn2(sl3, 5.3, 51))
+			# grass on the top, bare earth on the hanging face: one flat colour read as a painted
+			# stripe on the rock, and the two tones are what make it read as soil breaking over
+			var gt0: Color = Color(0.205, 0.330, 0.130).lerp(Color(0.265, 0.360, 0.150), lc[0])
+			var gt1: Color = Color(0.205, 0.330, 0.130).lerp(Color(0.265, 0.360, 0.150), lc[1])
+			var et0: Color = Color(0.330, 0.245, 0.165).lerp(Color(0.395, 0.300, 0.195), lc[0])
+			var et1: Color = Color(0.330, 0.245, 0.165).lerp(Color(0.395, 0.300, 0.195), lc[1])
+			var top0: Vector3 = lp[0] + Vector3(0.0, 0.10, 0.0)
+			var top1: Vector3 = lp[1] + Vector3(0.0, 0.10, 0.0)
+			var edge0: Vector3 = lp[0] + outn * 0.55 - Vector3(0.0, 0.06, 0.0)
+			var edge1: Vector3 = lp[1] + outn * 0.55 - Vector3(0.0, 0.06, 0.0)
+			var bot0: Vector3 = lp[0] + outn * 0.40 - Vector3(0.0, ld[0], 0.0)
+			var bot1: Vector3 = lp[1] + outn * 0.40 - Vector3(0.0, ld[1], 0.0)
+			var ct: Color = gt0.lerp(gt1, 0.5)
+			var cf: Color = et0.lerp(et1, 0.5)
+			if _soil_paint:
+				ct = Color(1, 0, 1)
+				cf = Color(0, 1, 1)
+			if _lip_on:
+				_quad_out(lip_st, top0, top1, edge1, edge0, Vector3.UP, ct)
+				_quad_out(lip_st, edge0, edge1, bot1, bot0, outn, cf)
+				lip_quads += 2
 		var cols: int = 6
 		var rows: int = 9
 		for cj in range(cols):
@@ -8033,6 +8096,14 @@ func _ghat_rock_cut() -> void :
 					var disp: = _cut_disp(sl, ff)
 					disp += 0.05 * (fmod(ledge * 6.0, 1.0) - 0.5)
 					var off: = 0.03 + hh * 0.17 * ff - 0.20 * float(ledge_band) + disp
+					# CREST: against the sky the face ended on a straight line, which is the loudest
+					# "this is a modelled panel" signal from any distance. A real cut breaks up in
+					# two ways at once - the skyline height jumps at the 1-3 m scale, and the face
+					# leans back further in some places than others, so the crest also steps in and
+					# out in plan. Both fade in with height so the base stays on the road line.
+					var crest: float = ff * ff * _crest_amp
+					y += (_vn2(sl * 0.42, 3.7, 41) - 0.5) * 1.10 * crest
+					off += (_vn2(sl * 0.31, 9.1, 43) - 0.5) * 0.85 * crest
 					vs.append(Vector3(bx + outn.x * off, y, bz + outn.z * off))
 					# tone per VERTEX, not per quad. One tone per quad made every quad a flat
 					# rectangle of its own shade, and on screen the face read as a checkerboard of
@@ -8079,6 +8150,17 @@ func _ghat_rock_cut() -> void :
 					cnrm[1] = cnrm[3]
 					cnrm[3] = tnn
 				_quad_vcn4n(st, vs[0], vs[1], vs[2], vs[3], ccol[0], ccol[1], ccol[2], ccol[3], cnrm[0], cnrm[1], cnrm[2], cnrm[3])
+	if lip_quads > 0:
+		lip_st.generate_normals()
+		var lmesh3: = lip_st.commit()
+		if lmesh3.get_surface_count() > 0:
+			var lmat3: = _mat(Color(1.0, 1.0, 1.0), 0.0, 0.95)
+			lmat3.vertex_color_use_as_albedo = true
+			lmesh3.surface_set_material(0, lmat3)
+			var lmi3: = MeshInstance3D.new()
+			lmi3.name = "GhatCutCrestSoil"
+			lmi3.mesh = lmesh3
+			root.add_child(lmi3)
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
