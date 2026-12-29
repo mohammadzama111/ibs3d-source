@@ -174,6 +174,31 @@ func _build_world() -> void :
 		_loading = null
 	# Spawn hint: down by the buttons, Hinglish, one line, once per save (see HUD.hint_once).
 	hud.hint_once("Naya sheher? MAP kholo", 4.0)
+	if OS.get_environment("IBS_SCENESTATS") == "1":
+		# Whole-scene cost, not one wall: what the phone actually draws when the player is here.
+		var tot_v: int = 0
+		var tot_t: int = 0
+		var mi_n: int = 0
+		var surf_n: int = 0
+		var stack: Array = [get_tree().root]
+		while stack.size() > 0:
+			var n: Node = stack.pop_back()
+			stack.append_array(n.get_children())
+			if n is MeshInstance3D and n.mesh != null:
+				mi_n += 1
+				for si in range(n.mesh.get_surface_count()):
+					surf_n += 1
+					var arr: Array = n.mesh.surface_get_arrays(si)
+					if arr.size() == 0:
+						continue
+					var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					var idx = arr[Mesh.ARRAY_INDEX]
+					if idx != null and idx.size() > 0:
+						tot_t += idx.size() / 3
+					else:
+						tot_t += verts.size() / 3
+					tot_v += verts.size()
+		print("SCENESTATS meshinst=", mi_n, " surfaces=", surf_n, " verts=", tot_v, " tris=", tot_t)
 	_world_ready = true
 	world_ready.emit()
 

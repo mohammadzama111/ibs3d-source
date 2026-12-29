@@ -187,6 +187,13 @@ func _ready() -> void :
 			print("NEARDBG d=", r[0], " mesh=", r[1], " size=", r[2], " tex=", r[3], " node=", r[4])
 	var img: = get_viewport().get_texture().get_image()
 	print("ABSHOT ", tag, " saved=", img.save_png("res://build/ab_%s.png" % tag))
+	# What the GPU actually drew for this frame, from the renderer itself: the number that matters
+	# on a 3 GB phone, not the whole-world total from the build.
+	print("PERF ", tag,
+		" primitives=", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		" draw_calls=", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		" objects=", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		" video_mem_mb=", int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0))
 	get_tree().quit()
 
 

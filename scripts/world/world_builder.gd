@@ -123,7 +123,14 @@ void vertex() {
 void fragment() {
 	// A wall needs UVs across its width and up its height. World XZ did not change with height, so
 	// every stone smeared into a vertical streak.
-	vec2 uv = vec2(abs(wnrm.x) > abs(wnrm.z) ? wpos.z : wpos.x, wpos.y) * 0.25;
+	// The axis was chosen with a hard branch: as the wall's normal turns, the texture axis flipped
+	// from world Z to world X in one pixel and drew a straight vertical line down the face wherever
+	// the normal crossed 45 degrees. Blend the two projections by the normal's own weights instead,
+	// so the UV stays continuous all the way round the bend.
+	float wx = abs(wnrm.x);
+	float wz = abs(wnrm.z);
+	float wsum = max(wx + wz, 0.0001);
+	vec2 uv = vec2((wpos.z * wx + wpos.x * wz) / wsum, wpos.y) * 0.25;
 	// One 512 tile over 4 m of wall shows its own seam as a straight vertical line where the beds
 	// break. Blend a second copy at 1.37x with a different offset, picked by a low-frequency mask,
 	// so no repeat lands on the same pixels twice.
@@ -3638,6 +3645,8 @@ func _build_village() -> void :
 		root.add_child(lmi)
 	_village_ground_patches()
 	_village_power()
+	_city_wires()
+
 	_village_treeline()
 	_village_screen()
 
@@ -5706,6 +5715,78 @@ func _ridge_col(x: float, z: float, h: float) -> Color :
 	return Color(0.80 * shade, 1.0 * shade, 0.74 * shade)
 
 
+func _city_wires() -> void :
+	# Indian streets are roofed with electricity wires; the city had none, so a clean empty footpath
+	# under a clean blue sky read as a Western business district. Poles follow the city roads at
+	# 24 m on both sides and the wires hang in four segments per span so they sag: a straight wire
+	# reads as a fence. Poles and wires are two meshes, so this costs two draw calls, not hundreds.
+	var pole_mat: = _mat(Color("#5f5b53"), 0.0, 0.95)
+	var wire_mat: = _mat(Color("#22222a"), 0.4, 0.6)
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wt: = SurfaceTool.new()
+	wt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pole_n: int = 0
+	for r in WorldLayout.roads():
+		if String(r["kind"]) != "city":
+			continue
+		var pts: = _sample_polyline(r["points"], 24.0)
+		if pts.size() < 3:
+			continue
+		for side: float in [-1.0, 1.0]:
+			var prev: Vector3 = Vector3.ZERO
+			var have_prev: bool = false
+			for i in range(pts.size() - 1):
+				var p0: Vector3 = pts[i]
+				var p1: Vector3 = pts[i + 1]
+				var d: = p1 - p0
+				d.y = 0.0
+				if d.length() < 0.01:
+					continue
+				d = d.normalized()
+				var lf: = Vector3( - d.z, 0, d.x)
+				var bx: = p0 + lf * (7.6 * side)
+				var by: float = p0.y
+				_box_mesh(st, Vector3(bx.x, by + 4.3, bx.z), Vector3(0.28, 8.6, 0.28), Basis.IDENTITY)
+				_box_mesh(st, Vector3(bx.x, by + 7.9, bx.z), Vector3(1.8, 0.14, 0.14), Basis.IDENTITY)
+				pole_n += 1
+				var top: = Vector3(bx.x, by + 7.9, bx.z)
+				if have_prev:
+					for k in range(4):
+						var a: = prev.lerp(top, float(k) / 4.0)
+						var b: = prev.lerp(top, float(k + 1) / 4.0)
+						a.y += - 0.85 * sin(PI * (float(k) / 4.0))
+						b.y += - 0.85 * sin(PI * (float(k + 1) / 4.0))
+						var mid: = (a + b) * 0.5
+						var seg: = b - a
+						var ln: float = seg.length()
+						if ln < 0.01:
+							continue
+						var yaw: = atan2(seg.x, seg.z)
+						var basis: = Basis(Vector3.UP, yaw)
+						_box_mesh(wt, mid, Vector3(0.055, 0.055, ln), basis)
+						_box_mesh(wt, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
+				prev = top
+				have_prev = true
+	if pole_n == 0:
+		return
+	st.generate_normals()
+	var pm: = st.commit()
+	pm.surface_set_material(0, pole_mat)
+	var pmi: = MeshInstance3D.new()
+	pmi.name = "CityPoles"
+	pmi.mesh = pm
+	root.add_child(pmi)
+	wt.generate_normals()
+	var wm: = wt.commit()
+	wm.surface_set_material(0, wire_mat)
+	var wmi: = MeshInstance3D.new()
+	wmi.name = "CityWires"
+	wmi.mesh = wm
+	root.add_child(wmi)
+	print("CITY_WIRES poles=", pole_n, " aabb=", pm.get_aabb())
+
+
 func _village_power() -> void :
 	# Electricity poles with sagging wires: the single strongest "this is a village" cue, and the
 	# village had none. Poles ring the lanes; wires hang in four segments per span so they droop.
@@ -7039,7 +7120,13 @@ func _ghat_rock_cut() -> void :
 	mat_rock_sh.shader = rock_sh
 	if rocktex != null:
 		mat_rock_sh.set_shader_parameter("rock", rocktex)
-	mesh.surface_set_material(0, mat_rock_sh)
+	if OS.get_environment("IBS_CUTPLAIN") == "1":
+		# A/B for the vertical line on the wall: plain material, no tile, vertex colours only. If the
+		# line survives this, it is geometry (a segment join); if it goes, it is the texture.
+		mat.albedo_texture = null
+		mesh.surface_set_material(0, mat)
+	else:
+		mesh.surface_set_material(0, mat_rock_sh)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		print("CUTDBG mesh verts=", mesh.surface_get_array_len(0), " idx=", mesh.surface_get_array_index_len(0), " tris=", int(mesh.surface_get_array_index_len(0) / 3))
 		var ab: = mesh.get_aabb()
@@ -7366,7 +7453,12 @@ func _build_mountain_props() -> void :
 		var h_r: = WorldLayout.mountain_height(cp.x - cl.x * 10.0, cp.z - cl.z * 10.0)
 		var up_side: float = 1.0 if h_l >= h_r else -1.0
 		for side: float in [-1.0, 1.0]:
-			var gd: float = rng.randf_range(3.4, 4.9) if side == up_side else rng.randf_range(3.6, 7.2)
+			# Nothing on the uphill verge. The strip in front of the cut face is 2-3 m of mitti and
+			# broken rock; the scrub that stood there read as identical geometric cones in a row and
+			# pulled the eye off the wall. Empty ground is right; a wrong shape is not.
+			if side == up_side:
+				continue
+			var gd: float = rng.randf_range(3.6, 7.2)
 			var gp: Vector3 = cp + cl * side * gd + cdir * rng.randf_range(-1.6, 1.6)
 			var gy: = WorldLayout.mountain_height(gp.x, gp.z)
 			var tall: float = rng.randf_range(0.42, 0.95)
