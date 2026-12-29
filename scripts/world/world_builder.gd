@@ -102,6 +102,43 @@ var _mat_cache: Dictionary = {}
 
 var mat_road_wear: StandardMaterial3D
 var mat_rut: StandardMaterial3D
+var mat_rock_sh: ShaderMaterial
+
+const ROCK_SHADER: String = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D rock : repeat_enable, filter_linear_mipmap_anisotropic;
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	// The face is a wall: its UVs were world XZ, which does not change with height, so every stone
+	// was smeared into a vertical streak. Pick the horizontal axis from the normal instead, so the
+	// wall is textured across its width and up its height, at a real 2.5 m stone scale.
+	// 512 px tile over 4 m of wall, and a second copy at a different scale and offset so the repeat
+	// never lines up with itself: one tile stretched over 4 m of wall shows its repeat to the eye.
+	vec2 uv = vec2(abs(NORMAL.x) > abs(NORMAL.z) ? wpos.z : wpos.x, wpos.y) * 0.25;
+	vec3 base = texture(rock, uv).rgb;                              // 4 m: the beds
+	vec3 alt = texture(rock, uv * 3.7 + vec2(0.37, 0.61)).rgb;      // 1.1 m, offset
+	vec3 fine = texture(rock, uv * 12.0 + vec2(0.11, 0.83)).rgb;    // 33 cm: grit and small breaks
+	// The tile is an albedo, not a mask: multiplying it straight into COLOR multiplied the wall's
+	// tone by the tile's own brightness and the face went near-black. Normalise the tile around its
+	// own average so it carries variation (0.55-1.45) and COLOR stays the thing that sets the tone.
+	vec3 t = mix(base, alt, 0.28) / 0.30;
+	vec3 c = COLOR.rgb * clamp(t, vec3(0.55), vec3(1.45)) * (0.92 + 0.16 * fine.r);
+	// crevices: the dark parts of the fine detail sink into shade, the bright parts catch light
+	c *= mix(0.70, 1.05, smoothstep(0.30, 0.60, fine.r));
+	ALBEDO = c;
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.15;
+}
+"""
+
 var _mtn_n1: FastNoiseLite
 var _mtn_n2: FastNoiseLite
 var mat_asphalt: StandardMaterial3D
@@ -3763,12 +3800,24 @@ func _quad_vcn4n(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3
 		st.add_vertex(v[0])
 
 
+func _cut_disp(sl: float, ff: float) -> float :
+	# How far the face stands out from its own plane at this point. The old face moved by +-4 cm on
+	# a 4 m wall, which is a plane: whatever the texture, a plane reads as a wall of wallpaper.
+	# Real cut rock swells and hollows over 3-5 m, breaks up over about a metre, and is grainy at
+	# 20 cm. The amplitude ramps from zero at the road, so the foot of the wall stays where the
+	# ground is and no gap opens under it.
+	var amp: = clampf(ff * 3.0, 0.0, 1.0)
+	return amp * (0.62 * (_vn2(sl * 0.22, ff * 1.6, 41) - 0.5)
+		+ 0.34 * (_vn2(sl * 0.70, ff * 3.0, 21) - 0.5)
+		+ 0.12 * (_vn2(sl * 2.30, ff * 8.0, 33) - 0.5))
+
+
 func _cut_nrm(sl: float, ff: float, hh: float, outn: Vector3) -> Vector3 :
 	# The face's own bumpiness tilts its normal: sample the displacement a step up and a step along
 	# and use the local slope, so beds and lumps catch light.
-	var d_here: = 0.085 * (_vn2(sl * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, ff * 11.0, 33) - 0.5)
-	var d_up: = 0.085 * (_vn2(sl * 0.75, (ff + 0.12) * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, (ff + 0.12) * 11.0, 33) - 0.5)
-	var d_right: = 0.085 * (_vn2((sl + 0.6) * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2((sl + 0.6) * 2.3, ff * 11.0, 33) - 0.5)
+	var d_here: = _cut_disp(sl, ff)
+	var d_up: = _cut_disp(sl, ff + 0.12)
+	var d_right: = _cut_disp(sl + 0.6, ff)
 	var slope_v: = (d_up - d_here) / (0.12 * hh + 0.001)
 	var slope_u: = (d_right - d_here) / 0.6
 	var nrm: = (outn + Vector3.UP * (0.30 + clampf(slope_v, -0.5, 0.5))).normalized()
@@ -3788,6 +3837,9 @@ func _cut_tone(sl: float, ff: float) -> Color :
 	var t1: = 0.96 + 0.08 * _hash01(bi + 1, 301)
 	var bed_tone: = lerpf(t0, t1, bl)
 	var tone: = bed_tone * (1.0 + 0.045 * (_vn2(sl * 0.5, ff * 4.0, 7) - 0.5))
+	# contact shadow where the wall meets the ground: without it the face and the verge sit in the
+	# same light and the wall reads as pasted onto the road instead of rising out of it
+	tone *= lerpf(0.58, 1.0, smoothstep(0.0, 0.20, ff))
 	tone += 0.04 * (_vn2(sl * 0.16, ff * 1.6, 13) - 0.5)
 	var c: = Color("#a09a90") * tone
 	c.a = 1.0
@@ -6883,9 +6935,10 @@ func _ghat_rock_cut() -> void :
 					var ledge_j: = 0.05 * (_vn2(sl * 0.35, ff * 6.0, 5) - 0.5)
 					var ledge: = ff + ledge_j
 					var y: = lerpf(b0.y, b1.y, uu) - 0.95 + hh * ledge
-					var disp: = 0.085 * (_vn2(sl * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, ff * 11.0, 33) - 0.5)
+					var ledge_band: int = int(clampf(floor(ledge * 3.0), 0.0, 2.0))
+					var disp: = _cut_disp(sl, ff)
 					disp += 0.05 * (fmod(ledge * 6.0, 1.0) - 0.5)
-					var off: = 0.03 + hh * 0.17 * ff + disp
+					var off: = 0.03 + hh * 0.17 * ff - 0.20 * float(ledge_band) + disp
 					vs.append(Vector3(bx + outn.x * off, y, bz + outn.z * off))
 					# tone per VERTEX, not per quad. One tone per quad made every quad a flat
 					# rectangle of its own shade, and on screen the face read as a checkerboard of
@@ -6954,11 +7007,21 @@ func _ghat_rock_cut() -> void :
 	var mat: = _mat(cut_col, 0.0, 0.95)
 	mat.albedo_color = Color(1.0, 1.0, 1.0)
 	mat.vertex_color_use_as_albedo = true
-	var rocktex: = load("res://assets/tex/rock_tile_256.png")
+	var rocktex: = load("res://assets/tex/rock_tile_512.png")
 	if rocktex != null:
 		mat.albedo_texture = rocktex
 		print("CUTDBG tex loaded ", rocktex.get_width(), "x", rocktex.get_height())
-	mesh.surface_set_material(0, mat)
+	# The face was smooth-but-empty: one 2.5 m tile over a whole cut reads as a soft gradient at
+	# 5 m. The detail a rock face has at arm's length - cracks, broken stones, grit - is a SECOND
+	# and THIRD sampling of the same tile at 0.6 m and 0.23 m, with the darkest parts pushed into
+	# crevices. Same one texture, no new vertices, three fetches per pixel.
+	var rock_sh: = Shader.new()
+	rock_sh.code = ROCK_SHADER
+	mat_rock_sh = ShaderMaterial.new()
+	mat_rock_sh.shader = rock_sh
+	if rocktex != null:
+		mat_rock_sh.set_shader_parameter("rock", rocktex)
+	mesh.surface_set_material(0, mat_rock_sh)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		var ab: = mesh.get_aabb()
 		print("CUTDBG aabb=", ab.position, " size=", ab.size, " segs=", hs.size())
@@ -7117,7 +7180,7 @@ func _ghat_embankment() -> void :
 	# fill slope rendered almost black (the same trap the cut face hit).
 	mat.albedo_color = Color(1.0, 1.0, 1.0)
 	mat.vertex_color_use_as_albedo = true
-	var etex: = load("res://assets/tex/rock_tile_256.png")
+	var etex: = load("res://assets/tex/rock_tile_512.png")
 	if etex != null:
 		mat.albedo_texture = etex
 	mesh.surface_set_material(0, mat)
