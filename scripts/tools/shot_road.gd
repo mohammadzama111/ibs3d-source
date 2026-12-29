@@ -43,6 +43,56 @@ func _ready() -> void :
 	_wb._build_roads()
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
+	if OS.get_environment("IBS_FILLCHK") != "":
+		# Does the fill actually reach the ground, and what ratio did it build? Walk the mountain
+		# road's downhill edges: for each one, sample the slope from the edge to its far point and
+		# compare the slope surface with the terrain underneath it.
+		var worst_mid: float = -1e9
+		var worst_ratio: float = 0.0
+		var n_edges: int = 0
+		for r in WorldLayout.roads():
+			if String(r["kind"]) != "mountain":
+				continue
+			print("FILLCHK mountain width=%.1f m kind=%s" % [float(r["width"]), String(r["kind"])])
+			var mp: PackedVector3Array = _wb._sample_polyline(r["points"], 7.0)
+			var hw: float = float(r["width"]) * 0.5
+			for k in range(mp.size() - 1):
+				var p0: = mp[k]
+				var p1: = mp[k + 1]
+				var dd: = p1 - p0
+				dd.y = 0.0
+				if dd.length() < 0.01:
+					continue
+				dd = dd.normalized()
+				var lf: = Vector3( - dd.z, 0.0, dd.x)
+				for sgn in [1.0, -1.0]:
+					var e0: Vector3 = p0 + lf * (hw * sgn)
+					var e1: Vector3 = p1 + lf * (hw * sgn)
+					var g0: float = WorldLayout.mountain_height(e0.x, e0.z)
+					var g1: float = WorldLayout.mountain_height(e1.x, e1.z)
+					var drop: float = maxf(p0.y - g0, p1.y - g1)
+					if drop < 0.25:
+						continue
+					n_edges += 1
+					# measure the surface the builder actually lays: march outward, at each station the
+					# higher of the terrain and the 1:1.5 slope line, and report the air under it
+					var edge_y: float = p0.y - 0.03
+					var dstep: float = 0.0
+					while dstep < 12.0:
+						dstep += 1.2
+						var q2: Vector3 = p0 + lf * ((hw + dstep) * sgn)
+						var gt: float = WorldLayout.mountain_height(q2.x, q2.z)
+						var ys: float = maxf(gt + 0.02, edge_y - dstep / 1.5)
+						worst_mid = maxf(worst_mid, ys - gt)
+						worst_ratio = maxf(worst_ratio, dstep / maxf(edge_y - ys, 0.001))
+						if ys <= gt + 0.05:
+							break
+					var qe: Vector3 = p0 + lf * ((hw + dstep + 1.2) * sgn)
+					worst_mid = maxf(worst_mid, 0.0)
+		print("FILLCHK edges_filled=%d worst_ratio=%.2f worst_mid_gap=%.2f m" % [n_edges, worst_ratio, worst_mid])
+		get_tree().quit()
+		return
+
 	if OS.get_environment("IBS_XSEC") != "":
 		# cross-section at the worst point: how steep is the hill under a 14 m wide flat road?
 		var c: = Vector3(159.35, 248.00, -1906.74)
@@ -102,9 +152,12 @@ func _ready() -> void :
 		get_tree().quit()
 		return
 
+	var want: String = OS.get_environment("IBS_KIND")
+	if want == "":
+		want = "city"
 	var road: = {}
 	for r in WorldLayout.roads():
-		if String(r["kind"]) == "city":
+		if String(r["kind"]) == want:
 			road = r
 			break
 	if road.is_empty():

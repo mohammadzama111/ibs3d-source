@@ -2040,6 +2040,8 @@ func _build_roads() -> void :
 	asphalt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var concrete_st: = SurfaceTool.new()
 	concrete_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var skirt_st: = SurfaceTool.new()
+	skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dirt_st: = SurfaceTool.new()
 	dirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# SurfaceTool fixes a surface's vertex format from its FIRST vertex. The heaps below paint their
@@ -2156,6 +2158,8 @@ func _build_roads() -> void :
 				# edge line is the thing that says "road", and a dashed centre line up a hairpin is
 				# the one marking Indian hill roads mostly do not have.
 				_edge_lines(mark_st, samples, float(road["width"]) * 0.5)
+				# the ghat road hangs over its own hillside: fill the downhill edge
+				_road_fill_skirt(skirt_st, samples, float(road["width"]) * 0.5)
 			var kind: = String(road["kind"])
 			# A village road is concrete slabs laid end to end, not a poured ribbon: a mitti patti
 			# each side instead of a kerb, and a joint across it every 3 m. Without them 9 m of
@@ -2224,6 +2228,66 @@ func _build_roads() -> void :
 	# the footpath TOP is not a kerb: it is the walking surface, and it takes the worn paving
 	# texture. mat_kerb is a plain colour, which is why the footpath read as a bare slab.
 	_finish_surface(kerb_top, mat_footpath, "RoadsKerbTop")
+	_finish_surface(skirt_st, mat_vc, "GhatRoadFill")
+
+
+func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
+	# A wide flat road on a hillside that drops about 1 m every 3 m hangs in the air at its downhill
+	# edge. Measured on the ghat: the road's own centre sits a constant 0.25 m above the terrain, but
+	# its edge is 2.4 to 6.3 m above the ground because the hill falls away under a flat 10-14 m
+	# ribbon. No amount of road-line work fixes that; the hill has to come up to the road. This is
+	# the fill: from the road edge, a slope at about 1:1.5 down to where it meets the terrain, built
+	# only on the side where the ground is below the edge.
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var d: = p1 - p0
+		d.y = 0.0
+		if d.length() < 0.01:
+			continue
+		d = d.normalized()
+		var lf: = Vector3( - d.z, 0.0, d.x)
+		for sgn in [1.0, -1.0]:
+			var e0: Vector3 = p0 + lf * (hw * sgn)
+			var e1: Vector3 = p1 + lf * (hw * sgn)
+			var g0: float = WorldLayout.mountain_height(e0.x, e0.z)
+			var g1: float = WorldLayout.mountain_height(e1.x, e1.z)
+			var drop0: float = p0.y - g0
+			var drop1: float = p1.y - g1
+			if maxf(drop0, drop1) < 0.25:
+				continue
+			# March outward in short steps instead of one long quad: at every station the surface is
+			# the HIGHER of the terrain and the 1:1.5 slope line, so it can never hang above the
+			# ground and never sink into it. One quad from the edge to a single far point left up to
+			# 3.3 m of air under the middle of the slope, because the hill falls faster than a
+			# straight line between the two ends.
+			var edge_y: float = p0.y - 0.03
+			var prev: Vector3 = Vector3(e0.x, edge_y, e0.z)
+			var dstep: float = 0.0
+			var maxd: float = 12.0
+			while dstep < maxd:
+				dstep += 1.2
+				var q: Vector3 = p0 + lf * ((hw + dstep) * sgn)
+				var gt: float = WorldLayout.mountain_height(q.x, q.z)
+				var ys: float = maxf(gt + 0.02, edge_y - dstep / 1.5)
+				var cur: Vector3 = Vector3(q.x, ys, q.z)
+				for v in [prev, cur]:
+					st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
+					st.set_color(_ground_tone_at(v.x, v.z))
+					st.add_vertex(v)
+				prev = cur
+				if ys <= gt + 0.05:
+					break
+			# close the surface on the ground: on a hillside that falls faster than 1:1.5 the slope
+			# line never reaches the terrain inside the march, and the fill would end in a cliff of
+			# its own (measured: 3.27 m of air at 12 m out). One last station sits on the terrain.
+			var qend: Vector3 = p0 + lf * ((hw + dstep + 1.2) * sgn)
+			var gend: float = WorldLayout.mountain_height(qend.x, qend.z)
+			var lastp: Vector3 = Vector3(qend.x, gend + 0.02, qend.z)
+			for v in [prev, lastp]:
+				st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
+				st.set_color(_ground_tone_at(v.x, v.z))
+				st.add_vertex(v)
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
