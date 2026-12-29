@@ -26,6 +26,7 @@ var _pool_st: SurfaceTool = null
 var pools_off: bool = false
 var _lamp_st: SurfaceTool = null
 var _lamp_head_st: SurfaceTool = null
+var _lamp_lens_st: SurfaceTool = null
 var _joint_st: SurfaceTool = null
 var _pave_st: SurfaceTool = null
 var _pave_patch_st: SurfaceTool = null
@@ -369,6 +370,7 @@ var mat_red: StandardMaterial3D
 var mat_green: StandardMaterial3D
 var mat_amber: StandardMaterial3D
 var mat_lamp_head: StandardMaterial3D
+var mat_lamp_lens: StandardMaterial3D
 var mat_lamp_pole: StandardMaterial3D
 var env: Environment
 var sun: DirectionalLight3D
@@ -886,13 +888,20 @@ func _make_materials() -> void :
 	# edges that read as a floating V. #55524c keeps it a dark housing but makes it readable against
 	# a bright sky.
 	mat_lamp_head = _emissive(Color("#55524c"), 0.0)
-	mat_lamp_head.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_lamp_head.emission = Color("#ffc46a").srgb_to_linear()
 	# no metal: a metallic surface reflects the sky, so a #3a3a3a head read PALE against a bright sky
 	# (measured in the frame - the head was the lightest pixel on the lamp). Rough and non-metal keeps
 	# it a dark silhouette in daylight, which is what a lamp housing is.
 	mat_lamp_head.roughness = 0.9
 	mat_lamp_head.metallic = 0.0
+	# The lens: the panel under the housing the light comes out of. In daylight it is the darkest
+	# thing on the lamp (glass under a housing), at night it is the only part that glows. Kept as its
+	# own surface so the night glow can be driven on it alone - a glowing housing would read as a
+	# white box, a glowing lens reads as a lamp.
+	mat_lamp_lens = _emissive(Color("#2f2b24"), 0.0)
+	mat_lamp_lens.emission = Color("#ffd39a").srgb_to_linear()
+	mat_lamp_lens.roughness = 0.72
+	mat_lamp_lens.metallic = 0.0
 	_make_facades()
 
 
@@ -1158,6 +1167,8 @@ func set_night_facades(on: bool) -> void :
 	# this is one line rather than a per-lamp pass.
 	if mat_lamp_head != null:
 		mat_lamp_head.emission_energy_multiplier = 1.15 if on else 0.0
+	if mat_lamp_lens != null:
+		mat_lamp_lens.emission_energy_multiplier = 3.2 if on else 0.0
 	# swap the wall texture, not an emission map: emission_texture is ignored here and painted the
 	# whole building white. Day texture is kept in the material's meta so the swap is reversible.
 	for hn in ["CityHoardingGlow", "CityHoardingSpill"]:
@@ -3600,6 +3611,17 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> v
 		st.add_vertex(v)
 
 
+# _quad rewinds every quad so it faces UP, which is right for ground and wrong for a closed solid:
+# it turns the BOTTOM face of every box and every swept tube to face up as well, so seen from below
+# that face is back-facing, gets culled, and the sky shows through the solid. That is what made the
+# lamp head read as a floating V and what left a see-through gap under the arm. A closed solid must
+# keep the winding its own corner order gives it.
+func _quad_raw(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
+	for v in [a, b, c, a, c, d]:
+		st.set_uv(Vector2.ZERO)
+		st.add_vertex(v)
+
+
 
 func _scene(path: String) -> PackedScene:
 	if _scene_cache.has(path):
@@ -4424,7 +4446,7 @@ func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) ->
 		var bb: Vector3 = corners[f[1]]
 		var c: Vector3 = corners[f[2]]
 		var d: Vector3 = corners[f[3]]
-		_quad(st, a, bb, c, d)
+		_quad_raw(st, a, bb, c, d)
 
 
 # One continuous arm instead of three separate boxes. Three boxes at different angles each leave a
@@ -4455,11 +4477,11 @@ func _sweep_tube(st: SurfaceTool, pos: Vector3, b: Basis, pts: Array, radii: Arr
 		var e: Array = rings[i + 1]
 		for k in 4:
 			var k2: int = (k + 1) % 4
-			_quad(st, a[k], e[k], e[k2], a[k2])
+			_quad_raw(st, a[k], e[k], e[k2], a[k2])
 	var f: Array = rings[0]
-	_quad(st, f[0], f[1], f[2], f[3])
+	_quad_raw(st, f[0], f[1], f[2], f[3])
 	var g: Array = rings[rings.size() - 1]
-	_quad(st, g[0], g[3], g[2], g[1])
+	_quad_raw(st, g[0], g[3], g[2], g[1])
 
 
 
@@ -8724,6 +8746,15 @@ func finish_lamps() -> void :
 	hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hmi)
 	_lamp_head_st = null
+	_lamp_lens_st.generate_normals()
+	var lmesh: = _lamp_lens_st.commit()
+	lmesh.surface_set_material(0, mat_lamp_lens)
+	var lmi: = MeshInstance3D.new()
+	lmi.name = "CityLampLenses"
+	lmi.mesh = lmesh
+	lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(lmi)
+	_lamp_lens_st = null
 
 
 func finish_lamp_pools() -> void :
@@ -8774,7 +8805,7 @@ func _street_lamps_on_block(r: Rect2) -> void :
 func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw_deg))
 	# remember where the head is so the world can put a real light under the nearest ones at night
-	lamp_spots.append(pos + b * Vector3(0, 6.9, -1.1))
+	lamp_spots.append(pos + b * Vector3(0, 6.85, -1.55))
 	if pool:
 		_add_lamp_pool(pos, yaw_deg)
 	# batched: every pole and every lamp head goes into one merged mesh each, so a street full of
@@ -8784,11 +8815,18 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 		_lamp_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_lamp_head_st = SurfaceTool.new()
 		_lamp_head_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_lamp_lens_st = SurfaceTool.new()
+		_lamp_lens_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# A street lamp read as a blue cross from 30 m: the 0.18 m pole is under a pixel wide, so only the
 	# straight horizontal arm showed. Thicker pole, a small base, and the arm as three short segments
 	# that rise and then bend down to the head - a lamp silhouette instead of a T.
 	_box_mesh(_lamp_st, pos + b * Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.8, 0), Vector3(0.26, 7.6, 0.26), b)
+	# Pole to 7.50 with a flat cap on top. It was 7.60 and the arm's first ring reached 7.81, so a
+	# slanted stub stood out of the top of the pole - the "nok" in every close frame. A real pole ends
+	# in a cap, and the arm leaves through the SIDE of the pole, not out of its tip.
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.75, 0), Vector3(0.26, 7.5, 0.26), b)
+	# no separate cap plate: a 0.32 m plate on a 0.26 m pole overhung the pole and read as a small
+	# bar floating over the arm. The pole's own flat top is the cap.
 	# arm: shorter than the pole is tall, and it DROOPS - a real arm leaves the pole, runs out and
 	# then curves down to the head. The old arm was a straight horizontal bar 2.3 m out, which is why
 	# the silhouette was a bare T. Total reach 1.75 m, and each segment steps down.
@@ -8798,10 +8836,16 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# there is no gap to see through at any angle.
 	# swept, not three boxes: see _sweep_tube. Same reach and droop, no corner spikes at the joints,
 	# and the last point sits INSIDE the head box so the arm end cannot show as a stub next to it.
+	# First point sits 2 cm lower than the pole top with a radius under the pole's half width: at
+	# 7.38 / r 0.14 the tube's own start ring reached 7.52, i.e. 2 cm ABOVE the pole, and its corner
+	# was the little spike left on the pole top after the pole was shortened.
+	# Reach 1.92 m from the pole axis with a 0.80 m head: the head was 1.15 m on a 1.75 m arm, two
+	# thirds of the arm, so the lamp read as a box hanging off a stub. A real lamp is a slender long
+	# arm with a head about half its length, which is also what reads as a street lamp at 30 m.
 	_sweep_tube(_lamp_st, pos, b, [
-		Vector3(0, 7.62, 0.00), Vector3(0, 7.50, -0.30), Vector3(0, 7.32, -0.95),
-		Vector3(0, 7.12, -1.55), Vector3(0, 7.05, -1.98),
-	], [0.20, 0.19, 0.175, 0.16, 0.15])
+		Vector3(0, 7.34, 0.12), Vector3(0, 7.36, -0.50), Vector3(0, 7.28, -1.20),
+		Vector3(0, 7.14, -1.66), Vector3(0, 7.08, -1.92),
+	], [0.125, 0.135, 0.125, 0.115, 0.11])
 	# the dark underside plate: the mouth the light comes out of, and it overlaps the head so the two
 	# read as one housing instead of a bar and a shadow under it
 	# the underside plate is part of the HEAD mesh, not the pole: when it lived in the pole mesh it
@@ -8811,10 +8855,10 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# plate top landed on the head bottom to the millimetre and the two coplanar faces z-fought:
 	# the close frame showed speckles inside the housing. Overlapping by 10 mm removes them and
 	# still leaves no gap to see through.
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.80, -1.95), Vector3(0.62, 0.10, 0.70), b)
+	_box_mesh(_lamp_lens_st, pos + b * Vector3(0, 6.855, -1.60), Vector3(0.34, 0.06, 0.56), b)
 	# 0.95 m wide, not 0.52: at 30-40 m a 0.5 m head is 2 px, and a lamp head that is 2 px is not a
 	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.99, -1.95), Vector3(1.00, 0.30, 1.15), b)
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.00, -1.60), Vector3(0.52, 0.26, 0.80), b)
 
 
 

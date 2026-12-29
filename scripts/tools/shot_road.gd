@@ -589,6 +589,12 @@ func _ready() -> void :
 		print("SHOTROAD no city road")
 		get_tree().quit()
 		return
+	# IBS_NIGHT=1: switch the world's night pass on before the shot. The lens glow is driven by the
+	# same set_night_facades() the game calls, so this frame says whether the lens is the part that
+	# lights up at night - without it the claim would be code-only.
+	if OS.get_environment("IBS_NIGHT") == "1":
+		_wb.set_night_facades(true)
+
 	# IBS_LAMPCAM: stand 4.5 m from the nearest lamp and look up at its head. A lamp head is 2-3 px
 	# at 30 m, so the only way to say whether it reads as a lamp is to stand next to one.
 	if OS.get_environment("IBS_LAMPCAM") != "":
