@@ -2213,7 +2213,8 @@ func _build_roads() -> void :
 		road_mat = mat_asphalt_sh
 	_finish_surface(asphalt_st, road_mat, "RoadsAsphalt")
 	_wind_pair()
-	_finish_surface(mark_st, mat_marking, "RoadMarkings")
+	if OS.get_environment("IBS_NOMARK") == "":
+		_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
 	# Six surfaces were built here and never committed, so their geometry never reached the world:
@@ -2228,7 +2229,22 @@ func _build_roads() -> void :
 	# the footpath TOP is not a kerb: it is the walking surface, and it takes the worn paving
 	# texture. mat_kerb is a plain colour, which is why the footpath read as a bare slab.
 	_finish_surface(kerb_top, mat_footpath, "RoadsKerbTop")
-	_finish_surface(skirt_st, mat_vc, "GhatRoadFill")
+	if OS.get_environment("IBS_NOFILL") == "":
+		# The fill slope is a hillside, not a ramp: it takes the ground's own grass texture,
+		# triplanar (the surface carries no UV array) and multiplied by the ground tone per vertex.
+		# One flat brown tone read as a desert ramp at 10 m.
+		var fill_mat: Material = mat_vc
+		if mat_grass != null and mat_grass.albedo_texture != null:
+			var fm: = StandardMaterial3D.new()
+			fm.albedo_color = Color(1.0, 1.0, 1.0)
+			fm.albedo_texture = mat_grass.albedo_texture
+			fm.vertex_color_use_as_albedo = true
+			fm.uv1_triplanar = true
+			fm.uv1_scale = Vector3(0.45, 0.45, 0.45)
+			fm.roughness = 0.95
+			fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			fill_mat = fm
+		_finish_surface(skirt_st, fill_mat, "GhatRoadFill")
 
 
 func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :

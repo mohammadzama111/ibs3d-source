@@ -43,6 +43,21 @@ func _ready() -> void :
 	_wb._build_roads()
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
+	if OS.get_environment("IBS_ROADALL") != "":
+		# which road is the one that climbs into the sky? worst gap per road, named
+		for r in WorldLayout.roads():
+			var mp: PackedVector3Array = _wb._sample_polyline(r["points"], 7.0)
+			var worst: float = -1e9
+			var wp: = Vector3.ZERO
+			for k in range(mp.size()):
+				var g: float = WorldLayout.mountain_height(mp[k].x, mp[k].z)
+				if mp[k].y - g > worst:
+					worst = mp[k].y - g
+					wp = mp[k]
+			print("ROADALL %-14s kind=%-9s w=%.1f worst_gap=%.2f at (%.1f,%.2f,%.1f)" % [String(r["name"]), String(r["kind"]), float(r["width"]), worst, wp.x, wp.y, wp.z])
+		get_tree().quit()
+		return
+
 	if OS.get_environment("IBS_FILLCHK") != "":
 		# Does the fill actually reach the ground, and what ratio did it build? Walk the mountain
 		# road's downhill edges: for each one, sample the slope from the edge to its far point and
@@ -110,6 +125,10 @@ func _ready() -> void :
 				continue
 			var mp: PackedVector3Array = _wb._sample_polyline(r["points"], 6.0)
 			print("ROADPROF mountain samples=", mp.size())
+			# the last samples matter most: a ribbon that climbs into the sky is the road's own line
+			for k2 in range(maxi(0, mp.size() - 8), mp.size()):
+				var q: Vector3 = mp[k2]
+				print("ROADEND i=%d p=(%.1f,%.2f,%.1f) terrain=%.2f diff=%.2f" % [k2, q.x, q.y, q.z, WorldLayout.mountain_height(q.x, q.z), q.y - WorldLayout.mountain_height(q.x, q.z)])
 			var k2: int = 0
 			while k2 < mp.size() - 1:
 				var q: Vector3 = mp[k2]
