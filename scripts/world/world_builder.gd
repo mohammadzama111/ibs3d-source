@@ -145,8 +145,20 @@ void fragment() {
 	// The tile is masonry now: blocks, joints and bevels. Blending a second copy of it at 1.37x
 	// smeared every joint into mush, so the tile is fetched once and the fine copy is only a
 	// whisper of grit.
-	vec3 t = texture(rock, uv).rgb;
+	vec4 ts = texture(rock, uv);
+	vec3 t = ts.rgb;
 	vec3 fine = texture(rock, uv * 4.0 + vec2(0.11, 0.83)).rgb;
+	// The tile's alpha is a height field: block faces proud, joints cut in, bevels sloping between
+	// them. Turning it into a normal is what makes the blocks read as stone instead of as a painted
+	// pattern, and it costs two extra fetches. One uv step is 0.01 m of wall (uv scale 0.4), and
+	// the field is scaled to about 5 cm of relief.
+	float h0 = ts.a;
+	float hx = texture(rock, uv + vec2(0.004, 0.0)).a;
+	float hy = texture(rock, uv + vec2(0.0, 0.004)).a;
+	vec3 tw = normalize(cross(vec3(0.0, 1.0, 0.0), wnrm));
+	vec3 bw = cross(wnrm, tw);
+	vec3 nw = normalize(wnrm - (tw * ((hx - h0) / 0.01) + bw * ((hy - h0) / 0.01)) * 0.10);
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	// The tile carries the rock albedo itself (mean linear about 0.34), so COLOR must not multiply
 	// its brightness in - that is what dragged the face near-black, and normalising the tile 3.3x
 	// to undo it is what turned the rock sandy. COLOR keeps only its tone (the beds and the contact
@@ -156,6 +168,9 @@ void fragment() {
 	// the raw multiply rendered it near-black at 0.04. Between those two, 0.30 lands the wall at the
 	// rock tone this face already had (L about 105).
 	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.96 + 0.08 * fine.r);
+	// the groove of a joint holds dirt and shade, which the light does not reach
+	AO = mix(0.55, 1.0, smoothstep(0.10, 0.62, h0));
+	AO_LIGHT_AFFECT = 0.6;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
 }

@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Generate the ghat cut-face rock tile: real stone blocks with bevels and strata.
+"""Generate the ghat cut-face rock tile: irregular stone courses plus a height field.
 
-Why a generator and not a painted image: the previous tile was a noise field, and on the wall it
-read as crumpled paper. What makes rock read as rock is not noise, it is masonry - blocks of
+Why a generator and not a painted image: what makes rock read as rock is masonry - blocks of
 different sizes, joints between them, and a bevel on every block edge that catches light on one
 side and shade on the other.
 
-Seamless both ways: rows are laid out to fill the tile exactly, joints are drawn at every block
-boundary including the wrap, and the grit is generated with a periodic hash.
+Why the courses are irregular: the previous tile laid five even beds of near-equal blocks and on
+the wall it read as a brick wall, not as a face of rock cut by hand. A real ghat cut face has
+courses of different heights (30 cm next to 90 cm), blocks of different lengths (a whole block
+next to a broken half), courses that stop part way and are carried on by a tall block, and
+vertical joints that never line up from one course to the next. All four are generated here.
+
+The tile also carries a height field in its alpha channel: the shader turns it into a normal, so
+the blocks are lit as relief instead of being painted on a flat wall.
+
+Seamless both ways: the courses sum to exactly the tile height, every course wraps with a joint in
+it, and the grit is a periodic hash.
 
     python3 tools/make_rock_tile.py assets/tex/rock_tile_512.png
 """
@@ -19,6 +27,9 @@ from PIL import Image
 
 SIZE = 512
 SEED = 20261229
+# One tile covers 2.5 m of wall (the shader's uv scale is 0.4), so this is how many pixels a metre
+# is. Every size below is written in metres and converted with it.
+PX_PER_M = SIZE / 2.5
 
 
 def hash01(x: int, y: int, s: int = 0) -> float:
@@ -36,7 +47,6 @@ def value_noise(x: float, y: float, s: int) -> float:
     yi = int(math.floor(y))
     fx = x - xi
     fy = y - yi
-    # smoothstep, so the lattice does not show as diamonds
     sx = fx * fx * (3.0 - 2.0 * fx)
     sy = fy * fy * (3.0 - 2.0 * fy)
     a = hash01(xi, yi, s)
@@ -61,119 +71,217 @@ def fbm(x: float, y: float, s: int, octaves: int = 4) -> float:
 
 def main(path: str) -> None:
     rnd = random.Random(SEED)
-    # Rows of beds: heights chosen to sum exactly to SIZE so the tile wraps vertically.
-    row_h = [104, 96, 112, 88, 112]
-    assert sum(row_h) == SIZE
 
-    # Each row gets its own joint positions. A joint is drawn at x=0 too, so the horizontal wrap
-    # has a joint in it and the seam is invisible.
-    rows = []
+    # --- courses -------------------------------------------------------------------------------
+    # Heights are drawn at random and then scaled so they fill the tile exactly, which is what makes
+    # the vertical wrap seamless. A real cut face at this scale has courses from about 0.3 m to
+    # about 0.9 m, so the draw is wide.
+    n_courses = 6
+    raw = [rnd.uniform(0.45, 2.0) for _ in range(n_courses)]
+    tot = sum(raw)
+    hs = [max(40, int(round(r * SIZE / tot))) for r in raw]
+    hs[hs.index(max(hs))] += SIZE - sum(hs)
+    assert sum(hs) == SIZE, hs
+
+    courses = []
     y = 0
-    for ri, h in enumerate(row_h):
-        joints = [0]
-        x = 0
-        while x < SIZE - 40:
-            step = rnd.randint(78, 148)
-            x += step
-            if x < SIZE - 30:
-                joints.append(x)
-        rows.append({"y0": y, "h": h, "joints": joints, "tone": rnd.uniform(-1.0, 1.0)})
+    for h in hs:
+        courses.append({"y0": y, "h": h, "tone": rnd.uniform(-1.0, 1.0)})
         y += h
 
-    px = bytearray(SIZE * SIZE * 3)
-    # Base stone colour: grey, slightly cool, with a faint warm drift between beds so the strata
-    # read as different beds of the same rock rather than a flat wall.
+    # --- blocks in each course -----------------------------------------------------------------
+    # Lengths run from a broken quarter block to a full one, and each course starts at its own
+    # phase, so no vertical joint lines up with the course above or below.
+    for c in courses:
+        blocks = []
+        x = rnd.randint(0, SIZE - 1)
+        x0 = x
+        while True:
+            wl = rnd.uniform(0.30, 1.35) * PX_PER_M
+            if x + wl >= x0 + SIZE - 40:
+                wl = x0 + SIZE - x
+            blocks.append({"x0": x % SIZE, "w": wl})
+            x += wl
+            if x >= x0 + SIZE:
+                break
+        c["blocks"] = blocks
+
+    # --- tall blocks: a course that stops and is carried on by one block spanning two beds ------
+    # This is the "course beech me ruk jaate hain" case. Each is a rectangle covering two courses
+    # at one x range; the bed joint under it is suppressed, so the eye reads one tall stone.
+    talls = []
+    for i in range(len(courses) - 1):
+        if rnd.random() > 0.75:
+            continue
+        c = courses[i]
+        b = rnd.choice(c["blocks"])
+        talls.append({
+            "x0": b["x0"],
+            "w": max(0.35 * PX_PER_M, min(b["w"], rnd.uniform(0.45, 1.0) * PX_PER_M)),
+            "y0": c["y0"],
+            "h": c["h"] + courses[i + 1]["h"],
+            "tone": rnd.uniform(-1.0, 1.0),
+        })
+
+    # --- height and tone fields ----------------------------------------------------------------
+    H = [0.0] * (SIZE * SIZE)
+    TONE = [0.0] * (SIZE * SIZE)
+
+    def fill_rect(x0: float, y0: int, w: float, h: int, tone: float, proud: float) -> None:
+        """Fill a block's area with a slightly domed face and its own tone."""
+        for yy in range(int(y0), int(y0) + int(h)):
+            if yy < 0 or yy >= SIZE:
+                continue
+            fy = (yy - y0) / max(1.0, float(h))
+            for k in range(int(round(w))):
+                xx = int(x0 + k) % SIZE
+                fx = k / max(1.0, w)
+                # a stone face is proud in the middle and falls away to its edges
+                dome = math.sin(math.pi * min(1.0, max(0.0, fx))) * math.sin(math.pi * min(1.0, max(0.0, fy)))
+                idx = yy * SIZE + xx
+                H[idx] = proud + 0.10 * dome
+                TONE[idx] = tone
+
+    # draw courses first, then the tall blocks over them
+    for c in courses:
+        for b in c["blocks"]:
+            fill_rect(b["x0"], c["y0"], b["w"], c["h"], rnd.uniform(-1.0, 1.0), rnd.uniform(0.62, 0.80))
+    for t in talls:
+        fill_rect(t["x0"], t["y0"], t["w"], t["h"], t["tone"], rnd.uniform(0.68, 0.84))
+
+    # --- joints --------------------------------------------------------------------------------
+    # A joint is a groove: the face drops away over about 4 cm on each side and the bottom of the
+    # groove is flat. The bevel falls out of the height field itself.
+    bevel = max(2, int(0.035 * PX_PER_M))
+
+    def groove_v(xc: float, y0: int, h: int) -> None:
+        for yy in range(y0, min(SIZE, y0 + h)):
+            for d in range(-bevel, bevel + 1):
+                t = abs(d) / float(bevel)
+                depth = 0.16 + 0.44 * (t * t)
+                idx = yy * SIZE + (int(xc) + d) % SIZE
+                H[idx] = min(H[idx], depth)
+
+    def groove_h(yc: int, x0: float, w: float) -> None:
+        for d in range(-bevel, bevel + 1):
+            yy = yc + d
+            if yy < 0 or yy >= SIZE:
+                continue
+            t = abs(d) / float(bevel)
+            depth = 0.16 + 0.44 * (t * t)
+            for k in range(int(round(w))):
+                idx = yy * SIZE + int(x0 + k) % SIZE
+                H[idx] = min(H[idx], depth)
+
+    # vertical joints: every block boundary of every course, and the tall blocks' own sides
+    for c in courses:
+        for b in c["blocks"]:
+            groove_v(b["x0"], c["y0"], c["h"])
+    for t in talls:
+        groove_v(t["x0"], t["y0"], t["h"])
+        groove_v(t["x0"] + t["w"], t["y0"], t["h"])
+
+    # bed joints, except where a tall block crosses the bed
+    for i, c in enumerate(courses[:-1]):
+        yb = c["y0"] + c["h"]
+        spans = [(t["x0"], t["w"]) for t in talls if t["y0"] == c["y0"]]
+        if not spans:
+            groove_h(yb, 0, SIZE)
+            continue
+        xs = 0
+        for (sx, sw) in sorted(spans, key=lambda s: s[0]):
+            if sx > xs:
+                groove_h(yb, xs, sx - xs)
+            xs = max(xs, sx + sw)
+        if xs < SIZE:
+            groove_h(yb, xs, SIZE - xs)
+
+    # --- chipped edges: notches bitten out of a few block corners -------------------------------
+    for _ in range(26):
+        c = rnd.choice(courses)
+        b = rnd.choice(c["blocks"])
+        cx = int(b["x0"] + rnd.choice([0, b["w"]])) % SIZE
+        cy = c["y0"] + rnd.choice([0, c["h"]])
+        rad = rnd.randint(3, 9)
+        for dy in range(-rad, rad + 1):
+            for dx in range(-rad, rad + 1):
+                if dx * dx + dy * dy > rad * rad:
+                    continue
+                yy = (cy + dy) % SIZE
+                xx = (cx + dx) % SIZE
+                idx = yy * SIZE + xx
+                H[idx] = min(H[idx], 0.22 + 0.02 * (dx * dx + dy * dy) ** 0.5)
+
+    # --- albedo --------------------------------------------------------------------------------
+    px = bytearray(SIZE * SIZE * 4)
     for yy in range(SIZE):
         ri = 0
-        acc = 0
-        for i, r in enumerate(rows):
-            if r["y0"] <= yy < r["y0"] + r["h"]:
+        for i, c in enumerate(courses):
+            if c["y0"] <= yy < c["y0"] + c["h"]:
                 ri = i
-                acc = yy - r["y0"]
                 break
         bed_warm = 0.06 * math.sin(ri * 1.7)
         for xx in range(SIZE):
-            # per-block colour, so no two blocks are the same stone
-            row = rows[ri]
-            bi = 0
-            for j, jx in enumerate(row["joints"]):
-                if jx <= xx:
-                    bi = j
-            bh = hash01(bi * 37 + ri * 91, ri * 17, 7)
-            v = 0.50 + 0.10 * (bh - 0.5) + 0.05 * (row["tone"])
+            idx = yy * SIZE + xx
+            h = H[idx]
+            v = 0.50 + 0.15 * TONE[idx]
+            # strata: faint bands along the bed, the way a cut face shows its layers
+            v += 0.050 * math.sin((yy % SIZE) * 0.9 + ri * 2.1)
             v += 0.05 * (fbm(xx * 0.055, yy * 0.055, 3) - 0.5)
             v += 0.035 * (fbm(xx * 0.24, yy * 0.24, 11) - 0.5)
-            # fine grit
             v += 0.045 * (hash01(xx, yy, 23) - 0.5)
+            # the groove is dirt and shadow
+            if h < 0.60:
+                v *= 0.62 + 0.38 * (h / 0.60)
+            # a little light on the upper and left side of every block, where the sun catches the
+            # bevel; the shader adds the real relief on top of this
+            hx = H[yy * SIZE + (xx + 1) % SIZE]
+            hy = H[((yy + 1) % SIZE) * SIZE + xx]
+            v += 0.16 * max(0.0, hx - h) - 0.10 * max(0.0, h - hx)
+            v += 0.14 * max(0.0, h - hy)
             r = v * (1.0 + bed_warm)
             g = v
-            b = v * (1.02 - bed_warm * 0.5)
-            i = (yy * SIZE + xx) * 3
+            bl = v * (1.02 - bed_warm * 0.5)
+            i = idx * 4
             px[i] = max(0, min(255, int(r * 255)))
             px[i + 1] = max(0, min(255, int(g * 255)))
-            px[i + 2] = max(0, min(255, int(b * 255)))
+            px[i + 2] = max(0, min(255, int(bl * 255)))
+            px[i + 3] = max(0, min(255, int(h * 255)))
 
-    img = Image.frombytes("RGB", (SIZE, SIZE), bytes(px))
+    img = Image.frombytes("RGBA", (SIZE, SIZE), bytes(px))
     ip = img.load()
 
-    def shade(x: int, y: int, mul: float, add: float) -> None:
+    # Cracks: a few wandering dark lines inside blocks, so the faces are not perfect rectangles.
+    def shade(x: int, y: int, add: int) -> None:
         x %= SIZE
         y %= SIZE
-        r, g, b = ip[x, y]
-        ip[x, y] = (
-            max(0, min(255, int(r * mul + add))),
-            max(0, min(255, int(g * mul + add))),
-            max(0, min(255, int(b * mul + add))),
-        )
+        r, g, b, a = ip[x, y]
+        ip[x, y] = (max(0, min(255, r + add)), max(0, min(255, g + add)), max(0, min(255, b + add)), a)
 
-    # Mortar joint between beds: a dark groove, then the bevel - light on the upper side (the sun
-    # comes from above) and shade on the lower side. That pair is what makes an edge read as stone.
-    for r in rows:
-        y0 = r["y0"]
-        for k in range(3):
-            for xx in range(SIZE):
-                shade(xx, y0 + k, 1.0, -80)
-        for xx in range(SIZE):
-            shade(xx, (y0 - 2) % SIZE, 1.0, 38)
-            shade(xx, (y0 - 1) % SIZE, 1.0, 12)
-            shade(xx, (y0 + 3) % SIZE, 1.0, -14)
-
-    # Vertical joints between blocks in the same bed, with the same bevel pair (light on the left
-    # because the sun is to the left in this world).
-    for r in rows:
-        y0 = r["y0"]
-        h = r["h"]
-        for jx in r["joints"]:
-            for yy in range(y0, y0 + h):
-                shade(jx, yy, 1.0, -72)
-                shade(jx + 1, yy, 1.0, -40)
-                shade(jx - 2, yy, 1.0, 34)
-                shade(jx - 1, yy, 1.0, 8)
-                shade(jx + 2, yy, 1.0, -8)
-
-    # Cracks: a few wandering dark lines inside blocks, so the faces are not perfect rectangles.
-    for _ in range(14):
-        r = rnd.choice(rows)
+    # A wandering dark line reads as a pencil scribble on a wall this size, so the cracks are few,
+    # short and shallow: a chip in the stone, not a drawn outline.
+    for _ in range(6):
+        c = rnd.choice(courses)
         x = rnd.randint(0, SIZE - 1)
-        y = rnd.randint(r["y0"] + 4, r["y0"] + r["h"] - 4)
-        ang = rnd.uniform(-0.5, 0.5)
-        for _s in range(rnd.randint(30, 90)):
-            ang += rnd.uniform(-0.18, 0.18)
+        y = rnd.randint(c["y0"] + 8, max(c["y0"] + 9, c["y0"] + c["h"] - 8))
+        ang = rnd.uniform(-0.4, 0.4)
+        for _s in range(rnd.randint(10, 26)):
+            ang += rnd.uniform(-0.14, 0.14)
             x += math.cos(ang)
             y += math.sin(ang)
-            shade(int(x), int(y), 1.0, -26)
+            shade(int(x), int(y), -11)
 
     # Damp streaks: water runs down a cut face and leaves darker bands under the joints.
     for _ in range(8):
         x = rnd.randint(0, SIZE - 1)
-        r = rnd.choice(rows)
-        y = r["y0"] + 3
-        length = rnd.randint(20, 90)
-        for k in range(length):
-            shade(x + int(2 * math.sin(k * 0.2)), y + k, 1.0, -10)
+        c = rnd.choice(courses)
+        y = c["y0"] + 4
+        for k in range(rnd.randint(20, 90)):
+            shade(x + int(2 * math.sin(k * 0.2)), y + k, -10)
 
     img.save(path)
-    print("wrote", path, SIZE, "x", SIZE)
+    print("wrote", path, SIZE, "x", SIZE, "courses(px)=", hs,
+          "talls=", len(talls), "blocks=", sum(len(c["blocks"]) for c in courses))
 
 
 if __name__ == "__main__":
