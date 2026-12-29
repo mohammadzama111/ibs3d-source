@@ -6266,7 +6266,20 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	if cand.size() > 0:
 		var pick: float = float(cand[idx % cand.size()])
 		var gs: float = 1.0 if idx % 2 == 0 else - 1.0
-		_balcony(st, b, pos, half, foot, pick, gs, idx, conc, conc_d)
+		# Three patterns, picked per building so a street does not repeat one facade:
+		#   0 = one deep balcony with its own chhajja and laundry
+		#   1 = a balcony row on EVERY floor that can carry one
+		#   2 = a row on the top floor, one balcony under it
+		var pat: int = idx % 3
+		if pat == 0:
+			_balcony(st, b, pos, half, foot, pick, gs, idx, conc, conc_d)
+		elif pat == 1:
+			for fy4 in cand:
+				_balcony_row(st, b, pos, half, foot, float(fy4), gs, idx, conc, conc_d)
+		else:
+			_balcony_row(st, b, pos, half, foot, float(cand[cand.size() - 1]), gs, idx, conc, conc_d)
+			if cand.size() > 1:
+				_balcony(st, b, pos, half, foot, float(cand[0]), - gs, idx, conc, conc_d)
 
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
@@ -6598,13 +6611,13 @@ func _wire_pt(a: Vector3, b: Vector3, t: float, y: float) -> Vector3 :
 	return p
 
 
-func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float, slab_y: float, face_sgn: float, idx: int, conc: Color, conc_d: Color) -> void :
+func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float, slab_y: float, face_sgn: float, idx: int, conc: Color, conc_d: Color, bx_in: float = 1.0e9, light: bool = false, bw_in: float = -1.0) -> void :
 	# One balcony that is guaranteed to exist: a slab that really projects, a solid plaster parapet,
 	# a chhajja eyebrow over it with two brackets, and a laundry line. The slab projects 0.9-1.25 m,
 	# which is what makes the facade read as a facade at 40-50 m instead of a painted box.
-	var bw: float = clampf(foot * (0.42 + 0.12 * float(idx % 3)), 2.2, 3.6)
+	var bw: float = bw_in if bw_in > 0.0 else clampf(foot * (0.42 + 0.12 * float(idx % 3)), 2.2, 3.6)
 	var bd: float = 0.95 + 0.15 * float(idx % 3)
-	var bx: float = 0.0 if idx % 2 == 0 else (half - bw * 0.5 - 0.35) * (1.0 if idx % 4 == 1 else - 1.0)
+	var bx: float = bx_in if bx_in < 1.0e8 else (0.0 if idx % 2 == 0 else (half - bw * 0.5 - 0.35) * (1.0 if idx % 4 == 1 else - 1.0))
 	# slab
 	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc)
 	# front parapet, waist high
@@ -6612,6 +6625,8 @@ func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float,
 	# returns on both sides, so the balcony reads as a box and not as a floating ledge
 	for sxe: float in [ - 1.0, 1.0]:
 		_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.07), slab_y + 0.54, face_sgn * (half + bd * 0.5)), Vector3(0.14, 0.92, bd), b, conc_d)
+	if light:
+		return
 	# chhajja eyebrow with two brackets
 	var cj_d: float = minf(bd * 0.75, 0.85)
 	_box_vc(st, pos + b * Vector3(bx, slab_y + 2.12, face_sgn * (half + cj_d * 0.5)), Vector3(bw + 0.36, 0.11, cj_d), b, conc)
@@ -6628,6 +6643,28 @@ func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float,
 			var cx: float = bx + (float(ci) - 1.0) * bw * 0.26
 			var cl: float = 0.55 + 0.18 * float((idx + ci) % 3)
 			_box_vc(st, pos + b * Vector3(cx, slab_y + 1.56 - cl * 0.5, face_sgn * (half + bd * 0.90)), Vector3(cw, cl, 0.02), b, cloth[(idx + ci) % cloth.size()])
+
+
+func _balcony_row(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float, slab_y: float, face_sgn: float, idx: int, conc: Color, conc_d: Color) -> void :
+	# A row of balconies across the street face on one floor, under one continuous chhajja. This is
+	# what a UP mixed-use building actually looks like: three rooms, three balconies, one eyebrow
+	# slab over all of them. Three separate chhajjas read as three unrelated boxes.
+	var bw: float = clampf(foot * 0.26, 1.7, 2.8)
+	var bd: float = 0.90 + 0.12 * float(idx % 3)
+	var gap: float = 0.30
+	var span: float = bw * 3.0 + gap * 2.0
+	var x0: float = - span * 0.5 + bw * 0.5
+	if span > foot - 0.8:
+		bw = maxf(1.4, (foot - 0.8 - gap * 2.0) / 3.0)
+		span = bw * 3.0 + gap * 2.0
+		x0 = - span * 0.5 + bw * 0.5
+	for k in range(3):
+		_balcony(st, b, pos, half, foot, slab_y, face_sgn, idx + k, conc, conc_d, x0 + float(k) * (bw + gap), true, bw)
+	# one chhajja slab over the whole row, with a bracket between the balconies
+	_box_vc(st, pos + b * Vector3(0.0, slab_y + 2.16, face_sgn * (half + bd * 0.55)), Vector3(span + 0.5, 0.12, bd * 0.95), b, conc)
+	for k2 in range(4):
+		var bx2: float = - span * 0.5 - 0.2 + float(k2) * (span + 0.4) / 3.0
+		_box_vc(st, pos + b * Vector3(bx2, slab_y + 2.00, face_sgn * (half + bd * 0.45)), Vector3(0.12, 0.40, 0.12), b, conc_d)
 
 
 func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, first_in_block: bool) -> void :
