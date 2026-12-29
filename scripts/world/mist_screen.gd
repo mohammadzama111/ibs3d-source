@@ -22,7 +22,25 @@ func setup(points: Array) -> void:
 	layer = 5
 	rect = ColorRect.new()
 	rect.name = "MistScreenTint"
-	rect.color = Color(tint.r, tint.g, tint.b, 0.0)
+	# A vertical gradient, not a flat wash: mist sits on the ground, so the bottom of the frame is
+	# dense and the sky stays clear. A flat tint over the whole frame reads as a filter on the
+	# camera, which is exactly what the first version looked like.
+	var sh: = Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform vec4 tint : source_color = vec4(0.86, 0.88, 0.92, 1.0);
+uniform float alpha = 0.0;
+void fragment() {
+	float g = mix(1.0, 0.35, UV.y);
+	COLOR = vec4(tint.rgb, alpha * g);
+}
+"""
+	var sm: = ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("tint", Color(tint.r, tint.g, tint.b, 1.0))
+	sm.set_shader_parameter("alpha", 0.0)
+	rect.material = sm
+	rect.color = Color(1.0, 1.0, 1.0, 1.0)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.offset_left = 0.0
@@ -47,7 +65,8 @@ func _process(_delta: float) -> void:
 		return
 	var d: float = nearest_bank_distance(cam.global_position)
 	var a: float = (1.0 - smoothstep(full_m, zero_m, d)) * max_alpha
-	rect.color = Color(tint.r, tint.g, tint.b, a)
+	if rect.material is ShaderMaterial:
+		(rect.material as ShaderMaterial).set_shader_parameter("alpha", a)
 	if not _printed:
 		_printed = true
 		print("MISTDBG screen cam_dist=", d, " alpha=", a, " cam=", cam.global_position)

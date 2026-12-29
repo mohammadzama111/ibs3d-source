@@ -824,6 +824,27 @@ func _ready() -> void :
 				print("LAMPCAM applied cam=%s at=%s" % [cam0.global_position, _lampcam_at])
 			print("SHOTROAD AT target=", target, " nearest_i=", best, " cam=", cam0.global_position,
 				" road_y=%.3f" % p0b.y, " cam_above_road=%.2f" % (cam0.global_position.y - p0b.y))
+			var seq_n2: int = int(OS.get_environment("IBS_SEQ"))
+			if seq_n2 > 0:
+				# Follow the ROAD, not a straight line: the first attempt moved the eye along a fixed
+				# direction and after 48 m it had left the curving road entirely, so frames 30-59 were
+				# looking at a hillside from the air. 0.25 of a sample per frame is 2 m, which at 6 fps
+				# is about 43 km/h.
+				for fi2 in range(seq_n2):
+					var fi_f: float = float(i) + float(fi2) * 0.25
+					var i0: int = int(fi_f)
+					var tt: float = fi_f - float(i0)
+					var cp: Vector3 = pts[i0].lerp(pts[mini(pts.size() - 1, i0 + 1)], tt) + Vector3(0.0, 1.70, 0.0)
+					cam0.global_position = cp
+					var ahead: Vector3 = pts[mini(pts.size() - 1, i0 + 3)] + Vector3(0.0, 1.10, 0.0)
+					cam0.look_at(ahead)
+					await get_tree().process_frame
+					await RenderingServer.frame_post_draw
+					var im3: Image = get_viewport().get_texture().get_image()
+					im3.save_png("res://build/seq_%03d.png" % fi2)
+				print("SEQ done frames=", seq_n2)
+				get_tree().quit()
+				return
 			for i3 in range(3):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
@@ -850,6 +871,23 @@ func _ready() -> void :
 	print("SHOTROAD road=", String(road["name"]), " hw=%.1f" % hw, " road_y=%.3f" % p0.y,
 		" cam=", cam.global_position, " cam_above_road=%.2f" % (cam.global_position.y - p0.y))
 
+	# IBS_SEQ=N: ride forward along the road for N frames instead of one still. A mist that only
+	# exists in a still cannot be judged - "am I inside it" is a question about motion, so the answer
+	# has to be a sequence. The camera moves 1.6 m per frame along the road direction, which at 6 fps
+	# is about 34 km/h, near enough to the bike for this purpose.
+	var seq_n: int = int(OS.get_environment("IBS_SEQ"))
+	if seq_n > 0:
+		var start: Vector3 = cam.global_position
+		for fi in range(seq_n):
+			cam.global_position = start + d * (float(fi) * 1.6)
+			cam.look_at(cam.global_position + d * 7.0 + right * (hw + 1.4) + Vector3(0.0, -0.2, 0.0))
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var im: Image = get_viewport().get_texture().get_image()
+			im.save_png("res://build/seq_%03d.png" % fi)
+		print("SEQ done frames=", seq_n)
+		get_tree().quit()
+		return
 	for i2 in range(3):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
