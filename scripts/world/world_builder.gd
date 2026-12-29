@@ -1638,13 +1638,15 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	var far_t: float = 0.0
 	# The fade has to be WIDER than a cell or the mesh cannot show it: a 2 m fade across a 12.7 m
 	# cell is one vertex before, one after, and a straight jump between them. IBS_FADEW measures it.
-	var fade_w: float = 2.0
+	# 2 m was a fade the mesh could not show: the biggest remaining jump after the valley fix was
+	# 24 m across a 14.5 m cell, on the uphill side where the fade was still 2 m wide.
+	var fade_w: float = 14.0
 	var _fw: String = OS.get_environment("IBS_FADEW")
 	if _fw != "":
 		fade_w = maxf(0.5, float(_fw))
 	if best_side > 0.0:
 		far_t = clampf((d - blend_r) / fade_w, 0.0, 1.0)
-	elif d >= 55.0:
+	else:
 		# THE TEETH, found with numbers (IBS_JUMPS): the biggest jumps are 27-38 m between
 		# neighbouring vertices, and the vertex that was pulled down carries corr = -31 m - that is
 		# the VALLEY drop at its 60 m cutoff, not the 11 m uphill boundary. The valley fade was only
@@ -1653,19 +1655,30 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		var _vf: String = OS.get_environment("IBS_FADEV")
 		if _vf != "":
 			vfade = maxf(2.0, float(_vf))
+		# ATPROBE named the real bug: the fade band was computed correctly but gated behind
+		# "d >= 55", so a vertex at 54.27 m got far_t = 0 and stayed 26 m below the hill while its
+		# neighbour at 68 m got the hill - a 37 m step across one 14.5 m cell. The gate is the band
+		# start now, so the valley drop fades out over 35-60 m instead of ending at a line.
 		var vstart: float = 60.0 - vfade
-		far_t = clampf((d - vstart) / vfade, 0.0, 1.0)
+		if d >= vstart:
+			far_t = clampf((d - vstart) / vfade, 0.0, 1.0)
 	far_t = far_t * far_t * (3.0 - 2.0 * far_t)
 	# The flat-looking pad beside the road was not really the clamp: the road follows the hill, so
 	# the hill is naturally level right where the road is, and no amount of flattening made it
 	# worse. A road cut into a hill has a BANK behind it. Beyond the cut face the ground climbs
 	# away at about 30 degrees, then hands over to the natural hill, so the verge reads as a cut
 	# and not as a shelf.
-	var bank: = best_y + maxf(0.0, d - 9.0) * 0.55 if best_side > 0.0 else hill_y
+	# THE TEETH, final cause (ATPROBE + IBS_JUMPS): the side was decided per road station by
+	# comparing the hill 12 m either side, and that flag is a coin toss on a ridge. When it came out
+	# wrong, a vertex whose ground is 30 m ABOVE the road was treated as the valley side and dug down
+	# 30 m - a trench wall, which is exactly the sawtooth. The side is now decided locally, at the
+	# vertex, by comparing its own ground with the road: it cannot disagree with the ground it sits on.
+	var up_local: bool = hill_y > best_y + 0.30
+	var bank: = best_y + maxf(0.0, d - 9.0) * 0.55 if up_local else hill_y
 	# On the valley side the ground has to FALL AWAY past the parapet. It did not: it stayed at
 	# road level, which is why the verge read as a big flat slab beside the road. Take the lower of
 	# the falling ramp and the natural hill, with a rounded join.
-	if best_side <= 0.0 and d > 6.0:
+	if not up_local and d > 6.0:
 		var drop: = best_y - (d - 6.0) * 0.55
 		var smin: = 0.5 * (drop + hill_y - sqrt((drop - hill_y) * (drop - hill_y) + 0.04)) + 0.1
 		bank = smin
@@ -1720,6 +1733,18 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# unevenness off the carriageway and let it in past the verge.
 	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37) * clampf((d - 6.0) / 4.0, 0.0, 1.0)
 	var out: = mixed + bump
+	# IBS_ATPROBE="x,z": print every intermediate for ONE point. The jump probe says where and how
+	# big; this says which branch made it, for that exact vertex.
+	var _ap: String = OS.get_environment("IBS_ATPROBE")
+	if _ap != "":
+		var _parts: PackedStringArray = _ap.split(",")
+		if _parts.size() == 2:
+			var px: float = float(_parts[0])
+			var pz: float = float(_parts[1])
+			if absf(px - x) < 0.35 and absf(pz - z) < 0.35:
+				print("ATPROBE (%.1f,%.1f) hill=%.2f d=%.2f side=%.2f far_t=%.2f best_y=%.2f bank=%.2f mixed=%.2f bump=%.2f out=%.2f final=%.2f cand=%d" % [
+					x, z, hill_y, d, best_side, far_t, best_y, bank, mixed, bump, out,
+					lerpf(out, hill_y, far_t), cand.size()])
 	return lerpf(out, hill_y, far_t)
 
 
@@ -1881,8 +1906,8 @@ func _build_mountain() -> void :
 			var pb: Vector3 = jj[2]
 			var ha: float = WorldLayout.mountain_height(pa.x, pa.z)
 			var hb: float = WorldLayout.mountain_height(pb.x, pb.z)
-			print("JUMP dy=%.2f  a=(%.1f,%.2f,%.1f) corr=%.2f  b=(%.1f,%.2f,%.1f) corr=%.2f  dist=%.1f" % [
-				float(jj[0]), pa.x, pa.y, pa.z, pa.y - ha, pb.x, pb.y, pb.z, pb.y - hb,
+			print("JUMP dy=%.2f rawdy=%.2f  a=(%.1f,%.2f,%.1f) corr=%.2f hill_a=%.1f  b=(%.1f,%.2f,%.1f) corr=%.2f hill_b=%.1f  dist=%.1f" % [
+				float(jj[0]), absf(hb - ha), pa.x, pa.y, pa.z, pa.y - ha, ha, pb.x, pb.y, pb.z, pb.y - hb, hb,
 				Vector2(pb.x - pa.x, pb.z - pa.z).length()])
 	# mark the cells within 42 m of the ghat road once, instead of testing every cell against every
 	# road point
@@ -7292,6 +7317,9 @@ func _ghat_rock_cut() -> void :
 	# height and uphill side per point, then smooth the heights so the face runs as one continuous cut
 	# instead of a row of separate slabs.
 	var hs: PackedFloat32Array = PackedFloat32Array()
+	# the cut depth BEFORE the wall's clamp: the clamp hid the real number and made an earlier probe
+	# of mine report a 5.9 m maximum when the cut was metres deeper.
+	var hraw: PackedFloat32Array = PackedFloat32Array()
 	var sgns: PackedFloat32Array = PackedFloat32Array()
 	for i in range(pts.size() - 1):
 		var d: = pts[i + 1] - pts[i]
@@ -7306,7 +7334,33 @@ func _ghat_rock_cut() -> void :
 		sgns.append(sg)
 		# a cut face that you can see from the road is 2.5-4 m tall, not 1.2: at 1.2 m the rider
 		# looks straight over it and it reads as a painted stripe on the verge.
+		hraw.append(maxf(up_h, dn_h) - pts[i].y)
 		hs.append(clampf((maxf(up_h, dn_h) - pts[i].y) * 1.10, 2.8, 6.5))
+	# IBS_CUTH: how tall is the cut the terrain actually makes, before the wall's 2.8-6.5 m clamp?
+	# The wall only covers the bottom few metres of it; anything above that is the raw terrain wall,
+	# which is what reads as teeth. This prints the distribution so the number is measured.
+	if OS.get_environment("IBS_CUTH") != "":
+		var hmax: float = 0.0
+		var over: int = 0
+		var b1: int = 0
+		var b2: int = 0
+		var b3: int = 0
+		for i in range(hraw.size()):
+			var raw: float = hraw[i]
+			hmax = maxf(hmax, raw)
+			if raw > 6.5:
+				over += 1
+			if raw > 6.5 and raw <= 10.0:
+				b1 += 1
+			elif raw > 10.0 and raw <= 20.0:
+				b2 += 1
+			elif raw > 20.0:
+				b3 += 1
+		var pct_le12: int = 0
+		for i in range(hraw.size()):
+			if hraw[i] <= 12.0:
+				pct_le12 += 1
+		print("CUTH stations=", hraw.size(), " max=%.1f" % hmax, " <=12m=", pct_le12, " (%.0f%%)" % (100.0 * float(pct_le12) / maxf(1.0, float(hraw.size()))), " over6.5=", over, " (6.5-10:", b1, " 10-20:", b2, " >20:", b3, ")")
 	for pass_i in range(2):
 		for i in range(1, hs.size() - 1):
 			hs[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
