@@ -58,7 +58,8 @@ func _ready() -> void :
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 
-	_add_road_strip()
+	if OS.get_environment("IBS_NOROAD") != "1":
+		_add_road_strip()
 
 	# the wall itself: the real code path, real shader, real tile v3.6
 	# IBS_NOWALL=1 leaves the wall out entirely: the only way to tell whether the wall itself is what
@@ -100,6 +101,35 @@ func _ready() -> void :
 							cnt += 1
 					print("CUTNEAR verts=", vs.size(), " within30m=", cnt, " nearest=", near_p, " d=%.2f" % near_d)
 
+	# Does the cut face stand above the terrain anywhere? A wall that pokes out over the hillside is
+	# visible against the sky in the real game too, not only in this scene without terrain, so this
+	# is a number to measure, not to assume.
+	if OS.get_environment("IBS_WALLVS") == "1":
+		for ch in get_children():
+			if ch is MeshInstance3D and ch.mesh is ArrayMesh and ch.mesh.get_surface_count() > 0:
+				var arr2: Array = ch.mesh.surface_get_arrays(0)
+				var vs2: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+				if vs2.size() < 50000:
+					continue
+				var worst: float = -1e9
+				var worst_p: = Vector3.ZERO
+				var worst_terr: float = 0.0
+				var maxy: float = -1e9
+				var maxy_p: = Vector3.ZERO
+				for i in range(0, vs2.size(), 3):
+					var v: Vector3 = vs2[i]
+					if v.y > maxy:
+						maxy = v.y
+						maxy_p = v
+					var th: float = WorldLayout.mountain_height(v.x, v.z)
+					var over: float = v.y - th
+					if over > worst:
+						worst = over
+						worst_p = v
+						worst_terr = th
+				print("WALLVS max_wall_y=%.2f at %s | terrain_there=%.2f" % [maxy, str(maxy_p), WorldLayout.mountain_height(maxy_p.x, maxy_p.z)])
+				print("WALLVS worst_over_terrain=%.2f m at %s | wall_y=%.2f terrain=%.2f" % [worst, str(worst_p), worst_p.y, worst_terr])
+
 	var cam: = Camera3D.new()
 	cam.fov = 68.0
 	add_child(cam)
@@ -132,7 +162,18 @@ func _ready() -> void :
 	var wsgn: float = 1.0 if up_h >= dn_h else - 1.0
 	var wbase: Vector3 = wp0 + wleft * (5.4 * wsgn)
 	print("SHOTCUT wall seg i=", wi, " road=", wp0, " dir=", wdir, " left=", wleft, " sgn=", wsgn, " base=", wbase)
-	if view == "far":
+	# Scale reference: a pole line and a cable span on the road, built here rather than called from
+	# the world builder because the world's wires run along the city road, not this one. Same sizes
+	# and colours as the shipped poles and wires (0.34 m square, 8 m tall, #7a736a / #14141a) so this
+	# shot doubles as the before/after for the wire work.
+	_add_poles_and_cables(wi, wleft, wsgn)
+
+	if view == "scale":
+		# the rider's eye, aimed a little along the road so the pole line and the wall are both in
+		# frame: the scale reference is useless if it sits outside the picture
+		cam.global_position = wp0 + Vector3(0.0, 1.70, 0.0)
+		cam.look_at(wbase + wdir * 4.0 + Vector3(0.0, 1.30, 0.0))
+	elif view == "far":
 		# whole mountain: if the dark line in the sky is a far stretch of this same wall, it shows up
 		# here as a band running up the hillside instead of a line floating in the sky
 		cam.global_position = Vector3(120.0, 150.0, -1000.0)
@@ -200,6 +241,64 @@ func _add_road_strip() -> void :
 	mi.mesh = st.commit()
 	mi.material_override = mat
 	add_child(mi)
+
+func _add_poles_and_cables(i0: int, wleft: Vector3, wsgn: float) -> void :
+	if _road_pts.size() < 2:
+		return
+	var pole_mat: = StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.478, 0.451, 0.416)
+	pole_mat.roughness = 0.92
+	var wire_mat: = StandardMaterial3D.new()
+	wire_mat.albedo_color = Color(0.078, 0.078, 0.102)
+	wire_mat.roughness = 0.85
+	var step: int = 5
+	var tops: Array = []
+	for k in range(3):
+		var i: int = clampi(i0 + 1 + k * step, 0, _road_pts.size() - 1)
+		# wall side, not valley side: on the valley side the pole line sits behind the camera and
+		# never enters the frame, which is why the first scale shot had no pole in it
+		var pp: Vector3 = _road_pts[i] + wleft * (wsgn * 5.0)
+		var pm: = MeshInstance3D.new()
+		var bx: = BoxMesh.new()
+		bx.size = Vector3(0.34, 8.0, 0.34)
+		pm.mesh = bx
+		pm.material_override = pole_mat
+		pm.position = pp + Vector3(0.0, 4.0, 0.0)
+		add_child(pm)
+		tops.append(pp + Vector3(0.0, 8.0, 0.0))
+		# a cross arm, so the pole reads as a power pole and not a stick
+		var arm: = MeshInstance3D.new()
+		var ab: = BoxMesh.new()
+		ab.size = Vector3(1.6, 0.12, 0.12)
+		arm.mesh = ab
+		arm.material_override = pole_mat
+		arm.position = pp + Vector3(0.0, 7.4, 0.0)
+		add_child(arm)
+	# two cables per span, sagging: a straight line between poles reads as a rod, not a wire
+	for k in range(tops.size() - 1):
+		var a: Vector3 = tops[k]
+		var b: Vector3 = tops[k + 1]
+		for drop in [0.0, 0.45]:
+			var prev: Vector3 = a - Vector3(0.0, drop, 0.0)
+			var segs: int = 10
+			for s in range(1, segs + 1):
+				var tt: float = float(s) / float(segs)
+				var q: Vector3 = (a - Vector3(0.0, drop, 0.0)).lerp(b - Vector3(0.0, drop, 0.0), tt)
+				q.y -= 0.9 * 4.0 * tt * (1.0 - tt)
+				var seg: Vector3 = q - prev
+				var cm: = MeshInstance3D.new()
+				var cb: = BoxMesh.new()
+				cb.size = Vector3(0.07, 0.07, seg.length())
+				cm.mesh = cb
+				cm.material_override = wire_mat
+				cm.position = (prev + q) * 0.5
+				var up: = Vector3.UP
+				var dirn: = seg.normalized()
+				if absf(dirn.dot(up)) > 0.99:
+					up = Vector3.RIGHT
+				cm.look_at_from_position(cm.position, q, up)
+				add_child(cm)
+				prev = q
 
 func _road_y_at(p: Vector3) -> float:
 	var best: float = 1e9
