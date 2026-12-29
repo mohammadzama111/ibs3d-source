@@ -166,6 +166,40 @@ func _ready() -> void :
 		return
 	var pts: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
 	var i: int = int(pts.size() * 0.35)
+	# IBS_AT=x,y,z aims the shot at a named spot on this road (the worst measured gap, for one):
+	# the camera stands a few samples back along the road and looks down at it.
+	var at_env: String = OS.get_environment("IBS_AT")
+	if at_env != "":
+		var f: PackedStringArray = at_env.split(",")
+		if f.size() == 3:
+			var target: = Vector3(float(f[0]), float(f[1]), float(f[2]))
+			var best: int = 0
+			var bd: float = 1e18
+			for k in range(pts.size()):
+				var dd2: float = Vector2(pts[k].x - target.x, pts[k].z - target.z).length()
+				if dd2 < bd:
+					bd = dd2
+					best = k
+			i = maxi(0, best - 4)
+			var p0b: Vector3 = pts[i]
+			var cam0: = Camera3D.new()
+			cam0.fov = 68.0
+			cam0.global_position = p0b + Vector3(0.0, 1.70, 0.0)
+			add_child(cam0)
+			cam0.look_at(target + Vector3(0.0, -0.8, 0.0))
+			cam0.current = true
+			print("SHOTROAD AT target=", target, " nearest_i=", best, " cam=", cam0.global_position,
+				" road_y=%.3f" % p0b.y, " cam_above_road=%.2f" % (cam0.global_position.y - p0b.y))
+			for i3 in range(3):
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var im2: = get_viewport().get_texture().get_image()
+			var tg2: String = OS.get_environment("IBS_TAG")
+			if tg2 == "":
+				tg2 = "roadat"
+			print("SHOT ", tg2, " saved=", im2.save_png("res://build/ab_%s.png" % tg2))
+			get_tree().quit()
+			return
 	var p0: Vector3 = pts[i]
 	var d: Vector3 = pts[i + 1] - p0
 	d.y = 0.0
