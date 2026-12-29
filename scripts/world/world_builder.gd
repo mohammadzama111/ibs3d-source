@@ -126,6 +126,14 @@ uniform float col_shift = 0.13;
 // Bevel normal strength. The tile's alpha is a height field and this scales how far its slope tilts
 // the shading normal. Lower means less bevel relief everywhere, not softer edges only.
 uniform float bevel_nrm = 0.26;
+// Isolate switch: 1 replaces the tile's albedo with flat mid grey and leaves the normals, AO,
+// roughness and lighting exactly as they are. If the bright joint lines survive it, they are
+// lighting; if they vanish, they are pixels in the tile.
+uniform float flat_albedo = 0.0;
+// Specular strength on the rock. The bright rim along every joint turned out to be specular, not
+// tile pixels and not the bevel normal: with the albedo replaced by flat grey and with the bevel
+// normal switched off, the bright pixels stayed at 388 and 387 out of 388.
+uniform float rock_spec = 0.10;
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -202,6 +210,9 @@ void fragment() {
 	// px at L 250-255, all of them on this face). A real edge is a LIGHTER version of the stone, not
 	// white, so the top of the albedo is compressed instead of clipped.
 	ALBEDO = min(ALBEDO, vec3(0.26));
+	if (flat_albedo > 0.5) {
+		ALBEDO = vec3(0.20);
+	}
 	// the groove of a joint holds dirt and shade, which the light does not reach
 	AO = mix(0.58, 1.0, smoothstep(0.06, 0.72, h0));
 	AO_LIGHT_AFFECT = 0.6;
@@ -214,7 +225,7 @@ void fragment() {
 		rough = 0.64;
 	}
 	ROUGHNESS = rough;
-	SPECULAR = 0.10;
+	SPECULAR = rock_spec;
 	// the same haze as the terrain, from the same numbers: a far rock left sharp against a hazy
 	// hill reads backwards, so every surface at distance gets one haze
 	float hz_d = length(wpos - CAMERA_POSITION_WORLD);
@@ -8245,6 +8256,11 @@ func _ghat_rock_cut() -> void :
 	var rampenv: String = OS.get_environment("IBS_ROWAMP")
 	if rampenv != "":
 		mat_rock_sh.set_shader_parameter("row_amp", float(rampenv))
+	var specenv: String = OS.get_environment("IBS_SPEC")
+	if specenv != "":
+		mat_rock_sh.set_shader_parameter("rock_spec", float(specenv))
+	if OS.get_environment("IBS_FLATALB") == "1":
+		mat_rock_sh.set_shader_parameter("flat_albedo", 1.0)
 	var bvenv: String = OS.get_environment("IBS_BEVEL")
 	if bvenv != "":
 		mat_rock_sh.set_shader_parameter("bevel_nrm", float(bvenv))
