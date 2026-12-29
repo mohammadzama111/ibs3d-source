@@ -211,7 +211,7 @@ void fragment() {
 	// per pixel (sin hash) was tried first and is far too expensive for a 3 GB phone GPU - and it
 	// also made every still take minutes on the software rasteriser.
 	vec3 g = texture(grain, wpos.xz * 0.4).rgb;
-	vec3 base = vec3(0.150, 0.148, 0.144);
+	vec3 base = vec3(0.205, 0.203, 0.198);
 	ALBEDO = base * g * COLOR.rgb;
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.25;
@@ -728,7 +728,7 @@ func _make_materials() -> void :
 	# vertex colours as albedo). Its own vertex colours were the suspect, so it gets a concrete
 	# material of its own: light grey, rough, no vertex-colour multiplication. A parapet in the
 	# reference is the palest thing on the road side - it is what separates the road from the drop.
-	mat_parapet = _mat(Color("#a6a49e"), 0.0, 0.85)
+	mat_parapet = _mat(Color("#d2d0c9"), 0.0, 0.85)
 	# A flat slab of any colour still reads as a painted stripe. Concrete has aggregate, a few damp
 	# stains and a joint every so often - and the parapet's own UVs are all zero (its quads are built
 	# from world positions), so the texture is triplanar: no UV array needed and no stretching along
@@ -1345,7 +1345,11 @@ func _build_environment() -> void :
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		env.ambient_light_sky_contribution = float(_ambs)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.78
+	env.tonemap_exposure = 0.95
+	var _ex: String = OS.get_environment("IBS_EXPO")
+	if _ex != "":
+		env.tonemap_exposure = float(_ex)
+		print("EXPO ", env.tonemap_exposure)
 	env.fog_enabled = bool(quality.get("fog", true))
 	# Depth fog, not exponential. Two reasons: the range can be stated in metres (clear for the
 	# first 60 m, full by 520 m, measured from the bike eye at 2.04 m above the road), and the
@@ -1381,7 +1385,9 @@ func _build_environment() -> void :
 		fill.name = "FillLight"
 		fill.rotation_degrees = Vector3( - 34.0, 145.0, 0.0)
 		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.30
-		fill.light_color = Color("#b9cfe4")
+		# Neutral, not sky-blue: the parapet is lit almost entirely by this light, so a blue fill turned
+		# a warm concrete wall into a blue slab (measured B-R 11.8 with the blue fill).
+		fill.light_color = Color("#d8d6d0")
 		fill.shadow_enabled = false
 		fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 		root.add_child(fill)
@@ -1396,7 +1402,17 @@ func _build_environment() -> void :
 	# IBS_NOSHADOW: the rig's old name for "shadows off"; keep both spellings working.
 	if OS.get_environment("IBS_NOSHADOW") != "":
 		sun.shadow_enabled = false
-	sun.light_energy = 0.82
+	# 1.60, not 0.82: measured against real-sunlight targets (road 85-105, hill 95-125, parapet
+	# 110-140, rock 85-115, sky 130-180) the old value put the hill at 75 and the road at 44. A sweep
+	# (sun 1.25/1.60/2.00 x exposure 0.95/1.20) put the hill and rock in range at 1.60/0.95 with the
+	# sky at 141 - the road stayed low there, so the asphalt's own albedo is the remaining problem,
+	# not the light.
+	sun.light_energy = 1.60
+	# IBS_SUNEN: the game's sun energy, so a frame can be judged at another value instead of guessed.
+	var _se: String = OS.get_environment("IBS_SUNEN")
+	if _se != "":
+		sun.light_energy = float(_se)
+		print("SUNEN ", sun.light_energy)
 	sun.light_color = Color("#fff3e0")
 	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == ""
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -2261,10 +2277,13 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 	# tone for the slice centred on `mid`, relative to the lane base
 	var slice_tone: Callable = func(mid: float) -> float:
 		for lc in lane_c:
+			# 0.92, not 0.85: at the old lighting these read as wear; once the scene was brought up to
+			# real-sunlight brightness the same multipliers turned the lane into painted stripes.
+			# A tyre path is a few L darker than the lane, not twenty.
 			if absf(mid - (float(lc) - wp)) < wp_h + 0.06 or absf(mid - (float(lc) + wp)) < wp_h + 0.06:
-				return 0.85
+				return 0.92
 		if absf(mid) < 0.16:
-			return 0.75          # oil and grit collect on the centre line
+			return 0.86          # oil and grit collect on the centre line
 		if absf(mid) > hw - 0.55:
 			return 0.92          # blown-in mitti along the kerb
 		for lc in lane_c:
