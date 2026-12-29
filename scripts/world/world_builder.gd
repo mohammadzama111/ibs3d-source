@@ -119,6 +119,10 @@ uniform sampler2D rock : repeat_enable, filter_linear_mipmap_anisotropic;
 // produced a shader that would not compile and the wall rendered as a flat white fallback - measured,
 // and it is why this is a uniform now.
 uniform float row_amp = 2.5;
+// How far each masonry column is shifted up or down. Every block in the tile has the same height,
+// so without this the face is a grid of identical courses - the "paving slab" read. Shifting whole
+// columns staggers the rows and the blocks come out 0.45-0.75 m tall instead of all 0.60.
+uniform float col_shift = 0.13;
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -161,11 +165,15 @@ void fragment() {
 	// small height-independent tone shift from a cheap hash of its tile cell.
 	float row_drift = (sin(wpos.x * 0.21 + wpos.z * 0.13) * 0.030 + sin(wpos.x * 0.045 - wpos.z * 0.061 + 1.3) * 0.045) * row_amp;
 	uv.y += row_drift;
+	// stagger the courses column by column: the row lines stop being one straight run across the
+	// face and each block's height differs from its neighbour's
+	float colh = fract(sin(floor(uv.x) * 12.9898 + 78.233) * 43758.5453);
+	uv.y += (colh - 0.5) * col_shift;
 	vec4 ts = texture(rock, uv);
 	vec3 t = ts.rgb;
 	vec2 cell = floor(uv * vec2(1.0, 1.0));
 	float cellh = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-	t *= 0.94 + 0.12 * cellh;
+	t *= 0.90 + 0.20 * cellh;
 	vec3 fine = texture(rock, uv * 4.0 + vec2(0.11, 0.83)).rgb;
 	// The tile's alpha is a height field: block faces proud, joints cut in, bevels sloping between
 	// them. Turning it into a normal is what makes the blocks read as stone instead of as a painted
@@ -8234,6 +8242,9 @@ func _ghat_rock_cut() -> void :
 	var rampenv: String = OS.get_environment("IBS_ROWAMP")
 	if rampenv != "":
 		mat_rock_sh.set_shader_parameter("row_amp", float(rampenv))
+	var csenv: String = OS.get_environment("IBS_COLSHIFT")
+	if csenv != "":
+		mat_rock_sh.set_shader_parameter("col_shift", float(csenv))
 		print("ROWAMP uniform=", rampenv)
 	if OS.get_environment("IBS_CUTPLAIN") == "1":
 		# A/B for the vertical line on the wall: plain material, no tile, vertex colours only. If the
