@@ -26,6 +26,24 @@ func _ready() -> void :
 	env.ambient_light_energy = 1.0
 	# IBS_AMB: ambient energy. With the sky ambient at full power a shadow can be there and still be
 	# invisible; dropping it proves whether the shadow exists at all.
+	# IBS_AMBC: ambient from a COLOUR instead of the sky. ambient_light_energy does nothing while
+	# the source is the sky (two frames came out byte-identical), so this is the only way to turn the
+	# fill down - and the fill is what makes the scene look flat.
+	# IBS_AMBSKY: keep the sky as the ambient source but scale its contribution. The real knob for
+	# sky ambient is sky_contribution, not energy.
+	var _ambs: String = OS.get_environment("IBS_AMBSKY")
+	if _ambs != "":
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_sky_contribution = float(_ambs)
+		env.ambient_light_color = Color(0.72, 0.75, 0.78)
+		env.ambient_light_energy = 0.50
+		print("AMBSKY ", _ambs)
+	var _ambc: String = OS.get_environment("IBS_AMBC")
+	if _ambc != "":
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.45, 0.55, 0.72)
+		env.ambient_light_energy = float(_ambc)
+		print("AMBC ", _ambc)
 	var _amb: String = OS.get_environment("IBS_AMB")
 	if _amb != "":
 		env.ambient_light_energy = float(_amb)
