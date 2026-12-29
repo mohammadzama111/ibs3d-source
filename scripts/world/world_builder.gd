@@ -2329,8 +2329,22 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# speckle with stripes. Measured: the frame's bands repeat at 25.5 m, which is the 0.035 patch
 	# field (28.6 m wavelength, 2.2 samples per cycle) - aliasing, not flat normals and not the grid.
 	# So green now comes from two things the mesh can actually carry: low ground, and a real dip.
-	var green_w: float = smoothstep(0.85, 0.45, h) * (0.34 + 0.42 * smoothstep(0.35, 0.70, n5))
-	c = c.lerp(green, clampf(green_w + conc12 * 0.46, 0.0, 0.90))
+	# The green was gated on LOW ALTITUDE (smoothstep 0.85 -> 0.45 of the 200 m height ramp), so the
+	# tall hill in frame 3 sits above the gate and got no green at all however the palette was
+	# weighted - measured: scaling the green weight 1.0 -> 2.4 moved R-B by 1. The gate is now the
+	# higher of the altitude term and a floor, so a high slope can still be green.
+	var green_alt: float = 0.85
+	var gae: String = OS.get_environment("IBS_GREENALT")
+	if gae != "":
+		green_alt = float(gae)
+	var green_w: float = maxf(smoothstep(0.85, 0.45, h), green_alt) * (0.34 + 0.42 * smoothstep(0.35, 0.70, n5))
+	# Parent's call: the ghat hillside is khaki-green, not straw. This scales the green weight so the
+	# change can be A/B'd on one frame instead of re-tuning the whole palette blind.
+	var green_up: float = 1.0
+	var gue: String = OS.get_environment("IBS_GREENUP")
+	if gue != "":
+		green_up = float(gue)
+	c = c.lerp(green, clampf((green_w + conc12 * 0.46) * green_up, 0.0, 0.92))
 	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
 	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
 	# there is grass and earth, not bare rock.
