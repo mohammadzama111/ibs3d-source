@@ -240,9 +240,16 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		# 783 -> 667, primitives -42%) but it has to be redone on a deterministic grid before it can
 		# ship; a reproducible world is worth more than the saving.
 		var mp: = String(g["mesh"].resource_path).to_lower()
-		# Cell splitting is OFF by default: it turned 26 vegetation batches into 1329 draw calls on the
-		# phone's CPU. IBS_SPLIT=1 turns it back on for an A/B.
-		if OS.get_environment("IBS_SPLIT") != "" and xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
+		# Split only the groups that asked for it (add(..., cull=true)) - the window trims, which are
+		# 1.28M triangles and must be distance-culled. Vegetation is NOT split by name any more: that
+		# is what turned 26 batches into 1329 draw calls. IBS_SPLIT=1 splits everything (old
+		# behaviour), IBS_NOSPLIT=1 splits nothing, for A/Bs.
+		var _split: bool = bool(_cull.get(key, false))
+		if OS.get_environment("IBS_SPLIT") != "":
+			_split = true
+		if OS.get_environment("IBS_NOSPLIT") != "":
+			_split = false
+		if _split and xforms.size() > 16:
 			made += _split_cull(parent, mmi, g["mesh"], xforms, mat, shadows)
 	_groups.clear()
 	_cull.clear()
