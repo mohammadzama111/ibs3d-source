@@ -84,7 +84,11 @@ func _apply() -> void :
 		var night_top: = Color("#050a16")
 		var day_top: = Color("#1e4f8f")
 		var night_hor: = Color("#0d1626")
-		var day_hor: = Color("#b7c9d8")
+		# Measured: the "pale blue-white band" in the bike-eye frame was exactly this colour
+		# (#b7c9d8 -> pixel 186,201,216). A sky whose horizon is paler than its zenith by that much,
+		# with the default curve, reads as a flat plane above the barrier, not as sky. Deeper and
+		# slightly more saturated, and the gradient is compressed by sky_curve in world_builder.
+		var day_hor: = Color("#9fb8cd")
 		sky_material.sky_top_color = night_top.lerp(day_top, day)
 		sky_material.sky_horizon_color = night_hor.lerp(day_hor, day)
 		sky_material.ground_horizon_color = Color("#0a0f18").lerp(Color("#8a8377"), day)

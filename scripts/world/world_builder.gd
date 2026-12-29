@@ -1137,7 +1137,10 @@ func _build_environment() -> void :
 	var sky: = Sky.new()
 	var sky_mat: = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color("#1e4f8f")
-	sky_mat.sky_horizon_color = Color("#b7c9d8")
+	sky_mat.sky_horizon_color = Color("#9fb8cd")
+	# a wider curve pushes the pale horizon colour down into a narrow band at the horizon instead
+	# of letting it wash the whole lower sky
+	sky_mat.sky_curve = 0.15
 	sky_mat.ground_bottom_color = Color("#2a2a26")
 	sky_mat.ground_horizon_color = Color("#8a8377")
 	sky_mat.sun_angle_max = 24.0
@@ -1692,7 +1695,8 @@ func _build_mountain() -> void :
 	var na: PackedVector3Array = arr_n[Mesh.ARRAY_NORMAL]
 	for ni in range(na.size()):
 		var nn: Vector3 = na[ni]
-		var lift: float = 0.45 * (1.0 - clampf(nn.y, 0.0, 1.0))
+		var lift_k: float = 0.0 if OS.get_environment("IBS_NOLIFT") != "" else 0.45
+		var lift: float = lift_k * (1.0 - clampf(nn.y, 0.0, 1.0))
 		na[ni] = (nn + Vector3.UP * lift).normalized()
 	arr_n[Mesh.ARRAY_NORMAL] = na
 	var mesh2: = ArrayMesh.new()
@@ -2446,7 +2450,18 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	var mi: = MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Nothing in the world cast a shadow: this line turned every surface built here into a
+	# non-caster, so the sun could be on and the scene still looked pasted together. Ground and
+	# road stay OFF (a full terrain shadow pass is expensive on a 3 GB phone); the things that
+	# visibly shade the road - the rock cut, buildings, parapets, scrub - cast.
+	# A/B on 29 Dec with this whitelist switched on: the frame came out WASHED - the rock cut lost
+	# its brown and the verge went pale grey-green - so casting stays behind IBS_CASTERS until the
+	# sun's bias/normal_bias/distance are tuned. The whitelist and the reason are kept here so the
+	# next attempt starts from evidence instead of from zero.
+	var casters: Array = ["GhatRockCut", "GhatRockCutBody", "GhatParapet", "GhatScrub",
+		"CityBuildingDetail", "CityShopFronts", "CityAwnings"]
+	var cast_on: bool = OS.get_environment("IBS_CASTERS") != "" and casters.has(name)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 
 
