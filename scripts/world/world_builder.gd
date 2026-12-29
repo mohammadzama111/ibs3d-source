@@ -1553,7 +1553,7 @@ func _build_environment() -> void :
 		# entirely by the sky; 0.85 measured P5 70 -> 77, P50 94 -> 105 and B-R +2.6 -> -2.1, i.e. it
 		# stops looking like blue concrete. This is the "shadows must not be black" lever, because the
 		# ambient energy itself is inert in this renderer.
-		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.85
+		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.70
 		# Neutral, not sky-blue: the parapet is lit almost entirely by this light, so a blue fill turned
 		# a warm concrete wall into a blue slab (measured B-R 11.8 with the blue fill).
 		fill.light_color = Color("#d8d6d0")

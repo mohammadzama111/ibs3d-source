@@ -587,6 +587,42 @@ func _ready() -> void :
 		print("SHOTROAD no city road")
 		get_tree().quit()
 		return
+	# IBS_LAMPCAM: stand 4.5 m from the nearest lamp and look up at its head. A lamp head is 2-3 px
+	# at 30 m, so the only way to say whether it reads as a lamp is to stand next to one.
+	if OS.get_environment("IBS_LAMPCAM") != "":
+		var cam_l: Camera3D = null
+		for c in get_children():
+			if c is Camera3D:
+				cam_l = c
+		if cam_l == null:
+			cam_l = Camera3D.new()
+			add_child(cam_l)
+		var here: Vector3 = cam_l.global_position
+		var bestd: float = 1e18
+		var bestp: Vector3 = Vector3.ZERO
+		# lamp_spots only holds the CITY lamps (nearest one measured 1057 m from this camera), so the
+		# ghat lamps are found in the built mesh instead: the nearest pole vertex to the eye is the
+		# nearest lamp, whatever placed it.
+		var lall: Array = []
+		_gi_collect(self, lall)
+		for g in lall:
+			var gmi: = g as MeshInstance3D
+			if String(gmi.name) != "CityLampPoles" or gmi.mesh == null:
+				continue
+			var va: Array = gmi.mesh.surface_get_arrays(0)
+			var vv: PackedVector3Array = va[Mesh.ARRAY_VERTEX]
+			for vi in range(vv.size()):
+				var wp: Vector3 = gmi.global_transform * vv[vi]
+				var d2: float = wp.distance_to(here)
+				if d2 < bestd:
+					bestd = d2
+					bestp = wp
+		if bestd < 1e17:
+			var base: Vector3 = Vector3(bestp.x, bestp.y, bestp.z)
+			var side: Vector3 = Vector3(4.5, 0.0, 1.5)
+			cam_l.global_position = base + side + Vector3(0.0, 1.65, 0.0)
+			cam_l.look_at(bestp + Vector3(0.0, 0.4, 0.0), Vector3.UP)
+			print("LAMPCAM dist=%.1f head_at=%s cam=%s" % [bestd, bestp, cam_l.global_position])
 	var pts: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
 	var i: int = int(pts.size() * 0.35)
 	# IBS_AT=x,y,z aims the shot at a named spot on this road (the worst measured gap, for one):
