@@ -116,6 +116,11 @@ func _process(delta: float) -> void :
 		_pick_next()
 	if env and env.fog_enabled:
 		env.fog_density = lerpf(env.fog_density, _target_fog, clampf(delta * 0.6, 0.0, 1.0))
+		# The scene uses depth fog, where density does nothing. Keep the weather's effect by
+		# pulling the fog's end distance in the same proportion density would have changed it.
+		if env.fog_mode == Environment.FOG_MODE_DEPTH:
+			var want_end: float = clampf(1.05 / maxf(env.fog_density, 0.0002), 120.0, 900.0)
+			env.fog_depth_end = lerpf(env.fog_depth_end, want_end, clampf(delta * 0.6, 0.0, 1.0))
 	if rain_particles:
 		rain_particles.emitting = _rain_amount > 0.15
 		if player:

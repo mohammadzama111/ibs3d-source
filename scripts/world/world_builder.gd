@@ -1166,10 +1166,18 @@ func _build_environment() -> void :
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.78
 	env.fog_enabled = bool(quality.get("fog", true))
-	env.fog_light_color = Color("#8fa4b8")
+	# Depth fog, not exponential. Two reasons: the range can be stated in metres (clear for the
+	# first 60 m, full by 520 m, measured from the bike eye at 2.04 m above the road), and the
+	# colour can be taken from the sky's own horizon so the two join instead of meeting in a hard
+	# line. The pale band above the barrier was the sky horizon colour itself (#b7c9d8, pixel
+	# 186,201,216); with haze this close to it, the empty distance reads as distance.
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 60.0
+	env.fog_depth_end = 520.0
+	env.fog_depth_curve = 1.4
+	env.fog_light_color = Color("#9fb8cd")
+	env.fog_sky_affect = 0.0
 	env.fog_density = float(quality.get("fog_density", 0.0055))
-	env.fog_light_color = Color("#a9b6c0")
-	env.fog_sky_affect = 0.20
 	env.glow_enabled = false
 	we.environment = env
 	self.env = env
