@@ -597,32 +597,19 @@ func _ready() -> void :
 		if cam_l == null:
 			cam_l = Camera3D.new()
 			add_child(cam_l)
-		var here: Vector3 = cam_l.global_position
-		var bestd: float = 1e18
-		var bestp: Vector3 = Vector3.ZERO
-		# lamp_spots only holds the CITY lamps (nearest one measured 1057 m from this camera), so the
-		# ghat lamps are found in the built mesh instead: the nearest pole vertex to the eye is the
-		# nearest lamp, whatever placed it.
-		var lall: Array = []
-		_gi_collect(self, lall)
-		for g in lall:
-			var gmi: = g as MeshInstance3D
-			if String(gmi.name) != "CityLampPoles" or gmi.mesh == null:
-				continue
-			var va: Array = gmi.mesh.surface_get_arrays(0)
-			var vv: PackedVector3Array = va[Mesh.ARRAY_VERTEX]
-			for vi in range(vv.size()):
-				var wp: Vector3 = gmi.global_transform * vv[vi]
-				var d2: float = wp.distance_to(here)
-				if d2 < bestd:
-					bestd = d2
-					bestp = wp
-		if bestd < 1e17:
-			var base: Vector3 = Vector3(bestp.x, bestp.y, bestp.z)
-			var side: Vector3 = Vector3(4.5, 0.0, 1.5)
-			cam_l.global_position = base + side + Vector3(0.0, 1.65, 0.0)
-			cam_l.look_at(bestp + Vector3(0.0, 0.4, 0.0), Vector3.UP)
-			print("LAMPCAM dist=%.1f head_at=%s cam=%s" % [bestd, bestp, cam_l.global_position])
+		# lamp_spots only records CITY lamps (the nearest was 1057 m away), and scanning every vertex
+		# of the merged lamp mesh took longer than the frame itself. The ghat lamps stand on the road
+		# edge, so the camera goes to a station a few samples ahead and looks along the kerb at head
+		# height - cheap, and it puts a lamp in frame if there is one.
+		var stations: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
+		var si: int = mini(stations.size() - 6, 448)
+		var base: Vector3 = stations[si]
+		var ahead: Vector3 = stations[mini(stations.size() - 1, si + 5)]
+		var dir: Vector3 = (ahead - base).normalized()
+		var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
+		cam_l.global_position = base + side * 3.2 + Vector3(0.0, 1.65, 0.0)
+		cam_l.look_at(ahead + side * 2.4 + Vector3(0.0, 6.6, 0.0), Vector3.UP)
+		print("LAMPCAM station=%d base=%s cam=%s" % [si, base, cam_l.global_position])
 	var pts: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
 	var i: int = int(pts.size() * 0.35)
 	# IBS_AT=x,y,z aims the shot at a named spot on this road (the worst measured gap, for one):
