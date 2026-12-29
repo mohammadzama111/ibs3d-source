@@ -329,6 +329,9 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
+// Isolate switch: 0 drops the mesh's vertex colour from the road albedo, so the tyre wear and every
+// per-vertex tone band goes with it and only the grain tile is left.
+uniform float use_vertex_color = 1.0;
 
 varying vec3 wpos;
 
@@ -342,7 +345,7 @@ void fragment() {
 	// also made every still take minutes on the software rasteriser.
 	vec3 g = texture(grain, wpos.xz * 0.4).rgb;
 	vec3 base = vec3(0.205, 0.203, 0.198);
-	ALBEDO = base * g * COLOR.rgb;
+	ALBEDO = base * g * mix(vec3(1.0), COLOR.rgb, use_vertex_color);
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.25;
 }
@@ -728,6 +731,8 @@ func _make_materials() -> void :
 	mat_asphalt_sh.shader = sh
 	if mat_asphalt.albedo_texture != null:
 		mat_asphalt_sh.set_shader_parameter("grain", mat_asphalt.albedo_texture)
+	if OS.get_environment("IBS_ROADCOLOR") == "0":
+		mat_asphalt_sh.set_shader_parameter("use_vertex_color", 0.0)
 	if OS.get_environment("IBS_BUILDERDBG") != "":
 		print("MATDBG asphalt vc_albedo=", mat_asphalt.vertex_color_use_as_albedo, " vc_srgb=", mat_asphalt.vertex_color_is_srgb, " albedo=", mat_asphalt.albedo_color, " tex=", mat_asphalt.albedo_texture != null)
 	if OS.get_environment("IBS_TRKNOCULL") != "":
