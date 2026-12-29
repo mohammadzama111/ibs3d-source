@@ -66,6 +66,40 @@ func _ready() -> void :
 	if OS.get_environment("IBS_NOWALL") != "1":
 		_wb._ghat_rock_cut()
 
+	# what the wall code actually added: the cut face adds more than one node, and one thin piece of
+	# it was visible in the sky, so print each node and its bounds instead of guessing which one it is
+	if OS.get_environment("IBS_CUTKIDS") == "1":
+		for ch in get_children():
+			if ch is MeshInstance3D:
+				var mi2: MeshInstance3D = ch
+				var bb: = mi2.mesh.get_aabb() if mi2.mesh != null else AABB()
+				var nv: int = 0
+				if mi2.mesh is ArrayMesh and mi2.mesh.get_surface_count() > 0:
+					nv = mi2.mesh.surface_get_array_len(0)
+				print("CUTKID ", ch.name, " ", ch.get_class(), " aabb=", bb.position, " size=", bb.size, " verts=", nv)
+
+	# where is the wall, really? count the wall's own vertices within 30 m of the planned eye and
+	# print the nearest one. A shot can look like a distant ridge when the near face is missing, and
+	# that is a different bug from a bad texture.
+	if OS.get_environment("IBS_CUTNEAR") == "1":
+		for ch in get_children():
+			if ch is MeshInstance3D and ch.mesh is ArrayMesh and ch.mesh.get_surface_count() > 0:
+				var arr: Array = ch.mesh.surface_get_arrays(0)
+				var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				if vs.size() > 50000:
+					var eye: = Vector3(190.0, 19.15, -1120.0)
+					var near_d: float = 1e9
+					var near_p: = Vector3.ZERO
+					var cnt: int = 0
+					for i in range(0, vs.size(), 6):
+						var d: float = vs[i].distance_to(eye)
+						if d < near_d:
+							near_d = d
+							near_p = vs[i]
+						if d < 30.0:
+							cnt += 1
+					print("CUTNEAR verts=", vs.size(), " within30m=", cnt, " nearest=", near_p, " d=%.2f" % near_d)
+
 	var cam: = Camera3D.new()
 	cam.fov = 68.0
 	add_child(cam)
@@ -98,7 +132,16 @@ func _ready() -> void :
 	var wsgn: float = 1.0 if up_h >= dn_h else - 1.0
 	var wbase: Vector3 = wp0 + wleft * (5.4 * wsgn)
 	print("SHOTCUT wall seg i=", wi, " road=", wp0, " dir=", wdir, " left=", wleft, " sgn=", wsgn, " base=", wbase)
-	if view == "graze":
+	if view == "far":
+		# whole mountain: if the dark line in the sky is a far stretch of this same wall, it shows up
+		# here as a band running up the hillside instead of a line floating in the sky
+		cam.global_position = Vector3(120.0, 150.0, -1000.0)
+		cam.look_at(Vector3(200.0, 60.0, -1300.0))
+	elif view == "wide":
+		# 22 m back and 9 m up: the whole face at once, with enough of the road to judge its scale
+		cam.global_position = wbase - wleft * (wsgn * 22.0) + Vector3(0.0, 9.0, 0.0)
+		cam.look_at(wbase + Vector3(0.0, 1.6, 0.0))
+	elif view == "graze":
 		# grazing: sit on the road and look along it, so the wall is seen edge-on. A flat wall is
 		# caught at this angle first, which is why the full-world checks used it too.
 		cam.global_position = Vector3(193.5, 19.10, -1128.5)
