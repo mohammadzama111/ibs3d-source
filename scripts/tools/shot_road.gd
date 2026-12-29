@@ -186,6 +186,177 @@ func _ready() -> void :
 					(_g4 as GeometryInstance3D).visible = false
 					_c4 += 1
 			print("HIDE ", _n4, " nodes=", _c4)
+	# IBS_NORMALS=<mesh name>: is the mesh shaded flat or smooth? Counts positions that carry more
+	# than one normal (the flat-shading signature) and the angle between each vertex normal and its
+	# triangle's face normal. A hunch about "flat normals make the bands" is worth nothing unmeasured.
+	var _nrm: String = OS.get_environment("IBS_NORMALS")
+	if _nrm != "":
+		var _nl: Array = []
+		_gi_collect(self, _nl)
+		for _g5 in _nl:
+			var _mi5: = _g5 as MeshInstance3D
+			if String(_mi5.name) != _nrm or _mi5.mesh == null:
+				continue
+			var _a5: Array = _mi5.mesh.surface_get_arrays(0)
+			var _vp: PackedVector3Array = _a5[Mesh.ARRAY_VERTEX]
+			var _vn: PackedVector3Array = _a5[Mesh.ARRAY_NORMAL]
+			var _idx: PackedInt32Array = _a5[Mesh.ARRAY_INDEX]
+			var _byp: Dictionary = {}
+			for _i5 in range(_vp.size()):
+				var _k5: String = "%.3f_%.3f_%.3f" % [_vp[_i5].x, _vp[_i5].y, _vp[_i5].z]
+				byp_append(_byp, _k5, _vn[_i5])
+			var _dup: int = 0
+			for _k6 in _byp:
+				if (_byp[_k6] as Array).size() > 1:
+					_dup += 1
+			var _ang: float = 0.0
+			var _tri: int = 0
+			var _i6: int = 0
+			while _i6 + 2 < _idx.size():
+				var _p0: Vector3 = _vp[_idx[_i6]]
+				var _p1: Vector3 = _vp[_idx[_i6 + 1]]
+				var _p2: Vector3 = _vp[_idx[_i6 + 2]]
+				var _fn: Vector3 = (_p1 - _p0).cross(_p2 - _p0)
+				if _fn.length() > 0.000001:
+					_fn = _fn.normalized()
+					for _j6 in range(3):
+						_ang += rad_to_deg(_fn.angle_to(_vn[_idx[_i6 + _j6]]))
+					_tri += 1
+				_i6 += 3
+			print("NORMALS %s verts=%d tris=%d dup_positions=%d mean_vert_vs_face_deg=%.2f" % [
+				_nrm, _vp.size(), _tri, _dup, (_ang / maxf(1.0, float(_tri * 3)))])
+	# IBS_GREENH: the check the last report owed. For every sampled vertex colour: is the green on
+	# crests or in hollows? curvature = height minus the 4-neighbour average at 3 m (positive = crest),
+	# and relh = height minus the 30 m neighbourhood average (large-scale: is the patch up or down).
+	var _gh: String = OS.get_environment("IBS_GREENH")
+	if _gh != "":
+		var _x0: float = -420.0
+		var _x1: float = 420.0
+		var _z0: float = -2450.0
+		var _z1: float = -1450.0
+		var _st5: float = 6.0
+		var _gn: Array = []
+		var _tn: Array = []
+		var _gy: float = 0.0
+		var _ty: float = 0.0
+		var _gc: float = 0.0
+		var _tc: float = 0.0
+		var _gh2: float = 0.0
+		var _th: float = 0.0
+		var _crest_g: int = 0
+		var _crest_t: int = 0
+		var _holl_g: int = 0
+		var _holl_t: int = 0
+		var _gv: Array = []
+		var _x: float = _x0
+		while _x <= _x1:
+			var _z: float = _z0
+			while _z <= _z1:
+				var _h: float = WorldLayout.mountain_height(_x, _z)
+				var _c: Color = _wb._mountain_tone(Vector3(_x, _h, _z))
+				var _green: bool = _c.g > _c.r + 0.015
+				var _hn: float = (WorldLayout.mountain_height(_x + 3.0, _z) + WorldLayout.mountain_height(_x - 3.0, _z)
+					+ WorldLayout.mountain_height(_x, _z + 3.0) + WorldLayout.mountain_height(_x, _z - 3.0)) * 0.25
+				var _curv: float = _h - _hn
+				var _h30: float = (WorldLayout.mountain_height(_x + 30.0, _z) + WorldLayout.mountain_height(_x - 30.0, _z)
+					+ WorldLayout.mountain_height(_x, _z + 30.0) + WorldLayout.mountain_height(_x, _z - 30.0)) * 0.25
+				var _relh: float = _h - _h30
+				if _green:
+					_gn.append(_curv)
+					_gy += _h
+					_gc += _curv
+					_gh2 += _relh
+					if _curv > 0.6: _crest_g += 1
+					if _curv < -0.6: _holl_g += 1
+					_gv.append(_c.g - _c.r)
+				else:
+					_tn.append(_curv)
+					_ty += _h
+					_tc += _curv
+					_th += _relh
+					if _curv > 0.6: _crest_t += 1
+					if _curv < -0.6: _holl_t += 1
+				_z += _st5
+			_x += _st5
+		var _ng: int = _gn.size()
+		var _nt: int = _tn.size()
+		print("GREENH samples green=%d tan=%d green_share=%.3f" % [_ng, _nt, float(_ng) / maxf(1.0, float(_ng + _nt))])
+		print("GREENH green: mean_y=%.1f mean_curv=%.3f mean_relh30=%.2f crest%%=%.1f hollow%%=%.1f" % [
+			_gy / maxf(1.0, float(_ng)), _gc / maxf(1.0, float(_ng)), _gh2 / maxf(1.0, float(_ng)),
+			100.0 * float(_crest_g) / maxf(1.0, float(_ng)), 100.0 * float(_holl_g) / maxf(1.0, float(_ng))])
+		print("GREENH tan:   mean_y=%.1f mean_curv=%.3f mean_relh30=%.2f crest%%=%.1f hollow%%=%.1f" % [
+			_ty / maxf(1.0, float(_nt)), _tc / maxf(1.0, float(_nt)), _th / maxf(1.0, float(_nt)),
+			100.0 * float(_crest_t) / maxf(1.0, float(_nt)), 100.0 * float(_holl_t) / maxf(1.0, float(_nt))])
+		# curvature at 12 m and 24 m: the 3 m term came out at +-0.01 m, so conc=clamp((hn-hc)/2.5) is
+		# ~0 everywhere and the hollow darkening never fired. Measure the scale the bowls really are.
+		for _sc in [12.0, 24.0]:
+			var _cs: Array = []
+			var _xs: float = _x0
+			while _xs <= _x1:
+				var _zs: float = _z0
+				while _zs <= _z1:
+					var _hs: float = WorldLayout.mountain_height(_xs, _zs)
+					var _hn2: float = (WorldLayout.mountain_height(_xs + _sc, _zs) + WorldLayout.mountain_height(_xs - _sc, _zs)
+						+ WorldLayout.mountain_height(_xs, _zs + _sc) + WorldLayout.mountain_height(_xs, _zs - _sc)) * 0.25
+					_cs.append(_hs - _hn2)
+					_zs += 12.0
+				_xs += 12.0
+			_cs.sort()
+			var _ncs: int = _cs.size()
+			print("GREENH curv@%.0fm p05=%.2f p25=%.2f p50=%.2f p75=%.2f p95=%.2f" % [_sc,
+				_cs[int(0.05 * (_ncs - 1))], _cs[int(0.25 * (_ncs - 1))], _cs[int(0.5 * (_ncs - 1))],
+				_cs[int(0.75 * (_ncs - 1))], _cs[int(0.95 * (_ncs - 1))]])
+		# the tone the mesh actually carries, sampled on the same grid: this is what the frame can show
+		var _tv: Array = []
+		var _xs3: float = _x0
+		while _xs3 <= _x1:
+			var _zs3: float = _z0
+			while _zs3 <= _z1:
+				_tv.append(_wb._mountain_tone(Vector3(_xs3, WorldLayout.mountain_height(_xs3, _zs3), _zs3)).v)
+				_zs3 += 12.0
+			_xs3 += 12.0
+		_tv.sort()
+		var _ntv: int = _tv.size()
+		print("GREENH tone p05=%.4f p25=%.4f p50=%.4f p75=%.4f p95=%.4f" % [_tv[int(0.05*(_ntv-1))], _tv[int(0.25*(_ntv-1))], _tv[int(0.5*(_ntv-1))], _tv[int(0.75*(_ntv-1))], _tv[int(0.95*(_ntv-1))]])
+		# the noise fields' real range: FastNoiseLite does not span 0..1, and a smoothstep written for
+		# 0.30..0.70 against a field that actually lives in 0.42..0.58 flattens every patch into one tone.
+		var _f4: Array = []
+		var _f5: Array = []
+		var _xs2: float = _x0
+		while _xs2 <= _x1:
+			var _zs2: float = _z0
+			while _zs2 <= _z1:
+				_f4.append(_wb._mtn_n4.get_noise_2d(_xs2, _zs2) * 0.5 + 0.5)
+				_f5.append(_wb._mtn_n5.get_noise_2d(_xs2, _zs2) * 0.5 + 0.5)
+				_zs2 += 20.0
+			_xs2 += 20.0
+		_f4.sort()
+		_f5.sort()
+		var _n4s: int = _f4.size()
+		print("GREENH n4 p05=%.3f p25=%.3f p50=%.3f p75=%.3f p95=%.3f" % [_f4[int(0.05*(_n4s-1))], _f4[int(0.25*(_n4s-1))], _f4[int(0.5*(_n4s-1))], _f4[int(0.75*(_n4s-1))], _f4[int(0.95*(_n4s-1))]])
+		print("GREENH n5 p05=%.3f p25=%.3f p50=%.3f p75=%.3f p95=%.3f" % [_f5[int(0.05*(_n4s-1))], _f5[int(0.25*(_n4s-1))], _f5[int(0.5*(_n4s-1))], _f5[int(0.75*(_n4s-1))], _f5[int(0.95*(_n4s-1))]])
+		# band period: walk one column up the hill and count how often the tone crosses its own 30 m
+		# average. Rows of a 6 m grid give a period near 12 m; a noise field gives its own wavelength.
+		var _col: Array = []
+		var _zc: float = _z0
+		while _zc <= _z1:
+			_col.append(_wb._mountain_tone(Vector3(200.0, WorldLayout.mountain_height(200.0, _zc), _zc)).v)
+			_zc += 3.0
+		var _cross_n: int = 0
+		for _i9 in range(10, _col.size() - 10):
+			var _avg: float = 0.0
+			for _j9 in range(_i9 - 10, _i9 + 10):
+				_avg += _col[_j9]
+			_avg /= 20.0
+			var _d0: float = _col[_i9 - 1] - _avg
+			var _d1: float = _col[_i9] - _avg
+			if (_d0 < 0.0 and _d1 >= 0.0) or (_d0 > 0.0 and _d1 <= 0.0):
+				_cross_n += 1
+		var _span_m: float = (_col.size() - 20) * 3.0
+		print("GREENH band crossings=%d over %.0f m -> period=%.1f m" % [_cross_n, _span_m, (2.0 * _span_m) / maxf(1.0, float(_cross_n))])
+		if _ng > 0:
+			_gv.sort()
+			print("GREENH green g-r: p05=%.3f p50=%.3f p95=%.3f" % [_gv[int(0.05 * (_ng - 1))], _gv[int(0.5 * (_ng - 1))], _gv[int(0.95 * (_ng - 1))]])
 	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
 	# to the one mesh that owns it by bisection instead of by guessing.
 	var _only: String = OS.get_environment("IBS_ONLY")
@@ -511,6 +682,12 @@ func _tree_collect(n: Node, out: Array, depth: int) -> void :
 		print("TREE %s%s [MultiMesh] instances=%d" % [" ".repeat(depth), n.name, (n as MultiMeshInstance3D).multimesh.instance_count if (n as MultiMeshInstance3D).multimesh != null else 0])
 	for c in n.get_children():
 		_tree_collect(c, out, depth + 1)
+
+
+func byp_append(d: Dictionary, k: String, n: Vector3) -> void :
+	if not d.has(k):
+		d[k] = []
+	(d[k] as Array).append(n)
 
 
 func _gi_collect(n: Node, out: Array) -> void :

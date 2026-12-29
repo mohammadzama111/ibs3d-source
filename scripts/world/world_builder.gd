@@ -2047,7 +2047,7 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 		# band, i.e. one tone.
 		_mtn_n4 = FastNoiseLite.new()
 		_mtn_n4.seed = 1517
-		_mtn_n4.frequency = 0.035
+		_mtn_n4.frequency = 0.014
 		_mtn_n4.fractal_octaves = 3
 		# 0.019 (a ~52 m wavelength) put one bright lobe over the whole visible stretch, so changing
 		# the dark end of the swing moved P5 by nothing. 0.035 puts 2-4 patches inside the view.
@@ -2100,14 +2100,32 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# Shrub mottling is the thing that makes dry ground read as ground, and it has to be its OWN
 	# field: the ground-patch fields sit at 0.6-0.9 on this hill, so driving green from them produced
 	# 41 changed pixels out of 230400 - i.e. nothing.
-	var green_w: float = smoothstep(0.46, 0.72, n3) * 0.78 + smoothstep(0.75, 0.40, h) * 0.25
-	c = c.lerp(green, clampf(green_w, 0.0, 0.9))
+	# 3 m neighbours gave a curvature of +-0.01 m, so conc = clamp((hn-hc)/2.5) was ~0 at every
+	# vertex and the hollow darkening never fired at all - measured, that is why P5 stayed at 83.
+	# At 12 m the same terrain measures p05 -0.91 / p95 +0.96, and at 24 m p05 -3.06 / p95 +3.22.
+	var hc: float = v.y
+	var hn: float = (WorldLayout.mountain_height(v.x + 12.0, v.z) + WorldLayout.mountain_height(v.x - 12.0, v.z)
+		+ WorldLayout.mountain_height(v.x, v.z + 12.0) + WorldLayout.mountain_height(v.x, v.z - 12.0)) * 0.25
+	var conc: float = clampf((hn - hc) / 1.6, 0.0, 1.0)
+	var hn24: float = (WorldLayout.mountain_height(v.x + 24.0, v.z) + WorldLayout.mountain_height(v.x - 24.0, v.z)
+		+ WorldLayout.mountain_height(v.x, v.z + 24.0) + WorldLayout.mountain_height(v.x, v.z - 24.0)) * 0.25
+	var conc12: float = clampf((hn24 - hc) / 3.2, 0.0, 1.0)
+	var n5: float = _mtn_n5.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	# n3 is a 3 m field and the terrain grid is 12.7 x 14.5 m, so the old green weight was sampled
+	# below its own Nyquist limit: every vertex drew a random green or straw, and the hill read as
+	# speckle with stripes. Measured: the frame's bands repeat at 25.5 m, which is the 0.035 patch
+	# field (28.6 m wavelength, 2.2 samples per cycle) - aliasing, not flat normals and not the grid.
+	# So green now comes from two things the mesh can actually carry: low ground, and a real dip.
+	var green_w: float = smoothstep(0.85, 0.45, h) * (0.34 + 0.42 * smoothstep(0.35, 0.70, n5))
+	c = c.lerp(green, clampf(green_w + conc12 * 0.46, 0.0, 0.90))
 	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
 	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
 	# there is grass and earth, not bare rock.
 	var stone_w: float = 0.75 * (1.0 - 0.92 * clampf(road_near, 0.0, 1.0))
 	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * stone_w)
 	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
+	# hollows darken after the colour mix, so the green in a dip is a dark green, not a bright one
+	c = c.darkened(conc * 0.34)
 	# the low ground sits in its own shade: a cheap height darkening, no AO pass and no extra
 	# triangles, which is what a 3 GB phone can afford
 	c = c.darkened(smoothstep(0.75, 0.40, h) * 0.20)
@@ -2123,14 +2141,10 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# Hollows: a vertex BELOW the average of its four neighbours is a dip, and a dip is darker -
 	# water collects there and the sun cannot reach into it. This is the cheap AO a phone can afford
 	# and it is what drops P5 without brightening anything else.
-	var hc: float = v.y
-	var hn: float = (WorldLayout.mountain_height(v.x + 3.0, v.z) + WorldLayout.mountain_height(v.x - 3.0, v.z)
-		+ WorldLayout.mountain_height(v.x, v.z + 3.0) + WorldLayout.mountain_height(v.x, v.z - 3.0)) * 0.25
-	var conc: float = clampf((hn - hc) / 2.5, 0.0, 1.0)
-	c = c.darkened(conc * 0.30)
 	var n4: float = _mtn_n4.get_noise_2d(v.x, v.z) * 0.5 + 0.5
-	var n5: float = _mtn_n5.get_noise_2d(v.x, v.z) * 0.5 + 0.5
 	n4 = clampf(n4 * 0.55 + n5 * 0.45, 0.0, 1.0)
+	# the 12.7 m grid can only carry wavelengths above ~26 m, so a patch field must sit under that
+	# or it draws stripes. n4 moved 0.035 -> 0.014 (71 m); n5 stays 0.021 (48 m).
 	# 0.86..1.16 measured only 21 -> 23 L of spread across the whole hill; the target is ~40, so the
 	# swing goes to 0.72..1.24 and the patch edge gets a smoothstep so the blobs have soft edges
 	# instead of hard discs.
