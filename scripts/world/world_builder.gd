@@ -29,6 +29,8 @@ var _lamp_head_st: SurfaceTool = null
 var _lamp_lens_st: SurfaceTool = null
 # 0 turns the crest break-up off, for an A/B against the straight skyline it replaced
 var _crest_amp: float = 1.0
+# How far each bench steps the face back. IBS_BENCH=0 gives the un-benched face for an A/B.
+var _bench_amp: float = 1.0
 var _joint_st: SurfaceTool = null
 var _pave_st: SurfaceTool = null
 var _pave_patch_st: SurfaceTool = null
@@ -7936,6 +7938,9 @@ func _vn(s: float, salt: int) -> float :
 
 
 func _ghat_rock_cut() -> void :
+	var bench_env: String = OS.get_environment("IBS_BENCH")
+	if bench_env != "":
+		_bench_amp = float(bench_env)
 	var crest_env: String = OS.get_environment("IBS_CREST")
 	if crest_env != "":
 		_crest_amp = float(crest_env)
@@ -8147,6 +8152,16 @@ func _ghat_rock_cut() -> void :
 					var disp: = _cut_disp(sl, ff)
 					disp += 0.05 * (fmod(ledge * 6.0, 1.0) - 0.5)
 					var off: = 0.03 + hh * 0.17 * ff - 0.20 * float(ledge_band) + disp
+					# BENCHES: a cut face is worked in steps, not cut in one plane. Two benches, at a
+					# third and two thirds of the height, each stepping the face back so the section
+					# above stands behind the one below. Without them the face is one continuous
+					# leaning plane however much noise is on it.
+					var bench_n: int = 0
+					if ff > 0.34:
+						bench_n += 1
+					if ff > 0.67:
+						bench_n += 1
+					off -= float(bench_n) * 0.95 * _bench_amp
 					# CREST: against the sky the face ended on a straight line, which is the loudest
 					# "this is a modelled panel" signal from any distance. A real cut breaks up in
 					# two ways at once - the skyline height jumps at the 1-3 m scale, and the face
