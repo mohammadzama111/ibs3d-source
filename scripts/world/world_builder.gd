@@ -2142,6 +2142,11 @@ func _build_roads() -> void :
 
 			if OS.get_environment("IBS_NOTSH") == "":
 				_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
+			# every road gets the same edge treatment: fill where the ground falls away, cut where it
+			# rises. A highway across a valley has the same floating edge as the ghat road.
+			var kind_here: String = String(road["kind"])
+			if kind_here != "mountain":
+				_road_fill_skirt(skirt_st, samples, float(road["width"]) * 0.5, kind_here)
 			# tyre tracks: two per lane, offset a quarter of the width from the centre line, 0.62 m
 			# wide and 4 mm above the asphalt so they never fight it
 			# tyre wear is baked into the asphalt columns above (mat_asphalt vertex colours); the old
@@ -2159,7 +2164,7 @@ func _build_roads() -> void :
 				# the one marking Indian hill roads mostly do not have.
 				_edge_lines(mark_st, samples, float(road["width"]) * 0.5)
 				# the ghat road hangs over its own hillside: fill the downhill edge
-				_road_fill_skirt(skirt_st, samples, float(road["width"]) * 0.5)
+				_road_fill_skirt(skirt_st, samples, float(road["width"]) * 0.5, "mountain")
 			var kind: = String(road["kind"])
 			# A village road is concrete slabs laid end to end, not a poured ribbon: a mitti patti
 			# each side instead of a kerb, and a joint across it every 3 m. Without them 9 m of
@@ -2247,7 +2252,7 @@ func _build_roads() -> void :
 		_finish_surface(skirt_st, fill_mat, "GhatRoadFill")
 
 
-func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
+func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind: String = "") -> void :
 	# A wide flat road on a hillside that drops about 1 m every 3 m hangs in the air at its downhill
 	# edge. Measured on the ghat: the road's own centre sits a constant 0.25 m above the terrain, but
 	# its edge is 2.4 to 6.3 m above the ground because the hill falls away under a flat 10-14 m
@@ -2270,6 +2275,37 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> vo
 			var g1: float = WorldLayout.mountain_height(e1.x, e1.z)
 			var drop0: float = p0.y - g0
 			var drop1: float = p1.y - g1
+			if drop0 < -0.20 or drop1 < -0.20:
+				# ground ABOVE the edge: this side is a cut, not a fill. On the ghat the uphill side
+				# is already the rock cut face (its own wall), so a soil slope there would fight it.
+				if kind == "mountain":
+					continue
+				var edge_yc: float = p0.y + 0.02
+				var prevc: Vector3 = Vector3(e0.x, edge_yc, e0.z)
+				var dc: float = 0.0
+				while dc < 14.0:
+					dc += 1.2
+					var qc: Vector3 = p0 + lf * ((hw + dc) * sgn)
+					var gtc: float = WorldLayout.mountain_height(qc.x, qc.z)
+					# 1:2 cut: one metre up for every two metres back, never above the ground
+					var ysc: float = minf(gtc + 0.02, edge_yc + dc / 2.0)
+					var curc: Vector3 = Vector3(qc.x, ysc, qc.z)
+					for v in [prevc, curc]:
+						st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
+						st.set_color(_ground_tone_at(v.x, v.z))
+						st.add_vertex(v)
+					prevc = curc
+					if ysc >= gtc - 0.05:
+						break
+				# a short bench where the cut meets the hill, so the top is not a razor corner
+				var qb: Vector3 = p0 + lf * ((hw + dc + 1.2) * sgn)
+				var gb: float = WorldLayout.mountain_height(qb.x, qb.z)
+				var lastc: Vector3 = Vector3(qb.x, gb + 0.02, qb.z)
+				for v in [prevc, lastc]:
+					st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
+					st.set_color(_ground_tone_at(v.x, v.z))
+					st.add_vertex(v)
+				continue
 			if maxf(drop0, drop1) < 0.25:
 				continue
 			# March outward in short steps instead of one long quad: at every station the surface is
