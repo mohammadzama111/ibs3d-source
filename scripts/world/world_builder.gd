@@ -1302,6 +1302,11 @@ func _build_environment() -> void :
 		sky_mat.ground_bottom_color = Color(0, 1, 0)
 		sky_mat.ground_horizon_color = Color(0, 1, 0)
 		print("SKYGND green")
+	# IBS_SKYGND: paint the sky's GROUND hemisphere green - anything that turns green is not world
+	# geometry, it is the sky showing through a gap.
+	if OS.get_environment("IBS_SKYGND") != "":
+		sky_mat.ground_bottom_color = Color(0, 1, 0)
+		sky_mat.ground_horizon_color = Color(0, 1, 0)
 	sky.sky_material = sky_mat
 	env.sky = sky
 	sky_material = sky_mat
@@ -1329,6 +1334,16 @@ func _build_environment() -> void :
 			env.ambient_light_energy = 1.0
 		else:
 			env.ambient_light_energy = float(ae) if ae.is_valid_float() else 0.55
+	# IBS_AMBC: ambient from a COLOUR at this energy (the only lever that moves the fill - see above).
+	var _ambc: String = OS.get_environment("IBS_AMBC")
+	if _ambc != "":
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_energy = float(_ambc)
+	# IBS_AMBSKY: keep the sky as the source and scale its contribution (measured: inert).
+	var _ambs: String = OS.get_environment("IBS_AMBSKY")
+	if _ambs != "":
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_sky_contribution = float(_ambs)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.78
 	env.fog_enabled = bool(quality.get("fog", true))
@@ -1373,6 +1388,14 @@ func _build_environment() -> void :
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-54, -35, 0)
+	# IBS_SUNAZ: turn the sun round (a wall's shadow on the road proves the shadow works).
+	var _saz: String = OS.get_environment("IBS_SUNAZ")
+	if _saz != "":
+		sun.rotation_degrees = Vector3( - 54.0, float(_saz), 0.0)
+		print("SUNAZ ", _saz)
+	# IBS_NOSHADOW: the rig's old name for "shadows off"; keep both spellings working.
+	if OS.get_environment("IBS_NOSHADOW") != "":
+		sun.shadow_enabled = false
 	sun.light_energy = 0.82
 	sun.light_color = Color("#fff3e0")
 	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == ""
