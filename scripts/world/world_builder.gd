@@ -8137,13 +8137,13 @@ func _ghat_rock_cut() -> void :
 				_quad_out(lip_st, top0, top1, edge1, edge0, Vector3.UP, ct)
 				_quad_out(lip_st, edge0, edge1, bot1, bot0, outn, cf)
 				lip_quads += 2
-		if _malba_on and i % 2 == 0:
-			for k in range(2):
-				var rn: float = _vn2(s0 + float(k) * 3.7, 9.5, 91)
-				var rr: float = 0.26 + 0.52 * rn
-				var cpos: Vector3 = b0 + d * ((float(k) - 0.5) * 3.2 + 1.1 * (rn - 0.5))
-				cpos += outn * (0.42 + 0.62 * rn)
-				cpos.y += rr * 0.40
+		if _malba_on:
+			for k in range(3):
+				var rn: float = _vn2(s0 + float(k) * 2.9, 9.5, 91)
+				var rr: float = 0.16 + 0.40 * rn
+				var cpos: Vector3 = b0 + d * ((float(k) - 1.0) * 1.9 + 1.0 * (rn - 0.5))
+				cpos += outn * (0.30 + 0.70 * rn)
+				cpos.y += rr * 0.10
 				var bb: Basis = Basis(Vector3.UP, rn * 6.283) * Basis(Vector3.RIGHT, 0.28 * (rn - 0.5))
 				_box_mesh(rub_st, cpos, Vector3(rr * 1.35, rr * 0.80, rr * 1.10), bb)
 				rub_n += 1
