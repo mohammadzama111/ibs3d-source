@@ -71,6 +71,20 @@ func _ready() -> void :
 	if OS.get_environment("IBS_TREE") != "":
 		var _walk: Array = []
 		_tree_collect(self, _walk, 0)
+	# IBS_PAINTALL: paint EVERY mesh with a unique colour and print the legend. Then a pixel read from
+	# the frame names the mesh at that pixel - no raycast, no physics collider, no guessing a box.
+	if OS.get_environment("IBS_PAINTALL") != "":
+		var _pa3: Array = []
+		_gi_collect(self, _pa3)
+		for _i3 in range(_pa3.size()):
+			var _nm3: String = String((_pa3[_i3] as Node).name)
+			var _c3: Color = Color.from_hsv(fmod(float(_i3) * 0.137, 1.0), 1.0, 1.0)
+			var _m3: StandardMaterial3D = StandardMaterial3D.new()
+			_m3.albedo_color = _c3
+			_m3.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_m3.cull_mode = BaseMaterial3D.CULL_DISABLED
+			(_pa3[_i3] as GeometryInstance3D).material_override = _m3
+			print("PAL %d %s %d %d %d" % [_i3, _nm3, int(_c3.r * 255.0), int(_c3.g * 255.0), int(_c3.b * 255.0)])
 	# IBS_PAINT2=<name1,name2,...>: paint several meshes at once, each a different flat colour, and
 	# print the legend. One render then names every mystery surface instead of one render per mesh.
 	var _pn2: String = OS.get_environment("IBS_PAINT2")

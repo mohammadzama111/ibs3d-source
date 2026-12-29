@@ -1064,7 +1064,12 @@ func _apply_terrain_texture(m: StandardMaterial3D) -> void :
 			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.95))
 	img.generate_mipmaps()
 	m.albedo_texture = ImageTexture.create_from_image(img)
-	m.uv1_scale = Vector3(6.0, 6.0, 6.0)
+	# TRIPLANAR. The mountain mesh is built straight from arrays with normals and colours but no UV
+	# array, so uv1_scale on its own did nothing at all and the whole slope rendered as flat plastic -
+	# measured on the frame: the hill 20 m from the road and the hill 400 m away were the same flat
+	# olive, which is a material fault, not a distance one. Triplanar needs no UVs.
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.40, 0.40, 0.40)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
