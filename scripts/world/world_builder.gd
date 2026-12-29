@@ -8752,15 +8752,19 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# arm: shorter than the pole is tall, and it DROOPS - a real arm leaves the pole, runs out and
 	# then curves down to the head. The old arm was a straight horizontal bar 2.3 m out, which is why
 	# the silhouette was a bare T. Total reach 1.75 m, and each segment steps down.
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.42, -0.40), Vector3(0.19, 0.19, 0.80), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.34, -1.10), Vector3(0.16, 0.16, 0.72), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.16, -1.62), Vector3(0.15, 0.15, 0.50), b)
-	# the dark underside plate: the mouth the light comes out of. Without it the head is a solid box
-	# and reads as a lump on the arm rather than as a lamp.
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 6.92, -1.90), Vector3(0.80, 0.07, 0.95), b)
+	# The close frame showed the arm as three separate bars with SKY visible between them and the head
+	# floating below the arm end: the segments only just touched, so from any angle that is not exactly
+	# side-on the lamp read as a broken ladder. Every piece now overlaps its neighbour by 15-20 cm, so
+	# there is no gap to see through at any angle.
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.45, -0.35), Vector3(0.19, 0.19, 0.90), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.30, -1.00), Vector3(0.17, 0.17, 0.80), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.12, -1.55), Vector3(0.16, 0.16, 0.60), b)
+	# the dark underside plate: the mouth the light comes out of, and it overlaps the head so the two
+	# read as one housing instead of a bar and a shadow under it
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 6.80, -1.95), Vector3(0.75, 0.06, 0.90), b)
 	# 0.95 m wide, not 0.52: at 30-40 m a 0.5 m head is 2 px, and a lamp head that is 2 px is not a
 	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.02, -1.90), Vector3(0.95, 0.24, 1.10), b)
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.98, -1.95), Vector3(0.95, 0.26, 1.10), b)
 
 
 
