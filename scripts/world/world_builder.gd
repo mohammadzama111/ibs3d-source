@@ -173,6 +173,43 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.6;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
+	// the same haze as the terrain, from the same numbers: a far rock left sharp against a hazy
+	// hill reads backwards, so every surface at distance gets one haze
+	float hz_d = length(wpos - CAMERA_POSITION_WORLD);
+	float hz_t = pow(clamp((hz_d - 120.0) / 580.0, 0.0, 1.0), 1.4);
+	ALBEDO = mix(ALBEDO, vec3(0.624, 0.722, 0.804), hz_t);
+	EMISSION = vec3(0.624, 0.722, 0.804) * (hz_t * 0.55);
+}
+"""
+
+# Haze has to live in the shader: the depth fog in this renderer is inert (measured on/off, 8 px of
+# difference on a 640x360 frame), and the far hill cannot stay sharp while the sky behind it is pale.
+# Same colour, same distances, same curve as the fog would have had, so terrain and rock agree.
+const TERRAIN_SHADER: String = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+uniform vec3 haze_color : source_color = vec3(0.624, 0.722, 0.804);
+uniform float haze_begin = 120.0;
+uniform float haze_end = 700.0;
+uniform float haze_curve = 1.4;
+uniform float haze_emit = 0.55;
+uniform float haze_on = 1.0;
+
+varying vec3 vwpos;
+
+void vertex() {
+	vwpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.12;
+	float d = length(vwpos - CAMERA_POSITION_WORLD);
+	float t = pow(clamp((d - haze_begin) / max(haze_end - haze_begin, 1.0), 0.0, 1.0), haze_curve) * haze_on;
+	ALBEDO = mix(ALBEDO, haze_color, t);
+	EMISSION = haze_color * (t * haze_emit);
 }
 """
 
@@ -2300,6 +2337,11 @@ func _build_mountain() -> void :
 	var mesh2: = ArrayMesh.new()
 	mesh2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr_n)
 	mesh = mesh2
+	var haze_off: bool = OS.get_environment("IBS_HAZE") == "0"
+	var tmat_sh: = ShaderMaterial.new()
+	tmat_sh.shader = Shader.new()
+	tmat_sh.shader.code = TERRAIN_SHADER
+	tmat_sh.set_shader_parameter("haze_on", 0.0 if haze_off else 1.0)
 	var mat: = StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.95
@@ -2310,7 +2352,12 @@ func _build_mountain() -> void :
 	# grid winding left the faces invisible from above; drawing both sides keeps the terrain solid
 	# from any angle and leaves the generated (upward) normals in charge of the lighting.
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.surface_set_material(0, mat)
+	# MEASURED, not shipped: with the shader the far hill dropped P50 74 -> 31 (P5 67 -> 17) against
+	# an unchanged sky of L 121, so the shader path loses the lighting the StandardMaterial3D had.
+	# Haze is the right idea and the wrong implementation so far, so the standard material stays until
+	# the lighting difference is found. IBS_HAZE=1 turns the shader on for that investigation.
+	var use_shader: bool = OS.get_environment("IBS_HAZE") == "1"
+	mesh.surface_set_material(0, tmat_sh if use_shader else mat)
 	var mi: = MeshInstance3D.new()
 	mi.name = "MountainTerrain"
 	mi.mesh = mesh
