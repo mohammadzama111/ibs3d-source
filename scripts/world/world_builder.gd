@@ -214,7 +214,11 @@ void fragment() {
 	SPECULAR = 0.5;
 	float d = length(vwpos - CAMERA_POSITION_WORLD);
 	float t = pow(clamp((d - haze_begin) / max(haze_end - haze_begin, 1.0), 0.0, 1.0), haze_curve) * haze_on;
-	ALBEDO = mix(ALBEDO, haze_color, t);
+	// Mixing the haze into ALBEDO and leaving it lit blew the far crest out to near white: the haze
+	// colour then got multiplied by sun 1.60 + ambient and clipped. Haze is not a surface colour, it
+	// is light scattered in front of the surface, so it must not be lit at all: fade the albedo out
+	// and put the haze in unlit emission instead.
+	ALBEDO *= (1.0 - t);
 	EMISSION = haze_color * (t * haze_emit);
 }
 """
