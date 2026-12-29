@@ -56,6 +56,11 @@ func _ready() -> void :
 	_wb._build_roads()
 	if OS.get_environment("IBS_NODELIST") != "":
 		_nl_dump()
+	# IBS_PROPS=1: also build the mountain props - the rock cut face lives there, and without it the
+	# frame showed the terrain's raw 11 m step with no wall in front of it, which is not the game.
+	if OS.get_environment("IBS_PROPS") != "":
+		_wb._build_mountain_props()
+		print("PROPS built")
 	# IBS_STATS=<node>: triangle count, total area, degenerate count and open (boundary) edges for
 	# one mesh. A mesh that "is there but invisible" is either empty, or made of slivers, or open.
 	var _stn: String = OS.get_environment("IBS_STATS")
@@ -380,7 +385,10 @@ func _nl_dump() -> void :
 			var _mmi: MultiMeshInstance3D = _gi
 			if _mmi.multimesh != null:
 				_inst = " instances=%d" % _mmi.multimesh.instance_count
-		print("NODE ", _cls, " ", String(_gi.get_path()), " aabb_size=", _ab.size, " aabb_pos=", _ab.position, " mat=", _matp, " albedo=", _albedo, _inst)
+		var _tris: int = 0
+		if _gi is MeshInstance3D and (_gi as MeshInstance3D).mesh != null:
+			_tris = (_gi as MeshInstance3D).mesh.get_faces().size() / 3
+		print("NODE ", _cls, " ", String(_gi.get_path()), " tris=", _tris, " aabb_size=", _ab.size, " mat=", _matp, " albedo=", _albedo, _inst)
 
 
 func _gi_collect(n: Node, out: Array) -> void :

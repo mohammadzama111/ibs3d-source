@@ -2259,7 +2259,12 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 	# had ZERO area - the fill was never a surface, only a dotted line. It is now built as a real
 	# grid: one outward profile per road station (resampled to the same point count), then quads
 	# stitched between consecutive stations, so every triangle has area by construction.
-	const NST: int = 11
+	# IBS_FILLNST: point count along the outward profile. 11 is smooth but expensive; the slope is
+	# a straight line on flat ground, so the number is measured, never assumed.
+	var NST: int = 11
+	var _nst_env: String = OS.get_environment("IBS_FILLNST")
+	if _nst_env != "":
+		NST = maxi(3, int(_nst_env))
 	var n: int = pts.size()
 	if n < 2:
 		return
