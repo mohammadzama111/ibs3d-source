@@ -130,6 +130,33 @@ func _ready() -> void :
 				print("WALLVS max_wall_y=%.2f at %s | terrain_there=%.2f" % [maxy, str(maxy_p), WorldLayout.mountain_height(maxy_p.x, maxy_p.z)])
 				print("WALLVS worst_over_terrain=%.2f m at %s | wall_y=%.2f terrain=%.2f" % [worst, str(worst_p), worst_p.y, worst_terr])
 
+	# Tile probe: a 4 x 4 m quad standing on the road, carrying the wall's own ShaderMaterial with
+	# UV 0..1 over exactly one tile. If the blocks are invisible here too, the tile is the problem;
+	# if they show here but not on the wall, the wall's UV or its displacement is the problem.
+	if OS.get_environment("IBS_TILEPROBE") == "1" and _wb.mat_rock_sh != null:
+		var qst: = SurfaceTool.new()
+		qst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var qc: Vector3 = Vector3(190.0, 19.6, -1122.0)
+		var qr: = Vector3(1, 0, 0)
+		var qu: = Vector3(0, 1, 0)
+		var hw2: float = 2.0
+		var corners2: Array = [
+			[qc - qr * hw2 - qu * hw2, Vector2(0, 1)],
+			[qc + qr * hw2 - qu * hw2, Vector2(1, 1)],
+			[qc + qr * hw2 + qu * hw2, Vector2(1, 0)],
+			[qc - qr * hw2 + qu * hw2, Vector2(0, 0)],
+		]
+		for tri in [[0, 1, 2], [0, 2, 3]]:
+			for k in tri:
+				qst.set_normal(Vector3(0, 0, 1))
+				qst.set_uv(corners2[k][1])
+				qst.add_vertex(corners2[k][0])
+		var qi: = MeshInstance3D.new()
+		qi.mesh = qst.commit()
+		qi.mesh.surface_set_material(0, _wb.mat_rock_sh)
+		add_child(qi)
+		print("TILEPROBE quad at ", qc, " with the wall material")
+
 	var cam: = Camera3D.new()
 	cam.fov = 68.0
 	add_child(cam)
