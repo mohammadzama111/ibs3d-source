@@ -40,6 +40,14 @@ func _ready() -> void :
 	_wb.root = self
 	_wb._make_materials()
 	var t0: int = Time.get_ticks_msec()
+	# IBS_TERRAIN=1 builds the real ground and mountain under the roads. Without it this scene is
+	# roads only, and a road cannot be judged against ground that is not there - the fill slope was
+	# being called "dark grey" when the terrain under it had never been built at all.
+	if OS.get_environment("IBS_TERRAIN") != "":
+		_wb._prepare_nature_tints()
+		_wb._build_ground()
+		_wb._build_mountain()
+		print("SHOTROAD terrain_ms=", Time.get_ticks_msec() - t0)
 	_wb._build_roads()
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
