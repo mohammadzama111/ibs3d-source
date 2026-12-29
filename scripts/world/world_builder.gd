@@ -2369,6 +2369,23 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	var dhz: float = WorldLayout.mountain_height(v.x, v.z + 1.5) - WorldLayout.mountain_height(v.x, v.z - 1.5)
 	var slope: float = clampf(sqrt(dhx * dhx + dhz * dhz) / 3.0, 0.0, 1.0)
 	c = c.darkened(slope * 0.22)
+	# Sunlight bleaches grass, it does not brighten it: a lit slope in the ghat is straw and tan with
+	# the green left in the shade. The model did the opposite - the brighter the vertex the more the
+	# green showed - which is what produced lime patches. Desaturate toward grey and warm toward tan
+	# as luminance rises, so the sunlit faces go khaki and the hollows stay olive.
+	var desat: float = 0.55
+	var dse: String = OS.get_environment("IBS_DESAT")
+	if dse != "":
+		desat = float(dse)
+	if desat > 0.0:
+		var lum: float = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+		var lit: float = clampf(smoothstep(0.17, 0.42, lum), 0.0, 1.0) * desat
+		# Pull the GREEN channel down toward the red/blue average instead of mixing toward a tan
+		# colour: mixing toward tan brightened the hill by 9 L and left the saturation slightly
+		# higher (measured 113.8 -> 122.5, sat 25.0 -> 27.7), which is the wrong direction twice.
+		var avg_rb: float = (c.r + c.b) * 0.5
+		c.g = lerpf(c.g, avg_rb * 1.02, lit * 0.60)
+		c = c.darkened(lit * 0.02)
 	# big patches: a +/-18% tone swing at 20-60 m, which is what gives the slope its large-scale
 	# variation without touching the grain or adding a texture fetch
 	# Hollows: a vertex BELOW the average of its four neighbours is a dip, and a dip is darker -
