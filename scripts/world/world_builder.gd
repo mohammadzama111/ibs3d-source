@@ -2128,61 +2128,62 @@ func _wind_pair() -> void :
 
 
 func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
-	# Tyre wear baked into the asphalt itself. It used to be a separate ribbon 2-5 cm above the road,
-	# and a raised strip at a bike's eye level catches the sky: measured 34% LIGHTER than the asphalt
-	# it was supposed to darken. So the wear is vertex colour on the road's own columns - one mesh,
-	# one surface, no depth fight and no ridge. Columns are placed from the road's width, not from
-	# fixed numbers, so a narrower road gets its tracks in the right place.
-	var tracks: Array = []
-	for sgn in [ - 1.0, 1.0]:
-		tracks.append(sgn * hw * 0.55 - sgn * 0.42)
-		tracks.append(sgn * hw * 0.55 + sgn * 0.42)
-	# Columns at BOTH edges of every wear band, plus its centre. With only a centre column the quad
-	# that spans the middle of the lane interpolates dark-to-dark and the whole lane comes out one
-	# flat tone - the bands were there in the data and invisible on screen.
-	var offs: Array = [ - hw, hw]
-	for t in tracks:
-		offs.append(t - 0.5)
-		offs.append(t)
-		offs.append(t + 0.5)
+	# Tyre wear baked into the asphalt itself, as a lane pattern rather than a raised ribbon (the old
+	# 2 cm ribbon caught the sky and measured 34% LIGHTER than the road it was meant to darken).
+	#
+	# Two failures got it here, both measured on the frame:
+	#  1. A sparse column list with a different colour on each side of a slice lets the GPU
+	#     INTERPOLATE the tone across the whole slice, so a 0.38 m band smeared over metres. That is
+	#     why the wear was never visible as a track even when the colours were reaching the shader
+	#     (IBS_TRKBIG proved they were: tone 0.45 -> 26 L, 1.0 -> 44 L).
+	#  2. Absolute tones moved the whole road, not the feature: dropping the track tone to 0.54 took
+	#     the road mean from 40.9 to 25.7 and left it flat. Every tone here is therefore a MULTIPLIER
+	#     on the lane's base (1.0 = untouched asphalt), never an absolute value.
+	#
+	# So each slice is emitted with ONE tone on both its edges - the tone steps at the slice boundary
+	# instead of ramping, which makes a 0.45 m wheel path crisp with a handful of columns.
+	var lane_c: Array = [ - hw * 0.5, hw * 0.5]
+	var wp: float = 0.8        # wheel path offset from the lane centre (car track ~1.6 m)
+	var wp_h: float = 0.225    # half width of a wheel path (0.45 m of rubber)
+	var offs: Array = [ - hw, - hw + 0.5]
+	for lc in lane_c:
+		offs.append(float(lc) - 0.5)
+		offs.append(float(lc) - wp - wp_h)
+		offs.append(float(lc) - wp + wp_h)
+		offs.append(float(lc) + wp - wp_h)
+		offs.append(float(lc) + wp + wp_h)
+		offs.append(float(lc) + 0.5)
+	offs.append( - 0.15)
+	offs.append(0.15)
+	offs.append(hw - 0.5)
+	offs.append(hw)
 	offs.sort()
 	var cols: Array = []
-	var tones: Array = []
 	for o in offs:
+		if cols.size() > 0 and absf(float(o) - float(cols[cols.size() - 1])) < 0.02:
+			continue
 		cols.append(float(o))
-		var tone: = 1.0
-		# Tyre wear: one column at 0.85 was a 31 cm stripe that read as paint, not as use. Let the
-		# darkening reach across the neighbouring columns so it interpolates into a 1.5 m band.
-		for t in tracks:
-			var dtr: = absf(float(o) - float(t))
-			if dtr < 0.5:
-				tone = minf(tone, 0.68 - 0.18 * (1.0 - dtr / 0.5))
-		# IBS_TRKBIG: magnitude test only. Alternating 3.5 m bands at 0.45 and 1.0 (a 2.2x step) along
-		# the road, to find out whether a vertex-colour change reaches the screen at all. If std does
-		# not move with a 2x step, amplitude is not the problem - the colours are not being drawn.
-		if OS.get_environment("IBS_TRKBIG") != "":
-			tone = 0.45 if int((float(o) + hw) / 3.5) % 2 == 0 else 1.0
-		# the outside of a hill road is grimier and holds more grit than the middle
-		if absf(float(o)) > hw - 0.6 and OS.get_environment("IBS_TRKBIG") == "":
-			tone = minf(tone, 0.84)
-		tones.append(tone)
-	# A road is NOT uniform along its length: it is darker where oil and tyres have polished it,
-	# lighter where a repair patch was laid, and lighter again where dust and mitti have blown in
-	# from the verge. Measured on the frame, the whole road region had std 4.7 L against 29.6 L on
-	# the wall - a flat strip of one tone, which is what made the road look painted on. This is a
-	# LOW-FREQUENCY tone per station (tens of metres, not per triangle): raising the grain texture's
-	# contrast instead would have made the surface noisy, and real asphalt grain averages out at
-	# distance anyway. Seeded on world position, so every build is identical.
+	# tone for the slice centred on `mid`, relative to the lane base
+	var slice_tone: Callable = func(mid: float) -> float:
+		for lc in lane_c:
+			if absf(mid - (float(lc) - wp)) < wp_h + 0.06 or absf(mid - (float(lc) + wp)) < wp_h + 0.06:
+				return 0.85
+		if absf(mid) < 0.16:
+			return 0.75          # oil and grit collect on the centre line
+		if absf(mid) > hw - 0.55:
+			return 0.92          # blown-in mitti along the kerb
+		for lc in lane_c:
+			if absf(mid - float(lc)) < 0.55:
+				return 1.05      # between the wheel paths traffic is lighter: aggregate stays proud
+		return 1.0
+	# Low-frequency tone along the road: darker where oil and tyres have polished it, lighter where a
+	# repair was laid. Seeded on world position so every build is identical, and kept SMOOTH along the
+	# road (only the cross-road tone steps) so it reads as a stretch, not as banding.
 	var seg_tones: Array = []
 	for i in range(pts.size()):
 		var q: Vector3 = pts[i]
-		# Three wavelengths, not two: a 153 m wave is invisible inside the 60 m of road a rider
-		# actually sees, which is exactly why the first attempt at this moved std DOWN (4.7 -> 4.1)
-		# while only darkening the road. The 21 m component is the one the eye reads as "this
-		# stretch is a different colour from that one".
 		var w: float = sin(q.x * 0.30 + q.z * 0.13) * 0.42 + sin(q.x * 0.11 - q.z * 0.21 + 1.7) * 0.33 + sin(q.x * 0.013 - q.z * 0.029) * 0.25
 		var t_tone: float = 1.0 + w * 0.075
-		# an occasional repair patch: a 2-3 station block (14-21 m) laid a shade darker
 		var ph: int = int(absf(q.x * 3.7 + q.z * 1.9)) % 23
 		if ph == 0 or ph == 1 or ph == 2:
 			t_tone *= 0.86
@@ -2195,66 +2196,44 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 		if d.length() < 0.01:
 			continue
 		var n: = Vector3( - d.z, 0.0, d.x).normalized()
+		var s0: float = float(seg_tones[i])
+		var s1: float = float(seg_tones[mini(i + 1, seg_tones.size() - 1)])
 		for k in range(cols.size() - 1):
 			var o0: = clampf(float(cols[k]), - hw, hw)
 			var o1: = clampf(float(cols[k + 1]), - hw, hw)
 			if o1 - o0 < 0.02:
 				continue
+			var mid: float = (o0 + o1) * 0.5
+			var tone: float = float(slice_tone.call(mid))
+			# warm, dusty edge: same tone, browner - a grey band there reads as paint
+			var warm: bool = absf(mid) > hw - 0.55
 			var p0: = Vector3(a.x, a.y + y, a.z) + n * o0
 			var p1: = Vector3(a.x, a.y + y, a.z) + n * o1
 			var p2: = Vector3(b.x, b.y + y, b.z) + n * o1
 			var p3: = Vector3(b.x, b.y + y, b.z) + n * o0
-			var s0: float = float(seg_tones[i])
-			var s1: float = float(seg_tones[mini(i + 1, seg_tones.size() - 1)])
-			var t0: float = float(tones[k]) * s0
-			var t1b: float = float(tones[k + 1]) * s0
-			var tb2: float = float(tones[k + 1]) * s1
-			var tb3: float = float(tones[k]) * s1
-			# the outer 1.2 m of asphalt holds blown-in mitti: same tone, warmer - dust is brown,
-			# and a grey band there would read as a painted stripe instead of dirt.
-			var warm0: float = 1.0
-			var warm1: float = 1.0
-			if absf(float(cols[k])) > hw - 1.2:
-				warm0 = 1.0
-			if absf(float(cols[k + 1])) > hw - 1.2:
-				warm1 = 1.0
-			var c0: = Color(t0 * (1.10 if absf(float(cols[k])) > hw - 1.2 else 1.0), t0, t0 * (0.86 if absf(float(cols[k])) > hw - 1.2 else 1.0))
-			var c1: = Color(t1b * (1.10 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0), t1b, t1b * (0.86 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0))
+			var ca: = Color(tone * s0 * (1.10 if warm else 1.0), tone * s0, tone * s0 * (0.86 if warm else 1.0))
+			var cb: = Color(tone * s1 * (1.10 if warm else 1.0), tone * s1, tone * s1 * (0.86 if warm else 1.0))
 			_dbg_tracks_quads += 2
 			if OS.get_environment("IBS_BUILDERDBG") != "":
-				# green = the tyre-wear column mesh (_ribbon_tracks), the one that carries the grain
-				c0 = Color(0, 1, 0)
-				c1 = Color(0, 1, 0)
-			if OS.get_environment("IBS_TRKCOL") != "" and hw > 10.0 and i == 0 and k < 3:
-				print("TRKCOL hw=%.1f k=%d cols=%s p0.x=%.2f p1.x=%.2f" % [hw, k, str(cols), p0.x, p1.x])
+				ca = Color(0, 1, 0)
+				cb = Color(0, 1, 0)
 			if OS.get_environment("IBS_TRKRED") != "":
-				# paint the columns red: if red never appears, the columns are not on screen at all
-				c0 = Color(1, 0, 0) if OS.get_environment("IBS_TRKALL") != "" else (Color(1, 0, 0) if float(tones[k]) < 0.95 else Color(1, 1, 1))
-				c1 = Color(1, 0, 0) if OS.get_environment("IBS_TRKALL") != "" else (Color(1, 0, 0) if float(tones[k + 1]) < 0.95 else Color(1, 1, 1))
+				ca = Color(1, 0, 0) if (OS.get_environment("IBS_TRKALL") != "" or tone < 0.95) else Color(1, 1, 1)
+				cb = ca
 			st.set_normal(Vector3.UP)
-			# wound the same way as every other ground quad (_wind3), colours travelling with their
-			# vertex: without this the quads came out as back faces and the road material culled
-			# them, which is why a tone of 0.0 changed nothing on screen.
-			var c2: = Color(tb2 * (1.10 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0), tb2, tb2 * (0.86 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0))
-			var c3: = Color(tb3 * (1.10 if absf(float(cols[k])) > hw - 1.2 else 1.0), tb3, tb3 * (0.86 if absf(float(cols[k])) > hw - 1.2 else 1.0))
-			var tri: Array = [[p0, c0], [p1, c1], [p2, c2], [p0, c0], [p2, c2], [p3, c3]]
+			var tri: Array = [[p0, ca], [p1, ca], [p2, cb], [p0, ca], [p2, cb], [p3, cb]]
 			var t1: Array = [tri[0], tri[1], tri[2]]
 			var t2: Array = [tri[3], tri[4], tri[5]]
 			for t in [t1, t2]:
 				var pa: Vector3 = t[0][0]
 				var pb: Vector3 = t[1][0]
 				var pc: Vector3 = t[2][0]
-				# Winding: left as it was. Flipping this sign changed the pixels but still drew zero
-				# green under IBS_BUILDERDBG=1 (tracks painted green), so these quads are not proved
-				# to be the culled ones. Do not flip it again without a positive test.
 				if (pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z) < 0.0:
 					var tmp: Array = t[1]
 					t[1] = t[2]
 					t[2] = tmp
 				for v in t:
 					st.set_color(v[1])
-					# world-space UV (2.5 m tile): the grain must not stretch with the road's
-					# direction, and a world UV is the same on every road in the map.
 					st.set_uv(Vector2(v[0].x, v[0].z) * 0.4)
 					st.add_vertex(v[0])
 
