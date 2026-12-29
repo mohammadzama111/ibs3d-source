@@ -1402,7 +1402,7 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# worse. A road cut into a hill has a BANK behind it. Beyond the cut face the ground climbs
 	# away at about 30 degrees, then hands over to the natural hill, so the verge reads as a cut
 	# and not as a shelf.
-	var bank: = best_y + maxf(0.0, d - 5.6) * 0.55 if best_side > 0.0 else hill_y
+	var bank: = best_y + maxf(0.0, d - 9.0) * 0.55 if best_side > 0.0 else hill_y
 	# On the valley side the ground has to FALL AWAY past the parapet. It did not: it stayed at
 	# road level, which is why the verge read as a big flat slab beside the road. Take the lower of
 	# the falling ramp and the natural hill, with a rounded join.
@@ -1417,12 +1417,25 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# is higher) and a soft MIN on the valley side (the falling ground wins where it is lower).
 	# Using the max on both sides silently erased the whole valley drop: bank < hill everywhere out
 	# there, so the max handed back the level hill and the verge stayed a pad.
+	# The asphalt covers d < 5.0 m. This surface only has 0.25 m of clearance under it, and the road
+	# mesh follows the fine polyline while this one interpolates between 8 m samples - so terrain
+	# triangles poked through the asphalt in a regular sawtooth (seen in the top-down shot). Dip the
+	# surface under the carriageway; the asphalt hides the dip.
 	var mixed: = best_y
+	if d <= flat_r:
+		mixed = best_y - 0.35 * clampf((flat_r - d) / 1.2, 0.0, 1.0)
 	if d > flat_r:
 		if best_side > 0.0:
 			mixed = 0.5 * (hill_y + bank + sqrt((hill_y - bank) * (hill_y - bank) + 0.04)) - 0.1
 		else:
 			mixed = 0.5 * (bank + hill_y - sqrt((bank - hill_y) * (bank - hill_y) + 0.04)) + 0.1
+	# A corridor cell is ~4 m, so a triangle that touches the asphalt can have its far vertex up to
+	# ~9.5 m out. On the uphill side the natural hill is already metres above the road at that
+	# distance, and the soft MAX let it win - so that triangle ramped straight up over the asphalt
+	# edge and cut a sawtooth out of the carriageway. Hold the surface at road level for one full
+	# cell past the asphalt edge so no vertex of a triangle that touches the road is raised.
+	if d < 9.5:
+		mixed = minf(mixed, best_y)
 	var k: = 0.0
 	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
 	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
@@ -1570,6 +1583,8 @@ func _build_mountain() -> void :
 			var ckey: int = i * 4096 + j
 			if near_cells.has(ckey):
 				var rnear: float = clampf(1.0 - (float(cell_road.get(ckey, 999.0)) - 9.0) / 15.0, 0.0, 1.0)
+				if OS.get_environment("IBS_STONEOFF") == "1":
+					rnear = 1.0
 				var sub: int = 3
 				# build the corner grid once per cell: 16 sub-quads share 25 corners, and every corner
 				# costs a _ghat_bench_height call (260 road points), so this is the difference between
@@ -1609,6 +1624,19 @@ func _build_mountain() -> void :
 	st.index()
 	st.generate_normals()
 	var mesh: = st.commit()
+	# The uphill bank faces away from the sun, so it lit on ambient alone - and ambient here is the
+	# blue sky, which turned the whole 5.6-11 m bank into a blue-grey band that read as asphalt.
+	# Lift every tilted normal toward up: the same trick that made the fill slope read as earth.
+	var arr_n: = mesh.surface_get_arrays(0)
+	var na: PackedVector3Array = arr_n[Mesh.ARRAY_NORMAL]
+	for ni in range(na.size()):
+		var nn: Vector3 = na[ni]
+		var lift: float = 0.45 * (1.0 - clampf(nn.y, 0.0, 1.0))
+		na[ni] = (nn + Vector3.UP * lift).normalized()
+	arr_n[Mesh.ARRAY_NORMAL] = na
+	var mesh2: = ArrayMesh.new()
+	mesh2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr_n)
+	mesh = mesh2
 	var mat: = StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.95
