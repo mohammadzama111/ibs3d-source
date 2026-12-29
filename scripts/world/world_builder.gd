@@ -2489,6 +2489,7 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 			var e0: Vector3 = p0 + lf * hw
 			var edge_y: float = p0.y - 0.03
 			var cut_side: bool = (p0.y - WorldLayout.mountain_height(e0.x, e0.z)) < -0.20
+			var skip_side: bool = false
 			var chain: PackedVector3Array = PackedVector3Array()
 			chain.append(Vector3(e0.x, edge_y, e0.z))
 			var dstep: float = 0.0
@@ -2498,11 +2499,12 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 				var gt: float = WorldLayout.mountain_height(q.x, q.z)
 				var y: float
 				if cut_side and kind == "mountain":
-					# uphill side of the ghat: the rock cut face owns this ground. Run the fill
-					# UNDER the terrain so the mesh stays closed and nothing shows.
-					y = minf(edge_y - dstep / 1.5, gt - 0.05)
-					chain.append(Vector3(q.x, y, q.z))
-					continue
+					# uphill side of the ghat: the rock cut face owns this ground, and anything built
+					# here sits UNDER the terrain - it was never visible, it only cost triangles.
+					# Build nothing on this side at all; the pair stitch below skips stations that
+					# have no profile, and the gap it leaves is under the terrain.
+					skip_side = true
+					break
 				# one rule for both cases: never above the ground, never falling steeper than
 				# 1:1.5, never climbing faster than 1:2
 				var yf: float = edge_y - dstep / 1.5
@@ -2511,6 +2513,9 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 				chain.append(Vector3(q.x, y, q.z))
 				if absf(y - (gt + 0.02)) < 0.06:
 					break
+			if skip_side:
+				prof.append(PackedVector3Array())
+				continue
 			var total: float = (chain[chain.size() - 1] - chain[0]).length()
 			var rp: PackedVector3Array = PackedVector3Array()
 			if total < 0.5:

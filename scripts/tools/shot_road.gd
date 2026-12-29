@@ -24,6 +24,12 @@ func _ready() -> void :
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 1.0
+	# IBS_AMB: ambient energy. With the sky ambient at full power a shadow can be there and still be
+	# invisible; dropping it proves whether the shadow exists at all.
+	var _amb: String = OS.get_environment("IBS_AMB")
+	if _amb != "":
+		env.ambient_light_energy = float(_amb)
+		print("AMB ", _amb)
 	# IBS_MAG: a magenta clear colour instead of the sky. A pixel that turns magenta is a HOLE -
 	# nothing was drawn there - which is a completely different fault from a dark surface.
 	if OS.get_environment("IBS_MAG") != "":
@@ -33,10 +39,22 @@ func _ready() -> void :
 	add_child(we)
 	var sun: = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3( - 52.0, 38.0, 0.0)
+	# IBS_SUNAZ: turn the sun round. If the wall's shadow appears on the road at the opposite
+	# azimuth, shadows work and the missing shadow is the sun's side, not a setting.
+	var _saz: String = OS.get_environment("IBS_SUNAZ")
+	if _saz != "":
+		sun.rotation_degrees = Vector3( - 52.0, float(_saz), 0.0)
+		print("SUNAZ ", _saz)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = OS.get_environment("IBS_NOSHADOW") != "1"
 	sun.shadow_bias = 0.12
 	sun.shadow_normal_bias = 1.5
+	# IBS_SHBIAS: a 1.5 m normal bias pushes a wall's shadow off the road entirely - the frame showed
+	# a 6 m stone wall with no shadow on the asphalt at all. This measures the shadow at sane biases.
+	if OS.get_environment("IBS_SHBIAS") != "":
+		sun.shadow_bias = 0.02
+		sun.shadow_normal_bias = 0.4
+		print("SHBIAS small")
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 
