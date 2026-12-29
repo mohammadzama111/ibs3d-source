@@ -19,6 +19,12 @@ func _ready() -> void :
 	sky_mat.sky_horizon_color = Color(0.63, 0.72, 0.80)
 	sky_mat.ground_bottom_color = Color(0.22, 0.20, 0.18)
 	sky_mat.ground_horizon_color = Color(0.55, 0.56, 0.54)
+	# IBS_SKYGND: paint the sky's GROUND hemisphere green. Anything that turns green in the frame is
+	# not world geometry at all - it is the sky showing through a gap where the valley should be.
+	if OS.get_environment("IBS_SKYGND") != "":
+		sky_mat.ground_bottom_color = Color(0, 1, 0)
+		sky_mat.ground_horizon_color = Color(0, 1, 0)
+		print("SKYGND green")
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -128,6 +134,31 @@ func _ready() -> void :
 			if String((_pg as Node).name) == _pn:
 				(_pg as GeometryInstance3D).material_override = _pm
 				print("PAINT ", _pn)
+	# IBS_TREE: walk the whole scene and print class, name and world AABB for anything with geometry.
+	# The black slab on the valley side survived every PAINT2 test, so it is not one of the named
+	# meshes - this finds it by position instead of by name.
+	if OS.get_environment("IBS_TREE") != "":
+		var _walk: Array = []
+		_tree_collect(self, _walk, 0)
+	# IBS_PAINT2=<name1,name2,...>: paint several meshes at once, each a different flat colour, and
+	# print the legend. One render then names every mystery surface instead of one render per mesh.
+	var _pn2: String = OS.get_environment("IBS_PAINT2")
+	if _pn2 != "":
+		var _pa2: Array = []
+		_gi_collect(self, _pa2)
+		var _pal: Array = [Color(1, 0, 0), Color(0, 1, 0), Color(0, 0.35, 1), Color(1, 1, 0), Color(1, 0, 1), Color(0, 1, 1), Color(1, 0.5, 0), Color(0.5, 0, 1)]
+		var _names: PackedStringArray = _pn2.split(",")
+		for _i2 in range(_names.size()):
+			var _nm: String = _names[_i2].strip_edges()
+			var _m2: StandardMaterial3D = StandardMaterial3D.new()
+			_m2.albedo_color = _pal[_i2 % _pal.size()]
+			_m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			var _hit: int = 0
+			for _pg2 in _pa2:
+				if String((_pg2 as Node).name) == _nm:
+					(_pg2 as GeometryInstance3D).material_override = _m2
+					_hit += 1
+			print("PAINT2 ", _nm, " = ", _m2.albedo_color, " nodes=", _hit)
 	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
 	# to the one mesh that owns it by bisection instead of by guessing.
 	var _only: String = OS.get_environment("IBS_ONLY")
@@ -439,6 +470,19 @@ func _nl_dump() -> void :
 		if _gi is MeshInstance3D and (_gi as MeshInstance3D).mesh != null:
 			_tris = (_gi as MeshInstance3D).mesh.get_faces().size() / 3
 		print("NODE ", _cls, " ", String(_gi.get_path()), " tris=", _tris, " aabb_size=", _ab.size, " mat=", _matp, " albedo=", _albedo, _inst)
+
+
+func _tree_collect(n: Node, out: Array, depth: int) -> void :
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		var ab: AABB = (n as MeshInstance3D).global_transform * (n as MeshInstance3D).mesh.get_aabb()
+		print("TREE %s%s [%s] tris=%d aabb pos=(%.0f,%.0f,%.0f) size=(%.1f,%.1f,%.1f)" % [
+			" ".repeat(depth), n.name, n.get_class(),
+			(n as MeshInstance3D).mesh.get_faces().size() / 3,
+			ab.position.x, ab.position.y, ab.position.z, ab.size.x, ab.size.y, ab.size.z])
+	elif n is MultiMeshInstance3D:
+		print("TREE %s%s [MultiMesh] instances=%d" % [" ".repeat(depth), n.name, (n as MultiMeshInstance3D).multimesh.instance_count if (n as MultiMeshInstance3D).multimesh != null else 0])
+	for c in n.get_children():
+		_tree_collect(c, out, depth + 1)
 
 
 func _gi_collect(n: Node, out: Array) -> void :

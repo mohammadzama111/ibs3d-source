@@ -241,6 +241,7 @@ var mat_ridge: StandardMaterial3D
 var mat_rock: StandardMaterial3D
 var mat_water: StandardMaterial3D
 var mat_vc: StandardMaterial3D
+var mat_parapet: StandardMaterial3D
 var mat_shop_glass: StandardMaterial3D
 var _shop_label_count: int = 0
 var _shop_font: Font = null
@@ -723,6 +724,11 @@ func _make_materials() -> void :
 	mat_water.uv1_scale = Vector3(18.0, 18.0, 1.0)
 	# one vertex-coloured material carries every painted shop board, frame and shutter: one mesh
 	# for the whole city instead of a node per shop on a 3 GB phone
+	# The ghat parapet read as a BLACK slab on the frame even though it was drawn with mat_vc (white,
+	# vertex colours as albedo). Its own vertex colours were the suspect, so it gets a concrete
+	# material of its own: light grey, rough, no vertex-colour multiplication. A parapet in the
+	# reference is the palest thing on the road side - it is what separates the road from the drop.
+	mat_parapet = _mat(Color("#8f9296"), 0.0, 0.85)
 	mat_vc = _mat(Color("#ffffff"), 0.0, 0.9)
 	mat_vc.vertex_color_use_as_albedo = true
 	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1240,6 +1246,12 @@ func _build_environment() -> void :
 	sky_mat.ground_bottom_color = Color("#2a2a26")
 	sky_mat.ground_horizon_color = Color("#8a8377")
 	sky_mat.sun_angle_max = 24.0
+	# IBS_SKYGND: paint the sky's GROUND hemisphere green. Anything that turns green in the frame is
+	# not world geometry at all - it is the sky showing through a gap where the valley should be.
+	if OS.get_environment("IBS_SKYGND") != "":
+		sky_mat.ground_bottom_color = Color(0, 1, 0)
+		sky_mat.ground_horizon_color = Color(0, 1, 0)
+		print("SKYGND green")
 	sky.sky_material = sky_mat
 	env.sky = sky
 	sky_material = sky_mat
@@ -7881,7 +7893,7 @@ func _build_mountain_props() -> void :
 	if OS.get_environment("IBS_PARARED") != "":
 		_finish_surface(par_st, _mat(Color(1.0, 0.0, 0.0), 0.0, 1.0), "GhatParapet")
 	else:
-		_finish_surface(par_st, mat_vc, "GhatParapet")
+		_finish_surface(par_st, mat_parapet, "GhatParapet")
 	# the tarmac on a hill road is never bare at its edge: tufts of grass push through the
 	# shoulder and brush leans in. Without this the ghat reads as a grey ribbon on a bald slope.
 	var cover_pts: = _sample_polyline(road["points"], 4.0)
