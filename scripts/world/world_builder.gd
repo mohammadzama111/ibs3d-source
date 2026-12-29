@@ -113,6 +113,10 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D rock : repeat_enable, filter_linear_mipmap_anisotropic;
+// Row drift amplitude. A uniform, not a literal: rewriting the shader text at load time to change it
+// produced a shader that would not compile and the wall rendered as a flat white fallback - measured,
+// and it is why this is a uniform now.
+uniform float row_amp = 2.5;
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -153,7 +157,7 @@ void fragment() {
 	// tile itself is a fixed asset, so the variety is added here: the row line drifts a few cm with
 	// world position (so rows lean and wander instead of running parallel) and each block gets a
 	// small height-independent tone shift from a cheap hash of its tile cell.
-	float row_drift = sin(wpos.x * 0.21 + wpos.z * 0.13) * 0.030 + sin(wpos.x * 0.045 - wpos.z * 0.061 + 1.3) * 0.045;
+	float row_drift = (sin(wpos.x * 0.21 + wpos.z * 0.13) * 0.030 + sin(wpos.x * 0.045 - wpos.z * 0.061 + 1.3) * 0.045) * row_amp;
 	uv.y += row_drift;
 	vec4 ts = texture(rock, uv);
 	vec3 t = ts.rgb;
@@ -188,8 +192,16 @@ void fragment() {
 	// the groove of a joint holds dirt and shade, which the light does not reach
 	AO = mix(0.58, 1.0, smoothstep(0.06, 0.72, h0));
 	AO_LIGHT_AFFECT = 0.6;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.15;
+	// One roughness over the whole face is what made the stone read as plastic: every block took the
+	// same broad highlight, so the wall looked like one polished surface instead of many stones.
+	// Real cut rock is rough, but not evenly - a few blocks are smoother and catch the light, most do
+	// not. Per-block roughness from the same hash that shifts the tone, with a small glossy tail.
+	float rough = 0.80 + 0.18 * cellh;
+	if (cellh < 0.10) {
+		rough = 0.64;
+	}
+	ROUGHNESS = rough;
+	SPECULAR = 0.10;
 	// the same haze as the terrain, from the same numbers: a far rock left sharp against a hazy
 	// hill reads backwards, so every surface at distance gets one haze
 	float hz_d = length(wpos - CAMERA_POSITION_WORLD);
@@ -8099,6 +8111,7 @@ func _ghat_rock_cut() -> void :
 	# crevices. Same one texture, no new vertices, three fetches per pixel.
 	var rock_sh: = Shader.new()
 	rock_sh.code = ROCK_SHADER
+
 	if OS.get_environment("IBS_SHOTFAST") == "1":
 		rock_sh.code = ROCK_SHADER.replace(
 			"repeat_enable, filter_linear_mipmap_anisotropic",
@@ -8107,6 +8120,10 @@ func _ghat_rock_cut() -> void :
 	mat_rock_sh.shader = rock_sh
 	if rocktex != null:
 		mat_rock_sh.set_shader_parameter("rock", rocktex)
+	var rampenv: String = OS.get_environment("IBS_ROWAMP")
+	if rampenv != "":
+		mat_rock_sh.set_shader_parameter("row_amp", float(rampenv))
+		print("ROWAMP uniform=", rampenv)
 	if OS.get_environment("IBS_CUTPLAIN") == "1":
 		# A/B for the vertical line on the wall: plain material, no tile, vertex colours only. If the
 		# line survives this, it is geometry (a segment join); if it goes, it is the texture.
