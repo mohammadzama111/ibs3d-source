@@ -447,10 +447,11 @@ func _nl_dump() -> void :
 func _tree_collect(n: Node, out: Array, depth: int) -> void :
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
 		var ab: AABB = (n as MeshInstance3D).global_transform * (n as MeshInstance3D).mesh.get_aabb()
-		print("TREE %s%s [%s] tris=%d aabb pos=(%.0f,%.0f,%.0f) size=(%.1f,%.1f,%.1f)" % [
+		print("TREE %s%s [%s] tris=%d aabb pos=(%.0f,%.0f,%.0f) size=(%.1f,%.1f,%.1f) mesh=%s" % [
 			" ".repeat(depth), n.name, n.get_class(),
 			(n as MeshInstance3D).mesh.get_faces().size() / 3,
-			ab.position.x, ab.position.y, ab.position.z, ab.size.x, ab.size.y, ab.size.z])
+			ab.position.x, ab.position.y, ab.position.z, ab.size.x, ab.size.y, ab.size.z,
+			(n as MeshInstance3D).mesh.resource_path])
 	elif n is MultiMeshInstance3D:
 		print("TREE %s%s [MultiMesh] instances=%d" % [" ".repeat(depth), n.name, (n as MultiMeshInstance3D).multimesh.instance_count if (n as MultiMeshInstance3D).multimesh != null else 0])
 	for c in n.get_children():

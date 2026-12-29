@@ -188,6 +188,7 @@ void fragment() {
 """
 
 var _mtn_n1: FastNoiseLite
+var _mtn_n3: FastNoiseLite
 var _mtn_n2: FastNoiseLite
 var mat_asphalt: StandardMaterial3D
 var mat_asphalt_sh: ShaderMaterial
@@ -728,7 +729,10 @@ func _make_materials() -> void :
 	# vertex colours as albedo). Its own vertex colours were the suspect, so it gets a concrete
 	# material of its own: light grey, rough, no vertex-colour multiplication. A parapet in the
 	# reference is the palest thing on the road side - it is what separates the road from the drop.
-	mat_parapet = _mat(Color("#d2d0c9"), 0.0, 0.85)
+	# Warm, dusty concrete: the parapet's road face is lit almost entirely by the bluish ambient, so a
+	# neutral albedo came out blue-grey next to a warm dry hill (measured B-R 6.6). The albedo carries
+	# the warmth the light does not.
+	mat_parapet = _mat(Color("#f4e8cd"), 0.0, 0.85)
 	# A flat slab of any colour still reads as a painted stripe. Concrete has aggregate, a few damp
 	# stains and a joint every so often - and the parapet's own UVs are all zero (its quads are built
 	# from world positions), so the texture is triplanar: no UV array needed and no stretching along
@@ -1979,6 +1983,13 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# IBS_TONEFLAT: flat tone removed it, hiding the embankment / the stone fade / the shadows did
 	# not). Tuning the sines only moves the artefact, so the fields are noise now, at the scale
 	# stone actually breaks up at: ~18 m for the patch field and ~8 m for the grain.
+	if _mtn_n3 == null:
+		# shrubs, not land patches: 3-8 m blobs that sit ON TOP of the 10-50 m ground patches. Dry
+		# ground with nothing growing on it reads as a sand dune, whatever its colour.
+		_mtn_n3 = FastNoiseLite.new()
+		_mtn_n3.seed = 6061
+		_mtn_n3.frequency = 0.34
+		_mtn_n3.fractal_octaves = 2
 	if _mtn_n1 == null:
 		_mtn_n1 = FastNoiseLite.new()
 		_mtn_n1.seed = 4242
@@ -2003,6 +2014,8 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# in a 14 L band (93-107). Contrast comes from the palette, not from the weights.
 	var dry: = Color("#7d6c48").lerp(Color("#93855f"), broad)
 	var green: = Color("#3e5c28").lerp(Color("#4a6b30"), patch)
+	if OS.get_environment("IBS_GREENMAG") != "":
+		green = Color(1.0, 0.0, 1.0)
 	var earth: = Color("#77654a").lerp(Color("#66563a"), patch)
 	var stone: = Color("#7f7b71").lerp(Color("#6b665b"), broad)
 	# The four tones were all present and all invisible: with weights 0.85/0.50 the whole slope landed
@@ -2010,13 +2023,26 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	var c: = dry.lerp(earth, smoothstep(0.52, 0.84, patch) * 0.75)
 	# green is the minority now: it lives in the hollows, so it only takes over where both fields are
 	# low - the opposite of the old mix, which put green everywhere and straw on top of it
-	c = c.lerp(green, smoothstep(0.30, 0.10, broad) * 0.70)
+	# green survives in the hollows and low ground: both the low end of the broad field and low
+	# altitude, so the hill keeps patches of live scrub instead of one flat straw sheet
+	# Thresholds measured against the fields' actual range: `broad` is 0.36 + 0.50*n2 + 0.22*n1, so it
+	# never drops below 0.36 - a smoothstep from 0.40 down to 0.12 returned ~0 everywhere and the
+	# first version of this change moved the frame by zero pixels.
+	var n3: float = _mtn_n3.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	# Shrub mottling is the thing that makes dry ground read as ground, and it has to be its OWN
+	# field: the ground-patch fields sit at 0.6-0.9 on this hill, so driving green from them produced
+	# 41 changed pixels out of 230400 - i.e. nothing.
+	var green_w: float = smoothstep(0.46, 0.72, n3) * 0.60 + smoothstep(0.75, 0.40, h) * 0.25
+	c = c.lerp(green, clampf(green_w, 0.0, 0.9))
 	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
 	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
 	# there is grass and earth, not bare rock.
 	var stone_w: float = 0.75 * (1.0 - 0.92 * clampf(road_near, 0.0, 1.0))
 	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * stone_w)
 	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
+	# the low ground sits in its own shade: a cheap height darkening, no AO pass and no extra
+	# triangles, which is what a 3 GB phone can afford
+	c = c.darkened(smoothstep(0.75, 0.40, h) * 0.20)
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
 	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()

@@ -199,6 +199,8 @@ func flush(parent: Node3D, shadows: = true) -> int:
 			mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mmi)
+		if OS.has_environment("IBS_MODELLOG"):
+			print("BATCH1 %s n=%d node=%s" % [g["mesh"].resource_path, xforms.size(), mmi.name])
 		made += 1
 		# Vegetation is 41% of the world's triangles and a grass clump is a couple of pixels past
 		# 60 m. Split those batches into 60 m cells with a distance cutoff, so far cells stop being
@@ -261,6 +263,8 @@ func _split_cull(parent: Node3D, first_node: MultiMeshInstance3D, mesh: Mesh, xf
 			var xf: Transform3D = xforms[idxs[k]]
 			xf.origin -= centre
 			mm.set_instance_transform(k, xf)
+		if OS.has_environment("IBS_MODELLOG"):
+			print("BATCH2 %s n=%d cell=(%.0f,%.0f)" % [mesh.resource_path, idxs.size(), centre.x, centre.z])
 		var node: MultiMeshInstance3D
 		if first:
 			node = first_node
