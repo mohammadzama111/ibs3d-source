@@ -3616,8 +3616,8 @@ func _cloud_texture() -> ImageTexture :
 	n.seed = 771
 	n.frequency = 0.055
 	n.fractal_octaves = 4
-	var w: = 128
-	var h: = 64
+	var w: = 96
+	var h: = 96
 	var blobs: Array = [
 		[0.36, 0.58, 0.30, 0.34, 1.00], 
 		[0.58, 0.46, 0.26, 0.30, 0.92], 
@@ -3639,8 +3639,15 @@ func _cloud_texture() -> ImageTexture :
 					a += float(b[4]) * exp( - d * 1.5)
 			# even sampling on both axes: no direction is stretched, so no streaks
 			var nz: = n.get_noise_2d(float(x) * 1.6, float(y) * 1.6) * 0.5 + 0.5
-			a *= 0.62 + nz * 0.62
-			a = clampf((a - 0.12) * 1.35, 0.0, 1.0)
+			a *= 0.50 + nz * 0.80
+			# A wide, gentle ramp makes a soft white smear: no silhouette, so it reads as a brush
+			# mark rather than a cloud. A tighter threshold with a steeper ramp gives the edge a
+			# shape, and the noise pushes the edge in and out along it.
+			a = clampf((a - 0.26) * 2.8, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			# a cumulus has a flat base and rounded towers; without the flat base every cloud is
+			# just a blob and reads as a smear
+			a *= smoothstep(0.16, 0.34, fy)
 			# underside a shade cooler and greyer: a cloud lit only from the top reads as paper
 			var shade: = lerpf(1.0, 0.80, clampf((0.55 - fy) * 1.6, 0.0, 1.0))
 			img.set_pixel(x, y, Color(shade, shade, minf(1.0, shade + 0.03), a))
@@ -3649,6 +3656,13 @@ func _cloud_texture() -> ImageTexture :
 
 
 func _build_clouds() -> void :
+	# PARKED on 29 Dec: at 620-1450 m one 96 px card is mipmapped into a soft diagonal smear, and a
+	# smear in an otherwise finished sky is worse than no cloud at all - the owner's words were
+	# "ya to asli badal ho jisme kinare hon, ya na ho". A real cumulus needs either a bigger card
+	# with real billboarding (billboard does not work in the compatibility renderer) or a sky
+	# shader. IBS_CLOUDS=1 brings this back for that work.
+	if OS.get_environment("IBS_CLOUDS") == "":
+		return
 	# the sky was a bare gradient in every frame, which made the whole map feel empty. A handful of
 	# soft billboards high up and far away is enough - and it is one draw call, so a 3 GB phone
 	# never notices it.
@@ -3685,7 +3699,7 @@ func _build_clouds() -> void :
 			# one-pixel white scratch across the sky. The second quad is a little smaller and lifted,
 			# so the two crossed cards do not share an edge line across the middle of the cloud.
 			var yaw: float = a + PI + float(k) * PI * 0.5
-			var bb: = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(-12.0))
+			var bb: = Basis(Vector3.UP, yaw)
 			var sc2: = sc if k == 0 else Vector3(sc.x * 0.86, sc.y * 0.80, 1.0)
 			bb = bb.scaled(sc2)
 			var p2: = pos if k == 0 else pos + Vector3(0.0, sc.y * 0.10, 0.0)
