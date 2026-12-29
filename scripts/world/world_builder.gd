@@ -102,6 +102,8 @@ var _mat_cache: Dictionary = {}
 
 var mat_road_wear: StandardMaterial3D
 var mat_rut: StandardMaterial3D
+var _mtn_n1: FastNoiseLite
+var _mtn_n2: FastNoiseLite
 var mat_asphalt: StandardMaterial3D
 var mat_asphalt_sh: ShaderMaterial
 
@@ -1579,10 +1581,24 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# Two sine products gave even horizontal stripes up the slope - a contour map, not
 	# ground. Three incommensurate sines per field at different angles never repeat, so
 	# the patches sit as blobs, and a small grain breaks the cells up at 10 m.
-	var pa: float = sin(v.x * 0.041 + v.z * 0.029) + sin(v.x * 0.017 - v.z * 0.053) * 0.62 + sin(v.x * 0.093 + v.z * 0.071) * 0.34
-	var pb: float = sin(v.x * 0.023 - v.z * 0.037) + sin(v.x * 0.051 + v.z * 0.019) * 0.55 + sin(v.x * 0.011 + v.z * 0.087) * 0.30
-	var patch: float = clampf(0.5 + 0.34 * pa + 0.12 * sin(v.x * 0.29) * sin(v.z * 0.23), 0.0, 1.0)
-	var broad: float = clampf(0.5 + 0.34 * pb, 0.0, 1.0)
+	# Value noise, not sines. The sine version was periodic by construction: one of its lobes was a
+	# 40-50 m dark streak lying diagonally across the slope that read as a black line (proved with
+	# IBS_TONEFLAT: flat tone removed it, hiding the embankment / the stone fade / the shadows did
+	# not). Tuning the sines only moves the artefact, so the fields are noise now, at the scale
+	# stone actually breaks up at: ~18 m for the patch field and ~8 m for the grain.
+	if _mtn_n1 == null:
+		_mtn_n1 = FastNoiseLite.new()
+		_mtn_n1.seed = 4242
+		_mtn_n1.frequency = 0.055
+		_mtn_n1.fractal_octaves = 3
+		_mtn_n2 = FastNoiseLite.new()
+		_mtn_n2.seed = 919
+		_mtn_n2.frequency = 0.13
+		_mtn_n2.fractal_octaves = 2
+	var n1: float = _mtn_n1.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	var n2: float = _mtn_n2.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	var patch: float = clampf(0.32 + 0.52 * n1 + 0.20 * n2, 0.0, 1.0)
+	var broad: float = clampf(0.36 + 0.50 * n2 + 0.22 * n1, 0.0, 1.0)
 	# four tones with real separation, not four shades of the same green: dry grass,
 	# green scrub, wet earth, bare stone.
 	# green scrub is the ground here; dry grass, wet earth and stone are the minority
