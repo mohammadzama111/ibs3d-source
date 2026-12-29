@@ -240,7 +240,9 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		# 783 -> 667, primitives -42%) but it has to be redone on a deterministic grid before it can
 		# ship; a reproducible world is worth more than the saving.
 		var mp: = String(g["mesh"].resource_path).to_lower()
-		if OS.get_environment("IBS_NOSPLIT") == "" and xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
+		# Cell splitting is OFF by default: it turned 26 vegetation batches into 1329 draw calls on the
+		# phone's CPU. IBS_SPLIT=1 turns it back on for an A/B.
+		if OS.get_environment("IBS_SPLIT") != "" and xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
 			made += _split_cull(parent, mmi, g["mesh"], xforms, mat, shadows)
 	_groups.clear()
 	_cull.clear()
@@ -251,6 +253,8 @@ func _split_cull(parent: Node3D, first_node: MultiMeshInstance3D, mesh: Mesh, xf
 	# One MultiMesh per 60 m cell, the node placed at the cell centre and the instances relative to
 	# it, so each cell can carry its own visibility range. Returns how many extra nodes were made.
 	var cell: = 60.0
+	if OS.get_environment("IBS_CELL") != "":
+		cell = maxf(20.0, float(OS.get_environment("IBS_CELL")))
 	# sort by position first: the order instances arrive in depends on load order, and bucketing in
 	# arrival order made the cell count - and so the node count - differ between runs
 	var order: Array = []
