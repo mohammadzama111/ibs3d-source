@@ -2200,6 +2200,82 @@ func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, road_near
 		st.add_vertex(v)
 
 
+func _build_ridge_clumps(root: Node, mat: Material) -> void :
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var placed: int = 0
+	var z: float = -2400.0
+	while z < -1560.0:
+		var best_h: float = -1.0
+		var best_x: float = 0.0
+		var xx: float = -260.0
+		while xx < 620.0:
+			var hh: float = WorldLayout.mountain_height(xx, z)
+			if hh > best_h:
+				best_h = hh
+				best_x = xx
+			xx += 8.0
+		if best_h > 40.0:
+			var hsh: float = _hash01(int(best_x * 7.0 + z * 13.0), 5501)
+			if hsh < 0.82:
+				# some clumps sit on the crest, some 5-15 m down the slope: all on the crest reads
+				# as a crown of thorns
+				var below: float = 0.0
+				if hsh > 0.45:
+					below = 5.0 + 10.0 * _hash01(int(best_x * 31.0 + z * 37.0), 5521)
+				var cx: float = best_x + (hsh - 0.5) * 26.0
+				var cz: float = z + (_hash01(int(best_x + z * 3.0), 5523) - 0.5) * 18.0
+				var gy: float = WorldLayout.mountain_height(cx, cz) - below
+				# three overlapping domes: a clump of scrub, not a cone
+				for d in range(3):
+					# Size again set by distance: at 400-600 m a 5 m dome is one pixel. 7-16 m across and
+					# 5-11 m tall is a clump of trees on a Konkan ridge, and it reads at that range.
+					var dr: float = 3.6 + 4.4 * _hash01(int(cx * 3.0 + cz * 7.0 + d * 11.0), 5531)
+					var dh: float = 5.0 + 6.0 * _hash01(int(cx * 5.0 + cz * 3.0 + d * 17.0), 5533)
+					var ox: float = (_hash01(int(cx * 13.0 + d * 7.0), 5537) - 0.5) * dr * 1.5
+					var oz: float = (_hash01(int(cz * 13.0 + d * 5.0), 5539) - 0.5) * dr * 1.5
+					var bx: float = cx + ox
+					var bz: float = cz + oz
+					var by: float = WorldLayout.mountain_height(bx, bz) - below - 1.0
+					# Lighter than the hill's own green, not darker: at 400-600 m the haze sits in FRONT
+					# of the scrub and washes it toward the sky, so distant vegetation reads paler than
+					# the slope it stands on. The first pass had it darker and looked like black tents.
+					var cbase: Color = Color(0.262, 0.312, 0.148).srgb_to_linear()
+					var ctop: Color = Color(0.330, 0.388, 0.185).srgb_to_linear()
+					var apex: Vector3 = Vector3(bx, by + dh, bz)
+					var ring: Array = []
+					for k in range(6):
+						var ang: float = TAU * float(k) / 6.0
+						ring.append(Vector3(bx + cos(ang) * dr, by, bz + sin(ang) * dr))
+					for k in range(6):
+						var a: Vector3 = ring[k]
+						var b: Vector3 = ring[(k + 1) % 6]
+						var mid: Vector3 = (a + b) * 0.5
+						var nrm: Vector3 = ((mid - apex).cross(b - a)).normalized()
+						if nrm.dot(Vector3.UP) < 0.0:
+							nrm = -nrm
+						for v in [a, b, apex]:
+							st.set_normal(nrm)
+							st.set_color(cbase if v != apex else ctop)
+							st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
+							st.add_vertex(v)
+				placed += 1
+		z += 22.0
+	if placed == 0:
+		return
+	var cm: = st.commit()
+	if cm.get_surface_count() == 0:
+		return
+	cm.surface_set_material(0, mat)
+	var cmi: = MeshInstance3D.new()
+	cmi.name = "MountainRidgeClumps"
+	cmi.mesh = cm
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(cmi)
+	if OS.get_environment("IBS_BUILDERDBG") != "":
+		print("RIDGEDBG clumps=", placed, " tris=", placed * 18)
+
+
 func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# IBS_BRANCHDBG: paint each vertex by WHICH branch produced its height - red where the ghat
 	# corridor changed the natural hill, green where the hill was left alone. One frame then says
@@ -2635,6 +2711,13 @@ func _build_mountain() -> void :
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(mi)
+
+	# RIDGE CLUMPS, second pass. The first pass was reverted: 5-sided pyramids at 300-600 m read as
+	# dark tents on the skyline, and they were darker than the hill itself, which no distant scrub is
+	# (haze makes it lighter, not darker). Now: three overlapping low domes per clump, colour close to
+	# the hill's own, base sunk into the ground, sizes 4-12 m, some on the crest and some below it.
+	if OS.get_environment("IBS_RIDGE") != "0":
+		_build_ridge_clumps(root, tmat_sh if (tsh == "1" or tsh == "3") else mat)
 
 	var body: = StaticBody3D.new()
 	body.name = "MountainBody"
