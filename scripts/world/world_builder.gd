@@ -332,6 +332,10 @@ uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
 // Isolate switch: 0 drops the mesh's vertex colour from the road albedo, so the tyre wear and every
 // per-vertex tone band goes with it and only the grain tile is left.
 uniform float use_vertex_color = 1.0;
+// Isolate switch: 1 forces the road's shading normal straight up. The road is cambered and built
+// strip by strip across its width, so each strip carries its own normal; if the lengthwise bands
+// vanish with one normal for the whole surface, those strip normals are what draws them.
+uniform float flat_normal = 0.0;
 
 varying vec3 wpos;
 
@@ -346,6 +350,9 @@ void fragment() {
 	vec3 g = texture(grain, wpos.xz * 0.4).rgb;
 	vec3 base = vec3(0.205, 0.203, 0.198);
 	ALBEDO = base * g * mix(vec3(1.0), COLOR.rgb, use_vertex_color);
+	if (flat_normal > 0.5) {
+		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	}
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.25;
 }
@@ -731,6 +738,8 @@ func _make_materials() -> void :
 	mat_asphalt_sh.shader = sh
 	if mat_asphalt.albedo_texture != null:
 		mat_asphalt_sh.set_shader_parameter("grain", mat_asphalt.albedo_texture)
+	if OS.get_environment("IBS_ROADFLATN") == "1":
+		mat_asphalt_sh.set_shader_parameter("flat_normal", 1.0)
 	if OS.get_environment("IBS_ROADCOLOR") == "0":
 		mat_asphalt_sh.set_shader_parameter("use_vertex_color", 0.0)
 	if OS.get_environment("IBS_BUILDERDBG") != "":
