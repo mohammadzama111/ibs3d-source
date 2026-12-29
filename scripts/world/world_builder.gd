@@ -1479,6 +1479,20 @@ var _ghat_buckets: Dictionary = {}
 # side and buried the drop.
 var _ghat_bench_sg: PackedFloat32Array = PackedFloat32Array()
 
+# The carve may never reach further than the fine corridor grid, or the coarse 12.7-14.5 m cells
+# have to draw the last part of the drop - which is exactly what made the black sawtooth (measured:
+# 60 m carve on a 42 m fine grid = 23.7 m steps between neighbouring vertices). This pair is checked
+# at build time so the same bug can never come back quietly.
+const GHAT_CARVE_REACH: float = 30.0
+const GHAT_FINE_REACH: float = 42.0
+
+func _ghat_reach_check() -> void :
+	var ok: bool = GHAT_CARVE_REACH <= GHAT_FINE_REACH
+	print("REACHCHECK carve=%.0f fine=%.0f %s" % [GHAT_CARVE_REACH, GHAT_FINE_REACH, "ok" if ok else "MISMATCH"])
+	if not ok:
+		push_error("carve reach %.1f is larger than the fine corridor grid %.1f: coarse cells will draw the carve as a wall" % [GHAT_CARVE_REACH, GHAT_FINE_REACH])
+
+
 func _ghat_bench_pts_build() -> void :
 	if not _ghat_bench_pts.is_empty():
 		return
@@ -1665,7 +1679,7 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		# 60 m reach needed 60 m of fine grid, but the corridor grid stops at 42 m: measured jumps
 		# of 23.7 m. At a 30 m reach the biggest jump left is 10.9 m and the natural hill alone
 		# varies 8.8 m over that same pair - the corridor adds nothing worth calling a wall.
-		var vreach: float = 30.0
+		var vreach: float = GHAT_CARVE_REACH
 		var _vr: String = OS.get_environment("IBS_VREACH")
 		if _vr != "":
 			vreach = maxf(12.0, float(_vr))
@@ -1880,6 +1894,7 @@ func _build_mountain() -> void :
 	# 60 x 46 over 1520 x 1330 m is a 25 m cell: a vertex-colour patch can only change once every
 	# 25 m, so the slope could only ever read as a smooth gradient. 120 x 92 halves the cell.
 	_ghat_bench_pts_build()
+	_ghat_reach_check()
 	var nx: = 120
 	var nz: = 92
 	var st: = SurfaceTool.new()
@@ -1977,6 +1992,9 @@ func _build_mountain() -> void :
 						_emit_up_tri(st, q00, q11, q10, rnear)
 						_emit_up_tri(st, q00, q01, q11, rnear)
 				continue
+			# A T-junction stitch was tried here (fanning coarse cells whose neighbour is
+			# subdivided). Measured: open edges 6640 -> 7458 and triangles 44928 -> 64970, with no
+			# visible change in the frame - so it was wrong and is reverted rather than kept.
 			_emit_up_tri(st, p00, p11, p10)
 			_emit_up_tri(st, p00, p01, p11)
 			for tri in []:
