@@ -661,7 +661,7 @@ func _ready() -> void :
 	# standard camera. The face is a single mesh, so its own nearest vertex and normal give the
 	# angles exactly instead of guessing a spot from a picture.
 	if OS.get_environment("IBS_CUTCAM") != "":
-		var cmi: MeshInstance3D = _wb.find_child("GhatRockCut", true, false) as MeshInstance3D
+		var cmi: MeshInstance3D = _wb.root.find_child("GhatRockCut", true, false) as MeshInstance3D
 		if cmi == null or cmi.mesh == null:
 			print("CUTCAM no GhatRockCut node")
 		else:
