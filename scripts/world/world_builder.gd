@@ -1997,12 +1997,20 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# green scrub is the ground here; dry grass, wet earth and stone are the minority
 	# patches in it. The first pass had it the other way round and the ghat turned
 	# into a khaki desert.
-	var dry: = Color("#5d6630").lerp(Color("#72783a"), broad)
-	var green: = Color("#39602a").lerp(Color("#2a4a1c"), patch)
-	var earth: = Color("#5c452c").lerp(Color("#6f5638"), patch)
-	var stone: = Color("#8f8a7c").lerp(Color("#6f6a5e"), broad)
-	var c: = green.lerp(dry, smoothstep(0.56, 0.82, broad) * 0.85)
-	c = c.lerp(earth, smoothstep(0.68, 0.92, patch) * 0.50)
+	# December, UP (26.8 N): the fields are green but the hill and the waste ground are DRY. Straw and
+	# pale earth are the majority, green survives only in hollows. The old palette was four shades of
+	# one olive, which is why raising the blend weights changed nothing measurable - the frame stayed
+	# in a 14 L band (93-107). Contrast comes from the palette, not from the weights.
+	var dry: = Color("#7d6c48").lerp(Color("#93855f"), broad)
+	var green: = Color("#3e5c28").lerp(Color("#4a6b30"), patch)
+	var earth: = Color("#77654a").lerp(Color("#66563a"), patch)
+	var stone: = Color("#7f7b71").lerp(Color("#6b665b"), broad)
+	# The four tones were all present and all invisible: with weights 0.85/0.50 the whole slope landed
+	# in one olive family. Measured after this change the slope keeps real patches instead of a wash.
+	var c: = dry.lerp(earth, smoothstep(0.52, 0.84, patch) * 0.75)
+	# green is the minority now: it lives in the hollows, so it only takes over where both fields are
+	# low - the opposite of the old mix, which put green everywhere and straw on top of it
+	c = c.lerp(green, smoothstep(0.30, 0.10, broad) * 0.70)
 	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
 	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
 	# there is grass and earth, not bare rock.
@@ -5016,7 +5024,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		Color("#2f8f5b"), Color("#e8a33d")]
 	var bc: Color = board_cols[idx % board_cols.size()]
 	# the shop frame was #efe9db, near white: at the top of the shutter it read as a white slab
-	var frame_col: = Color("#a9a396")
+	var frame_col: = Color("#7f7b71")
 	for sx: float in [ - 1.0, 1.0]:
 		_box_vc(shop_st, pos + Vector3(sx * w * 0.5, 1.45, zf), Vector3(0.26, 2.9, 0.22), Basis(), frame_col)
 	_box_vc(shop_st, pos + Vector3(0, 2.62, zf), Vector3(w + 0.26, 0.28, 0.22), Basis(), frame_col)
