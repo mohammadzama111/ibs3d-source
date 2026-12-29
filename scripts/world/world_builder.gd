@@ -188,6 +188,7 @@ void fragment() {
 """
 
 var _mtn_n1: FastNoiseLite
+var _mtn_n5: FastNoiseLite
 var _mtn_n4: FastNoiseLite
 var _mtn_n3: FastNoiseLite
 var _mtn_n2: FastNoiseLite
@@ -2030,6 +2031,13 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# IBS_TONEFLAT: flat tone removed it, hiding the embankment / the stone fade / the shadows did
 	# not). Tuning the sines only moves the artefact, so the fields are noise now, at the scale
 	# stone actually breaks up at: ~18 m for the patch field and ~8 m for the grain.
+	if _mtn_n5 == null:
+		# A second big field at a different frequency and angle. One field alone made horizontal
+		# bands that followed the contours like dunes; two uncorrelated fields break that into blobs.
+		_mtn_n5 = FastNoiseLite.new()
+		_mtn_n5.seed = 8813
+		_mtn_n5.frequency = 0.021
+		_mtn_n5.fractal_octaves = 2
 	if _mtn_n4 == null:
 		# The BIG field: 20-60 m patches. A hill 100 m away cannot show a 3-8 m shrub blob (it is two
 		# pixels), so the distance has to be carried by patches at the scale the eye reads as "this
@@ -2110,7 +2118,17 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	c = c.darkened(slope * 0.22)
 	# big patches: a +/-18% tone swing at 20-60 m, which is what gives the slope its large-scale
 	# variation without touching the grain or adding a texture fetch
+	# Hollows: a vertex BELOW the average of its four neighbours is a dip, and a dip is darker -
+	# water collects there and the sun cannot reach into it. This is the cheap AO a phone can afford
+	# and it is what drops P5 without brightening anything else.
+	var hc: float = v.y
+	var hn: float = (WorldLayout.mountain_height(v.x + 3.0, v.z) + WorldLayout.mountain_height(v.x - 3.0, v.z)
+		+ WorldLayout.mountain_height(v.x, v.z + 3.0) + WorldLayout.mountain_height(v.x, v.z - 3.0)) * 0.25
+	var conc: float = clampf((hn - hc) / 2.5, 0.0, 1.0)
+	c = c.darkened(conc * 0.30)
 	var n4: float = _mtn_n4.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	var n5: float = _mtn_n5.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	n4 = clampf(n4 * 0.55 + n5 * 0.45, 0.0, 1.0)
 	# 0.86..1.16 measured only 21 -> 23 L of spread across the whole hill; the target is ~40, so the
 	# swing goes to 0.72..1.24 and the patch edge gets a smoothstep so the blobs have soft edges
 	# instead of hard discs.
