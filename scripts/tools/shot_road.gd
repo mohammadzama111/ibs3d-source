@@ -29,6 +29,30 @@ func _ready() -> void :
 		parts.append("props")
 	var t0: int = Time.get_ticks_msec()
 	_wb.build_all(parts)
+	# IBS_WEATHER=rain|storm|fog|haze|cloudy|clear: build the real WeatherSystem in the shot rig and
+	# hold it at one state, so a particle claim can be judged in a frame instead of read out of code.
+	# Before this the rig never built weather at all, which is why nothing particle-shaped could be
+	# checked in a still.
+	if OS.get_environment("IBS_WEATHER") != "":
+		var wst: String = OS.get_environment("IBS_WEATHER")
+		var foll: Node3D = Node3D.new()
+		foll.position = Vector3(159.35, 248.0, -1906.74)
+		add_child(foll)
+		var ws: Node3D = load("res://scripts/world/weather.gd").new()
+		add_child(ws)
+		ws.setup(_wb.env, foll, {"rain": 400, "fog_density": 0.0034})
+		ws.force_state(wst)
+		ws._apply_state(wst)
+		ws.set_process(false)
+		ws._rain_amount = 1.0 if (wst == "rain" or wst == "storm") else 0.0
+		if ws.rain_particles != null:
+			ws.rain_particles.position = foll.position + Vector3(0, 14, 0)
+			ws.rain_particles.emitting = ws._rain_amount > 0.15
+		if _wb.env != null:
+			_wb.env.fog_density = ws._target_fog
+			if _wb.env.fog_mode == Environment.FOG_MODE_DEPTH:
+				_wb.env.fog_depth_end = clampf(1.05 / maxf(_wb.env.fog_density, 0.0002), 120.0, 900.0)
+		print("WEATHERDBG state=", wst, " rain_amount=", ws._rain_amount, " rain_count=", (ws.rain_particles.amount if ws.rain_particles else 0), " fog_density=", _wb.env.fog_density, " fog_end=", _wb.env.fog_depth_end)
 	print("SHOTROAD build_ms=", Time.get_ticks_msec() - t0)
 	if OS.get_environment("IBS_PAINTALL") != "" and _wb.env != null:
 		# exact readback: no tonemapping, no exposure scaling on the painted colours
