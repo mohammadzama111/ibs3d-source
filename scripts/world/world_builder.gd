@@ -1060,7 +1060,10 @@ func _apply_terrain_texture(m: StandardMaterial3D) -> void :
 		for x in range(64):
 			var a: = n.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
 			var b: = n2.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var v: = 0.72 + a * 0.42 + b * 0.12
+			# Wider spread and a bigger tile: at +-10% over a 2.5 m tile the grain mipmapped away to
+			# nothing and the slope measured a local gradient of 1.35 against the rock cut's 11.39.
+			# The grain is multiplied over the vertex colour, so its mean still has to be ~1.0.
+			var v: = 0.62 + a * 0.62 + b * 0.18
 			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.95))
 	img.generate_mipmaps()
 	m.albedo_texture = ImageTexture.create_from_image(img)
@@ -1069,7 +1072,7 @@ func _apply_terrain_texture(m: StandardMaterial3D) -> void :
 	# measured on the frame: the hill 20 m from the road and the hill 400 m away were the same flat
 	# olive, which is a material fault, not a distance one. Triplanar needs no UVs.
 	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.40, 0.40, 0.40)
+	m.uv1_scale = Vector3(0.70, 0.70, 0.70)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
@@ -1949,6 +1952,9 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# IBS_TONEFLAT=1 paints the whole slope one tone: the fastest way to tell a tone problem from a
 	# lighting or geometry one.
 	if OS.get_environment("IBS_TONEFLAT") != "":
+		var _tf: String = OS.get_environment("IBS_TONEFLAT")
+		if _tf.begins_with("#"):
+			return Color(_tf).srgb_to_linear()
 		return Color(0.30, 0.34, 0.16, 1.0).srgb_to_linear()
 	# Extracted from _build_mountain so a finer road-corridor mesh can carry the SAME tone as the
 	# terrain around it; a separate tone there would show as a band at the seam.
