@@ -24,6 +24,22 @@ func _ready() -> void :
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 1.0
+	# IBS_MAG: a magenta clear colour instead of the sky. A pixel that turns magenta is a HOLE -
+	# nothing was drawn there - which is a completely different fault from a dark surface.
+	if OS.get_environment("IBS_MAG") != "":
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(1.0, 0.0, 1.0)
+	if OS.get_environment("IBS_NODELIST") != "":
+		var _nl: Array = []
+		_nl_collect(self, _nl)
+		for _m in _nl:
+			var _mi: MeshInstance3D = _m
+			var _mp: String = "none"
+			if _mi.mesh != null and _mi.mesh.get_surface_count() > 0:
+				var _sm = _mi.mesh.surface_get_material(0)
+				if _sm != null:
+					_mp = _sm.resource_path
+			print("NODE ", String(_mi.get_path()), " parent=", String(_mi.get_parent().name), " aabb=", _mi.get_aabb(), " mat=", _mp)
 	we.environment = env
 	add_child(we)
 	var sun: = DirectionalLight3D.new()
@@ -50,6 +66,51 @@ func _ready() -> void :
 		print("SHOTROAD terrain_ms=", Time.get_ticks_msec() - t0)
 	_wb._build_roads()
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
+
+	if OS.get_environment("IBS_UNSHADED") != "":
+		# take the light out of the question: plain unshaded white on the terrain. If the black
+		# faces stay black, the light is not the cause - geometry or normals are.
+		var um: = StandardMaterial3D.new()
+		um.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		um.albedo_color = Color(1.0, 1.0, 1.0)
+		for ch in get_children():
+			if ch is MeshInstance3D:
+				var mi: MeshInstance3D = ch
+				mi.material_override = um
+				print("UNSHADED applied to ", String(mi.name))
+
+	if OS.get_environment("IBS_NORMCHK") != "":
+		# which mesh owns the black jagged faces, and how many of its triangles face downward? A
+		# triangle whose geometric normal points down on a terrain surface is wound the wrong way:
+		# with culling on it is invisible, with culling off it is lit from a flipped normal.
+		for ch in get_children():
+			if not (ch is MeshInstance3D):
+				continue
+			var mi: MeshInstance3D = ch
+			var m: Mesh = mi.mesh
+			if m == null:
+				continue
+			for si in range(m.get_surface_count()):
+				var arr: = m.surface_get_arrays(si)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var idx = arr[Mesh.ARRAY_INDEX]
+				var down: int = 0
+				var tot: int = 0
+				if idx != null and idx.size() >= 3:
+					var t: int = 0
+					while t + 2 < idx.size():
+						var a: Vector3 = v[idx[t]]
+						var b: Vector3 = v[idx[t + 1]]
+						var c: Vector3 = v[idx[t + 2]]
+						var nrm: Vector3 = (b - a).cross(c - a)
+						if nrm.length() > 1e-6:
+							tot += 1
+							if nrm.normalized().y < -0.2:
+								down += 1
+						t += 3
+				print("NORMCHK %-22s surf=%d tris=%d down=%d" % [String(mi.name), si, tot, down])
+		get_tree().quit()
+		return
 
 	if OS.get_environment("IBS_ROADALL") != "":
 		# which road is the one that climbs into the sky? worst gap per road, named
@@ -263,3 +324,11 @@ func _ready() -> void :
 		tag = "road"
 	print("SHOT ", tag, " saved=", img.save_png("res://build/ab_%s.png" % tag))
 	get_tree().quit()
+
+
+
+func _nl_collect(n: Node, out: Array) -> void :
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			out.append(c)
+		_nl_collect(c, out)
