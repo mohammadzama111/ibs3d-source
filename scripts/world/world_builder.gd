@@ -4986,6 +4986,7 @@ func _build_ghat_mist() -> void :
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.disable_receive_shadows = true
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mat.vertex_color_use_as_albedo = true
 	var quad: = QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var mm: = MultiMesh.new()
@@ -4994,6 +4995,10 @@ func _build_ghat_mist() -> void :
 	# four banks along the dip, each three sheets inside a 3 m band
 	var banks: int = mini(4, int(pts.size() / 3))
 	mm.instance_count = banks * 3
+	# per-instance colour carries the distance fade: a bank far from the camera comes in at a lower
+	# alpha, so fifteen banks along the road never stack into a white wall at the far end. Without
+	# this the near banks are fine and the distance turns to milk.
+	mm.use_colors = true
 	var rng2: = RandomNumberGenerator.new()
 	rng2.seed = 4242
 	for bi in range(banks):
@@ -5004,6 +5009,9 @@ func _build_ghat_mist() -> void :
 			var b: = Basis(Vector3.UP, rng2.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, - PI * 0.5) * Basis.from_scale(Vector3(sx, sz, 1.0))
 			var off: Vector3 = Vector3(rng2.randf_range(-12.0, 12.0), float(k) * 1.3, rng2.randf_range(-12.0, 12.0))
 			mm.set_instance_transform(bi * 3 + k, Transform3D(b, p0 + off))
+			var dist: float = p0.distance_to(Vector3(142.6471, 250.0406, -1904.412))
+			var fade: float = clampf(1.0 - (dist - 120.0) / 420.0, 0.25, 1.0)
+			mm.set_instance_color(bi * 3 + k, Color(fade, fade, fade, 1.0))
 			if k == 0:
 				print("MISTDBG bank=", bi, " at=", p0 + off)
 	var mmi: = MultiMeshInstance3D.new()
