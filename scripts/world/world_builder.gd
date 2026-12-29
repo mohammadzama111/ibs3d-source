@@ -1558,13 +1558,17 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 			var lz: = ax / sqrt(ll) if ll > 0.0001 else 0.0
 			var sgn: = _ghat_bench_sg[i] if i < _ghat_bench_sg.size() else 1.0
 			best_side = (dx * lx + dz * lz) * sgn
-	if best >= blend_r * blend_r:
-		# The uphill bank fades into the natural hill at 11 m. The valley side must not: a ghat
-		# valley is not a 5 m gutter that ends in a wall of hill again. Let the fall run out to
-		# 60 m and only then hand over to the natural hill.
-		if best_side > 0.0 or best >= 3600.0:
-			return hill_y
+	# THE TEETH, 29 Dec: this used to RETURN hill_y the moment the distance crossed 11 m, so at
+	# 10.99 m the surface was the corridor's blended value and at 11.01 m it was the raw hill - a
+	# jump of metres between two neighbouring vertices, i.e. a wall of vertical triangles. The
+	# branch probe (IBS_BRANCHDBG) put the teeth exactly on this boundary. It is now a fade.
 	var d: = sqrt(best)
+	var far_t: float = 0.0
+	if best_side > 0.0:
+		far_t = clampf((d - blend_r) / 2.0, 0.0, 1.0)
+	elif d >= 55.0:
+		far_t = clampf((d - 55.0) / 5.0, 0.0, 1.0)
+	far_t = far_t * far_t * (3.0 - 2.0 * far_t)
 	# The flat-looking pad beside the road was not really the clamp: the road follows the hill, so
 	# the hill is naturally level right where the road is, and no amount of flattening made it
 	# worse. A road cut into a hill has a BANK behind it. Beyond the cut face the ground climbs
@@ -1629,7 +1633,7 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# unevenness off the carriageway and let it in past the verge.
 	var bump: = 0.22 * sin(x * 0.45) * sin(z * 0.37) * clampf((d - 6.0) / 4.0, 0.0, 1.0)
 	var out: = mixed + bump
-	return out
+	return lerpf(out, hill_y, far_t)
 
 
 func _cell_near_road(c: Vector3, r: float) -> bool :
@@ -1669,6 +1673,15 @@ func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, road_near
 
 
 func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
+	# IBS_BRANCHDBG: paint each vertex by WHICH branch produced its height - red where the ghat
+	# corridor changed the natural hill, green where the hill was left alone. One frame then says
+	# which code the teeth come from, instead of another guess.
+	if OS.get_environment("IBS_BRANCHDBG") != "":
+		var hill_dbg: float = WorldLayout.mountain_height(v.x, v.z)
+		var corr_dbg: float = _ghat_bench_height(v.x, v.z, hill_dbg)
+		if absf(corr_dbg - hill_dbg) > 0.01:
+			return Color(1.0, 0.0, 0.0)
+		return Color(0.0, 0.8, 0.0)
 	# IBS_TONEFLAT=1 paints the whole slope one tone: the fastest way to tell a tone problem from a
 	# lighting or geometry one.
 	if OS.get_environment("IBS_TONEFLAT") != "":
