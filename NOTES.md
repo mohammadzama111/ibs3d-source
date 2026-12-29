@@ -40,3 +40,19 @@ Do bilkul alag baatein hain, aur ek hi din me teen jagah ye bimari nikli:
 Sabak: koi bhi change ke baad, ye sabit karo ki wo apne output tak pahunchta hai - ek naap jo
 badalna chahiye tha, ya ek flat colour jo dikhna chahiye tha. Warna "lagta hai" ko "asar karta
 hai" samajh liya jata hai.
+
+## Jitne round, utni hi wo cheez matter nahi karti
+
+Wall ke foot ka malba chaar round chala: pehle sadak par tha (galat), phir size
+bada tha, phir flat plates the, phir pull-off chahiye tha - aur pull-off banane ke
+liye accepted wall ko hilana padta. Aakhir me wo 151-652 px ke beech hi raha, yani
+1x par dikhta hi nahi.
+
+Niyam: do round tak kisi detail ko theek karna theek hai. Teesre round par ruk kar
+poochho ki wo cheez frame me kitni badi hai. Agar uske liye koi accepted cheez
+(wall, road, palette) badalni pade, to jawab "nahi" hai. Bike 40-60 km/h par
+chalti hai aur aankh sadak par hoti hai: jo cheez screenshot me dekhne layak hai
+par khelte waqt koi nahi dekhta, wo feature nahi hai.
+
+Malba code git history me hai (commit 204bed01, f2e0b6e4) - wapas chahiye to
+wahan se, par default me wall ke foot par kuch nahi.

@@ -4676,19 +4676,6 @@ func _stall(pos: Vector3, yaw_deg: float) -> void :
 	root.add_child(mi)
 
 
-# Where the cut face steps back to leave a pull-off: 12 m pockets of 1.55 m set-back, hashed, and
-# only within sight of the standard camera (18-170 m from it). Everywhere else the wall is exactly
-# where it was accepted, and there is no rubble at all - empty verge is a design choice too.
-func _pulloff(p0: Vector3, i: int) -> float:
-	var anchor: Vector3 = Vector3(159.35, 248.0, -1906.74)
-	var danc: float = p0.distance_to(anchor)
-	if danc < 14.0 or danc > 90.0:
-		return 0.0
-	if _hash01(int(i / 2), 7801) >= 0.22:
-		return 0.0
-	return 1.55
-
-
 func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) -> void :
 	var h: = size * 0.5
 	var corners: = [
@@ -4704,50 +4691,6 @@ func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) ->
 		var c: Vector3 = corners[f[2]]
 		var d: Vector3 = corners[f[3]]
 		_quad_raw(st, a, bb, c, d)
-
-
-# A broken hunk of rock, not a box. Two things do the work and both are free:
-# the eight corners are pushed in or out by hash, so no face is flat and no edge is straight, and
-# every face gets its own normal, so the hunk is a set of planes meeting at angles - which is what
-# a freshly broken piece of rock is. A box lying on the ground reads as a crate; the same box with
-# its corners pulled about reads as rubble.
-func _hunk_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, sd: int, col: Color) -> void :
-	var h: = size * 0.5
-	var corners: Array = []
-	for i in range(8):
-		var sx: float = - 1.0 if (i & 1) == 0 else 1.0
-		var sy: float = - 1.0 if (i & 2) == 0 else 1.0
-		var sz: float = - 1.0 if (i & 4) == 0 else 1.0
-		var jx: float = 1.0 + (_hash01(sd * 31 + i * 7, 7101) - 0.5) * 0.30
-		var jy: float = 1.0 + (_hash01(sd * 37 + i * 11, 7103) - 0.5) * 0.26
-		var jz: float = 1.0 + (_hash01(sd * 41 + i * 13, 7107) - 0.5) * 0.30
-		corners.append(centre + basis * Vector3(sx * h.x * jx, sy * h.y * jy, sz * h.z * jz))
-	var faces: = [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]
-	for fi in range(faces.size()):
-		var f = faces[fi]
-		var a: Vector3 = corners[f[0]]
-		var b: Vector3 = corners[f[1]]
-		var c: Vector3 = corners[f[2]]
-		var d: Vector3 = corners[f[3]]
-		var n: Vector3 = (b - a).cross(c - a).normalized()
-		# Point every face out from the centre. Jittering the corners moves them far enough to flip
-		# the winding of some faces, and a flipped face is lit from behind: on screen the hunks came
-		# out with a few near-black facets, which is what made them read as flat cards.
-		var fc0: Vector3 = (a + b + c + d) * 0.25
-		if n.dot(fc0 - centre) < 0.0:
-			var tmp: Vector3 = b
-			b = d
-			d = tmp
-			n = - n
-		# each face gets its own tone as well as its own normal: a broken piece of rock is a set of
-		# planes that weathered differently, and without this the hunk reads as one flat card.
-		var ft: float = 0.90 + 0.20 * _hash01(sd * 53 + fi * 17, 7111)
-		var fc: Color = Color(col.r * ft, col.g * ft, col.b * ft)
-		for v in [a, b, c, a, c, d]:
-			st.set_normal(n)
-			st.set_uv(Vector2(v.x * 0.55, v.z * 0.55))
-			st.set_color(fc)
-			st.add_vertex(v)
 
 
 # One continuous arm instead of three separate boxes. Three boxes at different angles each leave a
@@ -8273,13 +8216,6 @@ func _ghat_rock_cut() -> void :
 	# stuck into a mound.
 	var _soil_paint: bool = OS.get_environment("IBS_SOILPAINT") == "1"
 	var _lip_on: bool = OS.get_environment("IBS_LIP") != "0"
-	var _malba_on: bool = OS.get_environment("IBS_MALBA") != "0"
-	# MALBA: the broken rock that collects at the foot of a cut face. Without it the wall meets the
-	# verge on a clean line and reads as a panel lowered into the ground instead of a face cut out
-	# of the hillside. Its own surface and the same rock material, so it matches the wall.
-	var rub_st: = SurfaceTool.new()
-	rub_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rub_n: int = 0
 	var lip_st: = SurfaceTool.new()
 	lip_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var lip_quads: int = 0
@@ -8295,12 +8231,8 @@ func _ghat_rock_cut() -> void :
 		var sg: = sgns[i]
 		var h0: = hs[i]
 		var h1: = hs[i + 1] if i + 1 < hs.size() else hs[i]
-		# PULL-OFFS: three places where the cut face steps back 1.55 m. That is where a ghat road
-		# actually has room to shed its rubble; everywhere else the wall stays exactly where it was,
-		# so the accepted wall is untouched except at these three pockets.
-		var setb: float = _pulloff(p0, i)
-		var b0: = p0 + left * ((5.4 + setb) * sg)
-		var b1: = p1 + left * ((5.4 + setb) * sg)
+		var b0: = p0 + left * (5.4 * sg)
+		var b1: = p1 + left * (5.4 * sg)
 		# A cut face is not one plane. Its top edge wanders by a quarter of its height, its beds are
 		# tilted a few degrees and their boundaries break up along the road, and every bed is made
 		# of separate blocks whose faces sit at different angles. Without those three things the
@@ -8401,42 +8333,6 @@ func _ghat_rock_cut() -> void :
 				_quad_out(lip_st, top0, top1, edge1, edge0, Vector3.UP, ct)
 				_quad_out(lip_st, edge0, edge1, bot1, bot0, outn, cf)
 				lip_quads += 2
-		if _malba_on and setb > 0.55:
-			# Malba only where there is room for it. The verge outside a pull-off is 0.40 m wide
-			# (road 10 m, wall base 5.4), and rubble crammed into it measured 151 px - invisible.
-			# A real ghat road sheds its rubble in the pockets where the face steps back, and stays
-			# clean everywhere else: empty ground is a design choice too.
-			var cn: int = 9 + int(_hash01(int(s0 * 3.0), 7703) * 7.0)
-			for k in range(cn):
-				var hs1: float = _hash01(int(s0 * 11.0 + k * 7.0), 7709)
-				# 0.15 m kankad up to a 0.60 m block, squared bias to small
-				var mx: float = 0.15 + 0.45 * pow(hs1, 2.2)
-				var along: float = (_hash01(int(s0 * 13.0 + k * 3.0), 7711) - 0.5) * 6.4
-				# inside the pocket, up to its own front edge: the heap may spill toward the road
-				# here because the face is set back, but never past the asphalt edge at 5.0 m
-				var out_max: float = setb + 0.20 - mx * 0.5
-				var outp: float = 0.10 + maxf(0.02, out_max - 0.10) * _hash01(int(s0 * 17.0 + k * 5.0), 7713)
-				var cpos: Vector3 = b0 + d * along + outn * outp
-				cpos.y = b0.y + mx * 0.10
-				var yaw: float = _hash01(int(s0 * 19.0 + k * 11.0), 7717) * TAU
-				var tilt: float = (_hash01(int(s0 * 23.0 + k * 13.0), 7719) - 0.5) * 1.5
-				var roll: float = (_hash01(int(s0 * 29.0 + k * 17.0), 7721) - 0.5) * 1.5
-				var bb: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt) * Basis(Vector3.FORWARD, roll)
-				# three dimensions within 62-100% of each other: no chunk has a short axis, so none
-				# of them is a flat plate however it is rotated
-				var dx: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 43.0 + k * 23.0), 7727))
-				var dy: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 47.0 + k * 29.0), 7729))
-				var dz: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 53.0 + k * 31.0), 7731))
-				var tone: float = _hash01(int(s0 * 31.0 + k * 19.0), 7723)
-				var col: Color
-				if tone < 0.40:
-					col = Color(0.300, 0.288, 0.272).srgb_to_linear()
-				elif tone < 0.78:
-					col = Color(0.445, 0.352, 0.258).srgb_to_linear()
-				else:
-					col = Color(0.640, 0.588, 0.500).srgb_to_linear()
-				_hunk_mesh(rub_st, cpos, Vector3(dx, dy, dz), bb, int(s0 * 7.0) + k * 13, col)
-				rub_n += 1
 		var cols: int = 6
 		var rows: int = 9
 		for cj in range(cols):
@@ -8602,22 +8498,6 @@ func _ghat_rock_cut() -> void :
 		mesh.surface_set_material(0, mat)
 	else:
 		mesh.surface_set_material(0, mat_rock_sh)
-		if OS.get_environment("IBS_MALBA") == "dbg":
-			print("MALBADBG chunks=", rub_n, " verts=", rub_st.commit().surface_get_array_len(0) if rub_n > 0 else 0)
-		if rub_n > 0:
-			var rmesh2: = rub_st.commit()
-			if rmesh2.get_surface_count() > 0:
-				# Its own material, not the wall's rock tile. The wall shader keeps only the HUE of
-				# COLOR (it divides by the max channel), so a deep grey and a pale chunk would come
-				# out the same brightness - and brightness is most of what tells rubble apart. Vertex
-				# colour as albedo costs nothing: the malba is already its own surface, one draw call.
-				var rmat: = _mat(Color(1, 1, 1), 0.0, 0.92)
-				rmat.vertex_color_use_as_albedo = true
-				rmesh2.surface_set_material(0, rmat)
-				var rmi: = MeshInstance3D.new()
-				rmi.name = "GhatCutMalba"
-				rmi.mesh = rmesh2
-				root.add_child(rmi)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		print("CUTDBG mesh verts=", mesh.surface_get_array_len(0), " idx=", mesh.surface_get_array_index_len(0), " tris=", int(mesh.surface_get_array_index_len(0) / 3))
 		var ab: = mesh.get_aabb()
