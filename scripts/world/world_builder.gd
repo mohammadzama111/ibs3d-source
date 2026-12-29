@@ -6124,6 +6124,16 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, conc_d)
 		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, conc_d)
 
+	# Shop band: the wall from the top of the shop shutter (2.9 m) to the cornice (4.98) is bare on
+	# every building, which is why the whole street reads as one colour at eye level - and eye level
+	# is exactly where the camera sits. Every Indian shop carries a painted board there. One
+	# saturated colour per building, kept clear of the shop label at 3.0-3.9 m, with a dark edge
+	# above and below so the band ends instead of fading into the wall.
+	var band_cols: = [Color("#a83a2c"), Color("#c4881c"), Color("#2c6b66"), Color("#8a3a60"), Color("#34497f"), Color("#66762c")]
+	var bcol: Color = band_cols[idx % band_cols.size()]
+	_box_vc(st, pos + b * Vector3(0, 4.40, 0), Vector3(foot + 0.14, 0.86, foot + 0.14), b, bcol)
+	_box_vc(st, pos + b * Vector3(0, 3.95, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
+	_box_vc(st, pos + b * Vector3(0, 4.85, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
 	# cornice above the shop board: the building leans out over the street a little
 	# the cornice used to be foot + 0.6, so at a block corner it hung 0.3 m into empty air as a bright
 	# slab; 0.26 keeps it as a trim on the building instead of a tray sticking out
