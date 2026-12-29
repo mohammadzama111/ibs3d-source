@@ -1,0 +1,46 @@
+class_name MistScreen
+extends CanvasLayer
+# Screen fog for riding through ghat mist. The mist sheets are geometry, and they always stay at a
+# distance - the near fade that stops a sheet flashing white as the bike passes under it also means
+# the player never feels inside the mist. So the FEELING is done on the screen: one distance per
+# frame (to the nearest bank), one full-screen tint whose alpha falls from full at 0 m to zero at
+# 40 m. Cost: one distance and one quad, no geometry, no per-sheet work.
+
+var rect: ColorRect
+var banks: Array = []
+var tint: Color = Color(0.86, 0.88, 0.92)
+var max_alpha: float = 0.30
+var fade_m: float = 40.0
+
+
+func setup(points: Array) -> void:
+	banks = points
+	layer = 5
+	rect = ColorRect.new()
+	rect.name = "MistScreenTint"
+	rect.color = Color(tint.r, tint.g, tint.b, 0.0)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.offset_left = 0.0
+	rect.offset_top = 0.0
+	rect.offset_right = 0.0
+	rect.offset_bottom = 0.0
+	add_child(rect)
+
+
+func nearest_bank_distance(p: Vector3) -> float:
+	var best: float = 1e18
+	for b in banks:
+		best = minf(best, p.distance_to(b))
+	return best
+
+
+func _process(_delta: float) -> void:
+	if rect == null or banks.is_empty():
+		return
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var d: float = nearest_bank_distance(cam.global_position)
+	var a: float = clampf(1.0 - d / fade_m, 0.0, 1.0) * max_alpha
+	rect.color = Color(tint.r, tint.g, tint.b, a)

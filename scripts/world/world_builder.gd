@@ -4978,7 +4978,10 @@ func _mist_points() -> Array:
 			for dd in [14.0, 22.0, 32.0, 44.0]:
 				var c: Vector3 = rp + perp * (float(dd) * float(side))
 				var gy: float = WorldLayout.mountain_height(c.x, c.z)
-				if absf(gy - rp.y) > 7.0:
+				# the ground has to be BELOW the road, 1-9 m down: mist lies in the dip. Allowing it
+				# up to 7 m above the road put a bank on a crest at 270 m, where it read as a white
+				# cloud sitting on top of the hill instead of mist lying on the ground.
+				if gy > rp.y - 1.0 or gy < rp.y - 9.0:
 					continue
 				var p: Vector3 = Vector3(c.x, gy + 1.2, c.z)
 				var blocked: bool = false
@@ -5059,6 +5062,15 @@ void fragment() {
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
+	# The sheets stay at a distance by design, so the feeling of being IN the mist is done on the
+	# screen: one distance to the nearest bank per frame, one full-screen tint, full at 0 m and gone
+	# at 40 m. IBS_MISTSCREEN=0 turns it off so the two halves can be judged separately.
+	if OS.get_environment("IBS_MISTSCREEN") != "0":
+		var ms: CanvasLayer = load("res://scripts/world/mist_screen.gd").new()
+		ms.name = "MistScreen"
+		root.add_child(ms)
+		ms.setup(pts)
+		print("MISTDBG screen tint on, banks=", pts.size(), " cam_dist=", ms.nearest_bank_distance(Vector3(142.6471, 250.0406, -1904.412)))
 
 
 func _build_clouds() -> void :
