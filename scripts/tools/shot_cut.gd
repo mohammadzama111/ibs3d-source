@@ -130,32 +130,27 @@ func _ready() -> void :
 				print("WALLVS max_wall_y=%.2f at %s | terrain_there=%.2f" % [maxy, str(maxy_p), WorldLayout.mountain_height(maxy_p.x, maxy_p.z)])
 				print("WALLVS worst_over_terrain=%.2f m at %s | wall_y=%.2f terrain=%.2f" % [worst, str(worst_p), worst_p.y, worst_terr])
 
-	# Tile probe: a 4 x 4 m quad standing on the road, carrying the wall's own ShaderMaterial with
-	# UV 0..1 over exactly one tile. If the blocks are invisible here too, the tile is the problem;
-	# if they show here but not on the wall, the wall's UV or its displacement is the problem.
-	if OS.get_environment("IBS_TILEPROBE") == "1" and _wb.mat_rock_sh != null:
-		var qst: = SurfaceTool.new()
-		qst.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var qc: Vector3 = Vector3(190.0, 19.6, -1122.0)
-		var qr: = Vector3(1, 0, 0)
-		var qu: = Vector3(0, 1, 0)
-		var hw2: float = 2.0
-		var corners2: Array = [
-			[qc - qr * hw2 - qu * hw2, Vector2(0, 1)],
-			[qc + qr * hw2 - qu * hw2, Vector2(1, 1)],
-			[qc + qr * hw2 + qu * hw2, Vector2(1, 0)],
-			[qc - qr * hw2 + qu * hw2, Vector2(0, 0)],
-		]
-		for tri in [[0, 1, 2], [0, 2, 3]]:
-			for k in tri:
-				qst.set_normal(Vector3(0, 0, 1))
-				qst.set_uv(corners2[k][1])
-				qst.add_vertex(corners2[k][0])
-		var qi: = MeshInstance3D.new()
-		qi.mesh = qst.commit()
-		qi.mesh.surface_set_material(0, _wb.mat_rock_sh)
-		add_child(qi)
-		print("TILEPROBE quad at ", qc, " with the wall material")
+	# What is actually inside the imported texture? Printing four pixels settles whether the ctex the
+	# shader samples is the tile on disk or a stale import.
+	if OS.get_environment("IBS_TEXPIX") == "1":
+		var tx: Texture2D = load("res://assets/tex/rock_tile_512.png")
+		if tx != null:
+			var im: Image = tx.get_image()
+			print("TEXPIX size=", im.get_width(), "x", im.get_height(), " mips=", im.has_mipmaps())
+			for pt in [Vector2i(5, 5), Vector2i(150, 5), Vector2i(5, 150), Vector2i(300, 300)]:
+				print("TEXPIX ", pt, " = ", im.get_pixel(pt.x, pt.y))
+		# which material is actually on the wall's surface, and does it hold the tile?
+		for ch2 in get_children():
+			if ch2 is MeshInstance3D and ch2.mesh is ArrayMesh and ch2.mesh.get_surface_count() > 0:
+				var m2: Material = ch2.mesh.surface_get_material(0)
+				if m2 == null:
+					continue
+				var cls: String = m2.get_class()
+				var extra: String = ""
+				if m2 is ShaderMaterial:
+					var sm2: ShaderMaterial = m2
+					extra = " has_rock=" + str(sm2.get_shader_parameter("rock") != null) + " code_len=" + str(sm2.shader.code.length() if sm2.shader != null else 0)
+				print("MATDBG ", ch2.name, " surface0=", cls, extra)
 
 	var cam: = Camera3D.new()
 	cam.fov = 68.0

@@ -130,15 +130,23 @@ void fragment() {
 	float wx = abs(wnrm.x);
 	float wz = abs(wnrm.z);
 	float wsum = max(wx + wz, 0.0001);
-	vec2 uv = vec2((wpos.z * wx + wpos.x * wz) / wsum, wpos.y) * 0.25;
+	// 0.25 put one tile over 4 m, which made a block about a metre and, with the relief on top,
+	// the joints disappeared. 0.4 gives one tile per 2.5 m: blocks about 0.6 m, beds about 0.5 m,
+	// which is the size a real cut face has at arm's length.
+	// The blend divided by the normal's own horizontal weight, and on the parts of the face whose
+	// normal leans up that weight goes towards nothing: the UV then exploded and the tile repeated
+	// hundreds of times across the wall. That is why no block was ever visible, and why changing the
+	// tile's contrast made no difference. A fixed diagonal projection cannot explode; it stretches
+	// a little where the road bends, which the rock can carry.
+	vec2 uv = vec2((wpos.x + wpos.z) * 0.7071, wpos.y) * 0.4;
 	// One 512 tile over 4 m of wall shows its own seam as a straight vertical line where the beds
 	// break. Blend a second copy at 1.37x with a different offset, picked by a low-frequency mask,
 	// so no repeat lands on the same pixels twice.
-	vec3 a = texture(rock, uv).rgb;
-	vec3 b = texture(rock, uv * 1.37 + vec2(0.21, 0.77)).rgb;
-	float m = texture(rock, uv * 0.19 + vec2(0.53, 0.11)).r;
-	vec3 t = mix(a, b, smoothstep(0.36, 0.64, m));
-	vec3 fine = texture(rock, uv * 12.0 + vec2(0.11, 0.83)).rgb;
+	// The tile is masonry now: blocks, joints and bevels. Blending a second copy of it at 1.37x
+	// smeared every joint into mush, so the tile is fetched once and the fine copy is only a
+	// whisper of grit.
+	vec3 t = texture(rock, uv).rgb;
+	vec3 fine = texture(rock, uv * 4.0 + vec2(0.11, 0.83)).rgb;
 	// The tile carries the rock albedo itself (mean linear about 0.34), so COLOR must not multiply
 	// its brightness in - that is what dragged the face near-black, and normalising the tile 3.3x
 	// to undo it is what turned the rock sandy. COLOR keeps only its tone (the beds and the contact
@@ -147,7 +155,7 @@ void fragment() {
 	// Measured, not guessed: the tile as albedo (mean linear 0.34) rendered the wall near-white, and
 	// the raw multiply rendered it near-black at 0.04. Between those two, 0.30 lands the wall at the
 	// rock tone this face already had (L about 105).
-	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.94 + 0.12 * fine.r);
+	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.96 + 0.08 * fine.r);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
 }
