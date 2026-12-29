@@ -1168,7 +1168,10 @@ func set_night_facades(on: bool) -> void :
 	if mat_lamp_head != null:
 		mat_lamp_head.emission_energy_multiplier = 1.15 if on else 0.0
 	if mat_lamp_lens != null:
-		mat_lamp_lens.emission_energy_multiplier = 3.2 if on else 0.0
+		# 3.2 clipped the lens's bottom face to pure white: with glow OFF project-wide (see
+		# env.glow_enabled = false) there is no bloom to soften it, so it read as a white pillow
+		# with a hard edge. 1.7 stays bright but keeps its amber.
+		mat_lamp_lens.emission_energy_multiplier = 1.7 if on else 0.0
 	# swap the wall texture, not an emission map: emission_texture is ignored here and painted the
 	# whole building white. Day texture is kept in the material's meta so the swap is reversible.
 	for hn in ["CityHoardingGlow", "CityHoardingSpill"]:
