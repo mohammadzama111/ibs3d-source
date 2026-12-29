@@ -29,17 +29,6 @@ func _ready() -> void :
 	if OS.get_environment("IBS_MAG") != "":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color(1.0, 0.0, 1.0)
-	if OS.get_environment("IBS_NODELIST") != "":
-		var _nl: Array = []
-		_nl_collect(self, _nl)
-		for _m in _nl:
-			var _mi: MeshInstance3D = _m
-			var _mp: String = "none"
-			if _mi.mesh != null and _mi.mesh.get_surface_count() > 0:
-				var _sm = _mi.mesh.surface_get_material(0)
-				if _sm != null:
-					_mp = _sm.resource_path
-			print("NODE ", String(_mi.get_path()), " parent=", String(_mi.get_parent().name), " aabb=", _mi.get_aabb(), " mat=", _mp)
 	we.environment = env
 	add_child(we)
 	var sun: = DirectionalLight3D.new()
@@ -65,6 +54,19 @@ func _ready() -> void :
 		_wb._build_mountain()
 		print("SHOTROAD terrain_ms=", Time.get_ticks_msec() - t0)
 	_wb._build_roads()
+	if OS.get_environment("IBS_NODELIST") != "":
+		_nl_dump()
+	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
+	# to the one mesh that owns it by bisection instead of by guessing.
+	var _only: String = OS.get_environment("IBS_ONLY")
+	if _only != "":
+		var _al2: Array = []
+		_gi_collect(self, _al2)
+		for _g2 in _al2:
+			var _gi2: GeometryInstance3D = _g2
+			if String(_gi2.name) != _only:
+				_gi2.visible = false
+		print("ONLY ", _only)
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
 	if OS.get_environment("IBS_UNSHADED") != "":
@@ -332,3 +334,40 @@ func _nl_collect(n: Node, out: Array) -> void :
 		if c is MeshInstance3D:
 			out.append(c)
 		_nl_collect(c, out)
+
+
+func _nl_dump() -> void :
+	var _all: Array = []
+	_gi_collect(self, _all)
+	print("NODELIST count=", _all.size())
+	for _g in _all:
+		var _gi: GeometryInstance3D = _g
+		var _cls: String = _gi.get_class()
+		var _ab: AABB = _gi.get_aabb()
+		var _albedo: String = "n/a"
+		var _matp: String = "none"
+		var _mats: Array = []
+		if _gi is MeshInstance3D and (_gi as MeshInstance3D).mesh != null:
+			var _m: Mesh = (_gi as MeshInstance3D).mesh
+			for _si in range(_m.get_surface_count()):
+				_mats.append(_m.surface_get_material(_si))
+		elif _gi is MultiMeshInstance3D and (_gi as MultiMeshInstance3D).multimesh != null:
+			_mats.append((_gi as MultiMeshInstance3D).multimesh.mesh)
+		for _mm in _mats:
+			if _mm is Material:
+				_matp = _mm.resource_path
+				if _mm is StandardMaterial3D:
+					_albedo = str((_mm as StandardMaterial3D).albedo_color)
+		var _inst: String = ""
+		if _gi is MultiMeshInstance3D:
+			var _mmi: MultiMeshInstance3D = _gi
+			if _mmi.multimesh != null:
+				_inst = " instances=%d" % _mmi.multimesh.instance_count
+		print("NODE ", _cls, " ", String(_gi.get_path()), " aabb_size=", _ab.size, " aabb_pos=", _ab.position, " mat=", _matp, " albedo=", _albedo, _inst)
+
+
+func _gi_collect(n: Node, out: Array) -> void :
+	for c in n.get_children():
+		if c is GeometryInstance3D:
+			out.append(c)
+		_gi_collect(c, out)
