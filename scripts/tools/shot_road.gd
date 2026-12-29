@@ -19,6 +19,10 @@ func _ready() -> void :
 	# added in world_builder changed 13 pixels of these frames because this rig built its own sun and
 	# environment - every lighting frame before that was judging a different scene from the game's.
 	_wb._build_environment()
+	if OS.get_environment("IBS_PAINTALL") != "" and _wb.env != null:
+		# exact readback: no tonemapping, no exposure scaling on the painted colours
+		_wb.env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		_wb.env.tonemap_exposure = 1.0
 	var t0: int = Time.get_ticks_msec()
 	# IBS_TERRAIN=1 builds the real ground and mountain under the roads. Without it this scene is
 	# roads only, and a road cannot be judged against ground that is not there - the fill slope was
@@ -35,6 +39,11 @@ func _ready() -> void :
 	# frame showed the terrain's raw 11 m step with no wall in front of it, which is not the game.
 	if OS.get_environment("IBS_PROPS") != "":
 		_wb._build_mountain_props()
+		# The GAME commits the lamp geometry (scripts/world/world.gd calls builder.finish_lamps());
+		# this rig never did, so every lamp placed in the ghat was built into a SurfaceTool and
+		# thrown away - the frames had no lamp posts at all, and the "blue crosses" the parent kept
+		# pointing at were model instances, not lamps.
+		_wb.finish_lamps()
 		print("PROPS built")
 	# IBS_STATS=<node>: triangle count, total area, degenerate count and open (boundary) edges for
 	# one mesh. A mesh that "is there but invisible" is either empty, or made of slivers, or open.
@@ -95,6 +104,21 @@ func _ready() -> void :
 					print("  override tex=", (_mo as StandardMaterial3D).albedo_texture != null, " triplanar=", (_mo as StandardMaterial3D).uv1_triplanar)
 				if _mm2 != null and _mm2 is StandardMaterial3D:
 					print("  mesh_mat tex=", (_mm2 as StandardMaterial3D).albedo_texture != null, " triplanar=", (_mm2 as StandardMaterial3D).uv1_triplanar, " uv_scale=", (_mm2 as StandardMaterial3D).uv1_scale)
+	# IBS_PAINTMODELS: paint every batcher-placed model instance (@-named) one flat colour. A small
+	# object that no named mesh explains is almost always one of these, and this says so in one frame.
+	if OS.get_environment("IBS_PAINTMODELS") != "":
+		var _pm2: Array = []
+		_gi_collect(self, _pm2)
+		var _cnt: int = 0
+		var _mm4: StandardMaterial3D = StandardMaterial3D.new()
+		_mm4.albedo_color = Color(1, 0, 1)
+		_mm4.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mm4.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for _g3 in _pm2:
+			if String((_g3 as Node).name).begins_with("@"):
+				(_g3 as GeometryInstance3D).material_override = _mm4
+				_cnt += 1
+		print("PAINTMODELS ", _cnt)
 	# IBS_PAINTALL: paint EVERY mesh with a unique colour and print the legend. Then a pixel read from
 	# the frame names the mesh at that pixel - no raycast, no physics collider, no guessing a box.
 	if OS.get_environment("IBS_PAINTALL") != "":
@@ -102,13 +126,16 @@ func _ready() -> void :
 		_gi_collect(self, _pa3)
 		for _i3 in range(_pa3.size()):
 			var _nm3: String = String((_pa3[_i3] as Node).name)
-			var _c3: Color = Color.from_hsv(fmod(float(_i3) * 0.137, 1.0), 1.0, 1.0)
+			# ID encoded in the colour, not a nearest-match hue: decode the pixel back to an exact
+			# index. Hue stepping repeated every ~7 entries and tonemapping shifted the painted
+			# colour, which is how a 1 m bush 900 m away got named as the parapet.
+			var _c3: Color = Color8((_i3 * 37) % 256, (_i3 * 73) % 256, (_i3 * 151) % 256)
 			var _m3: StandardMaterial3D = StandardMaterial3D.new()
 			_m3.albedo_color = _c3
 			_m3.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			_m3.cull_mode = BaseMaterial3D.CULL_DISABLED
 			(_pa3[_i3] as GeometryInstance3D).material_override = _m3
-			print("PAL %d %s %d %d %d" % [_i3, _nm3, int(_c3.r * 255.0), int(_c3.g * 255.0), int(_c3.b * 255.0)])
+			print("PAL %d %s %d %d %d" % [_i3, _nm3, (_i3 * 37) % 256, (_i3 * 73) % 256, (_i3 * 151) % 256])
 	# IBS_PAINT2=<name1,name2,...>: paint several meshes at once, each a different flat colour, and
 	# print the legend. One render then names every mystery surface instead of one render per mesh.
 	var _pn2: String = OS.get_environment("IBS_PAINT2")

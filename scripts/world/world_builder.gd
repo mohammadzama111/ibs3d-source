@@ -279,6 +279,7 @@ var mat_red: StandardMaterial3D
 var mat_green: StandardMaterial3D
 var mat_amber: StandardMaterial3D
 var mat_lamp_head: StandardMaterial3D
+var mat_lamp_pole: StandardMaterial3D
 var env: Environment
 var sun: DirectionalLight3D
 var sky_material: ProceduralSkyMaterial
@@ -2032,7 +2033,7 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# Shrub mottling is the thing that makes dry ground read as ground, and it has to be its OWN
 	# field: the ground-patch fields sit at 0.6-0.9 on this hill, so driving green from them produced
 	# 41 changed pixels out of 230400 - i.e. nothing.
-	var green_w: float = smoothstep(0.46, 0.72, n3) * 0.60 + smoothstep(0.75, 0.40, h) * 0.25
+	var green_w: float = smoothstep(0.46, 0.72, n3) * 0.78 + smoothstep(0.75, 0.40, h) * 0.25
 	c = c.lerp(green, clampf(green_w, 0.0, 0.9))
 	# Right beside the ghat road a stone patch read as wet asphalt spilled on the grass - the most
 	# eye-catching thing in the frame. Fade the stone tone out within ~10 m of the road; the verge
@@ -2043,6 +2044,13 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# the low ground sits in its own shade: a cheap height darkening, no AO pass and no extra
 	# triangles, which is what a 3 GB phone can afford
 	c = c.darkened(smoothstep(0.75, 0.40, h) * 0.20)
+	# Slope darkening: the cheapest AO a 3 GB phone can have. A steeper face catches less sky and
+	# sits in its own shade, and without it the gullies read as colour changes rather than as dips.
+	# Central difference on the height function, 1.5 m either side, at build time only.
+	var dhx: float = WorldLayout.mountain_height(v.x + 1.5, v.z) - WorldLayout.mountain_height(v.x - 1.5, v.z)
+	var dhz: float = WorldLayout.mountain_height(v.x, v.z + 1.5) - WorldLayout.mountain_height(v.x, v.z - 1.5)
+	var slope: float = clampf(sqrt(dhx * dhx + dhz * dhz) / 3.0, 0.0, 1.0)
+	c = c.darkened(slope * 0.22)
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
 	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()
@@ -8374,7 +8382,11 @@ func finish_lamps() -> void :
 		return
 	_lamp_st.generate_normals()
 	var mesh: = _lamp_st.commit()
-	mesh.surface_set_material(0, mat_metal)
+	# A neutral dark grey pole, not the bluish metal: at 30 m the blue read as a bright cross against
+	# the sky and the hill. A street lamp pole is the darkest thing on that edge, not the lightest.
+	if mat_lamp_pole == null:
+		mat_lamp_pole = _mat(Color("#3c3b38"), 0.0, 0.7)
+	mesh.surface_set_material(0, mat_lamp_pole)
 	var mi: = MeshInstance3D.new()
 	mi.name = "CityLampPoles"
 	mi.mesh = mesh
@@ -8450,9 +8462,15 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 		_lamp_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_lamp_head_st = SurfaceTool.new()
 		_lamp_head_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.6, 0), Vector3(0.18, 7.2, 0.18), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.1, -1.1), Vector3(0.12, 0.12, 2.2), b)
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.0, -2.0), Vector3(0.5, 0.16, 0.9), b)
+	# A street lamp read as a blue cross from 30 m: the 0.18 m pole is under a pixel wide, so only the
+	# straight horizontal arm showed. Thicker pole, a small base, and the arm as three short segments
+	# that rise and then bend down to the head - a lamp silhouette instead of a T.
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.8, 0), Vector3(0.26, 7.6, 0.26), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.35, -0.45), Vector3(0.20, 0.20, 1.0), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.55, -1.25), Vector3(0.17, 0.17, 0.95), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.42, -1.95), Vector3(0.15, 0.15, 0.75), b)
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.28, -2.30), Vector3(0.52, 0.20, 0.86), b)
 
 
 
