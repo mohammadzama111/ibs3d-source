@@ -297,6 +297,10 @@ func _add_poles_and_cables(i0: int, wleft: Vector3, wsgn: float) -> void :
 		arm.position = pp + Vector3(0.0, 7.4, 0.0)
 		add_child(arm)
 	# two cables per span, sagging: a straight line between poles reads as a rod, not a wire
+	# IBS_NOCABLE leaves the poles (they are the scale reference) and drops the cables: a cable
+	# shadow falls right across the wall and then the wall cannot be judged at all.
+	if OS.get_environment("IBS_NOCABLE") != "":
+		return
 	for k in range(tops.size() - 1):
 		var a: Vector3 = tops[k]
 		var b: Vector3 = tops[k + 1]

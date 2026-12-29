@@ -126,9 +126,21 @@ def main(path: str) -> None:
     # --- height and tone fields ----------------------------------------------------------------
     H = [0.0] * (SIZE * SIZE)
     TONE = [0.0] * (SIZE * SIZE)
+    # Every block gets its own strata: amplitude, phase, tilt and frequency, drawn per block. One
+    # set of straight bands repeated across the whole wall is what made the face look like planks.
+    STR_A = [0.0] * (SIZE * SIZE)
+    STR_P = [0.0] * (SIZE * SIZE)
+    STR_T = [0.0] * (SIZE * SIZE)
+    STR_F = [1.0] * (SIZE * SIZE)
 
     def fill_rect(x0: float, y0: int, w: float, h: int, tone: float, proud: float) -> None:
-        """Fill a block's area with a slightly domed face and its own tone."""
+        """Fill a block's area with a slightly domed face, its own tone and its own strata."""
+        bs = int(hash01(int(x0), int(y0), 77) * 1000)
+        # a third of the blocks show no layering at all, the way a broken face often does
+        amp = 0.0 if bs % 3 == 0 else rnd.uniform(0.008, 0.030)
+        phase = rnd.uniform(0.0, math.tau)
+        tilt = rnd.uniform(-0.16, 0.16)
+        freq = rnd.uniform(0.45, 1.35)
         for yy in range(int(y0), int(y0) + int(h)):
             if yy < 0 or yy >= SIZE:
                 continue
@@ -141,6 +153,10 @@ def main(path: str) -> None:
                 idx = yy * SIZE + xx
                 H[idx] = proud + 0.10 * dome
                 TONE[idx] = tone
+                STR_A[idx] = amp
+                STR_P[idx] = phase
+                STR_T[idx] = tilt
+                STR_F[idx] = freq
 
     # draw courses first, then the tall blocks over them
     for c in courses:
@@ -152,23 +168,33 @@ def main(path: str) -> None:
     # --- joints --------------------------------------------------------------------------------
     # A joint is a groove: the face drops away over about 4 cm on each side and the bottom of the
     # groove is flat. The bevel falls out of the height field itself.
-    bevel = max(2, int(0.035 * PX_PER_M))
+    # A joint is a hole, and a hole is dark all the way down: the floor of the groove sits near
+    # zero and the sides climb back to the face over 3-5 cm. Its width varies from 1 cm to 6 cm -
+    # one width everywhere is what makes a joint look drawn instead of cut.
+    ramp = max(3, int(0.025 * PX_PER_M))
 
-    def groove_v(xc: float, y0: int, h: int) -> None:
+    def groove_v(xc: float, y0: int, h: int, wj: int) -> None:
         for yy in range(y0, min(SIZE, y0 + h)):
-            for d in range(-bevel, bevel + 1):
-                t = abs(d) / float(bevel)
-                depth = 0.16 + 0.44 * (t * t)
+            for d in range(-(wj + ramp), wj + ramp + 1):
+                t = 0.0
+                if abs(d) > wj:
+                    t = (abs(d) - wj) / float(ramp)
+                # smoothstep: the sides of the groove are stone, not a bevel line
+                s2 = t * t * (3.0 - 2.0 * t)
+                depth = 0.06 + 0.66 * s2
                 idx = yy * SIZE + (int(xc) + d) % SIZE
                 H[idx] = min(H[idx], depth)
 
-    def groove_h(yc: int, x0: float, w: float) -> None:
-        for d in range(-bevel, bevel + 1):
+    def groove_h(yc: int, x0: float, w: float, wj: int) -> None:
+        for d in range(-(wj + ramp), wj + ramp + 1):
             yy = yc + d
             if yy < 0 or yy >= SIZE:
                 continue
-            t = abs(d) / float(bevel)
-            depth = 0.16 + 0.44 * (t * t)
+            t = 0.0
+            if abs(d) > wj:
+                t = (abs(d) - wj) / float(ramp)
+            s2 = t * t * (3.0 - 2.0 * t)
+            depth = 0.06 + 0.66 * s2
             for k in range(int(round(w))):
                 idx = yy * SIZE + int(x0 + k) % SIZE
                 H[idx] = min(H[idx], depth)
@@ -176,25 +202,26 @@ def main(path: str) -> None:
     # vertical joints: every block boundary of every course, and the tall blocks' own sides
     for c in courses:
         for b in c["blocks"]:
-            groove_v(b["x0"], c["y0"], c["h"])
+            groove_v(b["x0"], c["y0"], c["h"], rnd.randint(1, max(2, int(0.012 * PX_PER_M))))
     for t in talls:
-        groove_v(t["x0"], t["y0"], t["h"])
-        groove_v(t["x0"] + t["w"], t["y0"], t["h"])
+        groove_v(t["x0"], t["y0"], t["h"], rnd.randint(1, max(2, int(0.012 * PX_PER_M))))
+        groove_v(t["x0"] + t["w"], t["y0"], t["h"], rnd.randint(1, max(2, int(0.012 * PX_PER_M))))
 
     # bed joints, except where a tall block crosses the bed
     for i, c in enumerate(courses[:-1]):
         yb = c["y0"] + c["h"]
         spans = [(t["x0"], t["w"]) for t in talls if t["y0"] == c["y0"]]
+        wj = rnd.randint(1, max(2, int(0.012 * PX_PER_M)))
         if not spans:
-            groove_h(yb, 0, SIZE)
+            groove_h(yb, 0, SIZE, wj)
             continue
         xs = 0
         for (sx, sw) in sorted(spans, key=lambda s: s[0]):
             if sx > xs:
-                groove_h(yb, xs, sx - xs)
+                groove_h(yb, xs, sx - xs, wj)
             xs = max(xs, sx + sw)
         if xs < SIZE:
-            groove_h(yb, xs, SIZE - xs)
+            groove_h(yb, xs, SIZE - xs, wj)
 
     # --- chipped edges: notches bitten out of a few block corners -------------------------------
     for _ in range(26):
@@ -225,20 +252,28 @@ def main(path: str) -> None:
             idx = yy * SIZE + xx
             h = H[idx]
             v = 0.50 + 0.15 * TONE[idx]
-            # strata: faint bands along the bed, the way a cut face shows its layers
-            v += 0.050 * math.sin((yy % SIZE) * 0.9 + ri * 2.1)
+            # this block's own layering, tilted its own way, broken up so the bands do not run
+            # the full width like a machined groove
+            amp = STR_A[idx]
+            if amp > 0.0:
+                ph = (yy + STR_T[idx] * xx) * STR_F[idx] + STR_P[idx]
+                brk = 0.45 + 0.55 * fbm(xx * 0.020, yy * 0.020, 31, 3)
+                v += amp * math.sin(ph) * brk
             v += 0.05 * (fbm(xx * 0.055, yy * 0.055, 3) - 0.5)
             v += 0.035 * (fbm(xx * 0.24, yy * 0.24, 11) - 0.5)
             v += 0.045 * (hash01(xx, yy, 23) - 0.5)
-            # the groove is dirt and shadow
-            if h < 0.60:
-                v *= 0.62 + 0.38 * (h / 0.60)
+            # the groove is a hole: dark at the bottom, climbing back to the face smoothly, so it
+            # reads as depth and not as a line drawn on the stone
+            if h < 0.72:
+                t = max(0.0, min(1.0, (h - 0.06) / 0.66))
+                sm = t * t * (3.0 - 2.0 * t)
+                v *= 0.58 + 0.42 * sm
             # a little light on the upper and left side of every block, where the sun catches the
             # bevel; the shader adds the real relief on top of this
             hx = H[yy * SIZE + (xx + 1) % SIZE]
             hy = H[((yy + 1) % SIZE) * SIZE + xx]
-            v += 0.16 * max(0.0, hx - h) - 0.10 * max(0.0, h - hx)
-            v += 0.14 * max(0.0, h - hy)
+            v += 0.07 * max(0.0, hx - h) - 0.05 * max(0.0, h - hx)
+            v += 0.06 * max(0.0, h - hy)
             r = v * (1.0 + bed_warm)
             g = v
             bl = v * (1.02 - bed_warm * 0.5)

@@ -169,7 +169,7 @@ void fragment() {
 	// rock tone this face already had (L about 105).
 	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.96 + 0.08 * fine.r);
 	// the groove of a joint holds dirt and shade, which the light does not reach
-	AO = mix(0.55, 1.0, smoothstep(0.10, 0.62, h0));
+	AO = mix(0.58, 1.0, smoothstep(0.06, 0.72, h0));
 	AO_LIGHT_AFFECT = 0.6;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
