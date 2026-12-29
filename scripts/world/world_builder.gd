@@ -6099,6 +6099,11 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw))
 	var conc: = Color("#a49d8e")
 	var conc_d: = Color("#837c6e")
+	# IBS_EXTRAMAGENTA paints every piece of building detail geometry magenta, so one frame says
+	# which extras actually reach the screen on a real building instead of being argued from code.
+	if OS.has_environment("IBS_EXTRAMAGENTA"):
+		conc = Color(1, 0, 1)
+		conc_d = Color(1, 0, 1)
 	var half: float = foot * 0.5
 	var top: float = h - 0.05
 
@@ -6248,6 +6253,20 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			for rx: float in [ - 1.0, 0.0, 1.0]:
 				_box_vc(st, bp + b * Vector3(rx * 1.0, 0.42, 0.0), Vector3(0.07, 0.7, 0.07), b, Color("#6f7579"))
 			_box_vc(st, bp + b * Vector3(0, 0.78, 0.0), Vector3(2.4, 0.08, 0.08), b, Color("#6f7579"))
+
+	# EVERY building gets at least one balcony. The pass above skips 42% of floors by random and then
+	# rejects anything under 5.4 m or near the roof, so a magenta probe on three real buildings found
+	# parapet, floor lines, corner joints and the roof tank - and not one projecting slab. A whole
+	# block could stand with no balcony at all. This pass guarantees one wherever a floor can carry it.
+	var cand: Array = []
+	for fl3 in range(1, floors):
+		var fy3: float = floor_h * float(fl3) + 0.06
+		if fy3 >= 5.4 and fy3 <= top - 1.6:
+			cand.append(fy3)
+	if cand.size() > 0:
+		var pick: float = float(cand[idx % cand.size()])
+		var gs: float = 1.0 if idx % 2 == 0 else - 1.0
+		_balcony(st, b, pos, half, foot, pick, gs, idx, conc, conc_d)
 
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
@@ -6577,6 +6596,38 @@ func _wire_pt(a: Vector3, b: Vector3, t: float, y: float) -> Vector3 :
 	var p: Vector3 = a.lerp(b, t)
 	p.y = y - 0.85 * 4.0 * t * (1.0 - t)
 	return p
+
+
+func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float, slab_y: float, face_sgn: float, idx: int, conc: Color, conc_d: Color) -> void :
+	# One balcony that is guaranteed to exist: a slab that really projects, a solid plaster parapet,
+	# a chhajja eyebrow over it with two brackets, and a laundry line. The slab projects 0.9-1.25 m,
+	# which is what makes the facade read as a facade at 40-50 m instead of a painted box.
+	var bw: float = clampf(foot * (0.42 + 0.12 * float(idx % 3)), 2.2, 3.6)
+	var bd: float = 0.95 + 0.15 * float(idx % 3)
+	var bx: float = 0.0 if idx % 2 == 0 else (half - bw * 0.5 - 0.35) * (1.0 if idx % 4 == 1 else - 1.0)
+	# slab
+	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc)
+	# front parapet, waist high
+	_box_vc(st, pos + b * Vector3(bx, slab_y + 0.54, face_sgn * (half + bd - 0.06)), Vector3(bw, 0.92, 0.14), b, conc_d)
+	# returns on both sides, so the balcony reads as a box and not as a floating ledge
+	for sxe: float in [ - 1.0, 1.0]:
+		_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.07), slab_y + 0.54, face_sgn * (half + bd * 0.5)), Vector3(0.14, 0.92, bd), b, conc_d)
+	# chhajja eyebrow with two brackets
+	var cj_d: float = minf(bd * 0.75, 0.85)
+	_box_vc(st, pos + b * Vector3(bx, slab_y + 2.12, face_sgn * (half + cj_d * 0.5)), Vector3(bw + 0.36, 0.11, cj_d), b, conc)
+	for sxe2: float in [ - 1.0, 1.0]:
+		_box_vc(st, pos + b * Vector3(bx + sxe2 * (bw * 0.5 - 0.14), slab_y + 1.96, face_sgn * (half + cj_d * 0.42)), Vector3(0.12, 0.38, 0.12), b, conc_d)
+	# laundry line under the chhajja: pole, wire, three cloths of different length
+	if idx % 3 != 0:
+		for sxe3: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(bx + sxe3 * (bw * 0.40), slab_y + 1.66, face_sgn * (half + bd * 0.90)), Vector3(0.05, 0.9, 0.05), b, Color("#6f7579"))
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 1.56, face_sgn * (half + bd * 0.90)), Vector3(bw * 0.80, 0.024, 0.024), b, Color("#4c5155"))
+		var cloth: = [Color("#d8d2c0"), Color("#b8452f"), Color("#3f6f9c"), Color("#c9a227"), Color("#7a8f5a")]
+		for ci in range(3):
+			var cw: float = bw * 0.20
+			var cx: float = bx + (float(ci) - 1.0) * bw * 0.26
+			var cl: float = 0.55 + 0.18 * float((idx + ci) % 3)
+			_box_vc(st, pos + b * Vector3(cx, slab_y + 1.56 - cl * 0.5, face_sgn * (half + bd * 0.90)), Vector3(cw, cl, 0.02), b, cloth[(idx + ci) % cloth.size()])
 
 
 func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, first_in_block: bool) -> void :

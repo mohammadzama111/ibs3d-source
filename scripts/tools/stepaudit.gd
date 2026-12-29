@@ -87,7 +87,9 @@ func _walk(n: Node) -> void:
 
 
 func _ready() -> void:
-	GameState.set_setting("quality", 2)
+	var _q: = int(OS.get_environment("IBS_AUDIT_Q")) if OS.get_environment("IBS_AUDIT_Q") != "" else 2
+	GameState.set_setting("quality", _q)
+	print("STEP quality=%d" % _q)
 	var world: Node = load("res://scenes/world.tscn").instantiate()
 	add_child(world)
 	var guard: = 0

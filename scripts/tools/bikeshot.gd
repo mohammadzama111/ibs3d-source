@@ -31,6 +31,34 @@ func _ready() -> void :
 	cam.look_at(bp + Vector3(0, 0.95, 0), Vector3.UP)
 	cam.fov = 55.0
 	cam.current = true
+	# Step B A/B: IBS_PAINT_ROUGH / IBS_PAINT_SPEC rewrite only the paint materials (the ones built
+	# with metallic 0.12) so a roughness or specular change can be measured on one build.
+	var _pr: = OS.get_environment("IBS_PAINT_ROUGH")
+	var _ps: = OS.get_environment("IBS_PAINT_SPEC")
+	if mdl and (_pr != "" or _ps != ""):
+		var _seen: = {}
+		var _np: = 0
+		for _n in mdl.find_children("*", "MeshInstance3D", true, false):
+			var _mi: MeshInstance3D = _n
+			var _mats: Array = []
+			if _mi.material_override:
+				_mats.append(_mi.material_override)
+			if _mi.mesh:
+				for _si in range(_mi.mesh.get_surface_count()):
+					var _sm = _mi.mesh.surface_get_material(_si)
+					if _sm:
+						_mats.append(_sm)
+			for _m in _mats:
+				if _m is StandardMaterial3D and not _seen.has(_m.get_instance_id()):
+					_seen[_m.get_instance_id()] = true
+					var _st: StandardMaterial3D = _m
+					if absf(_st.metallic - 0.12) < 0.001:
+						if _pr != "":
+							_st.roughness = float(_pr)
+						if _ps != "":
+							_st.metallic_specular = float(_ps)
+						_np += 1
+		print("PAINTAB rough=", _pr, " spec=", _ps, " mats=", _np)
 	if mdl:
 		print("BIKESHOT model=", mdl.name, " pos=", bp, " rider_var=", mdl.get("rider"))
 		for n in mdl.find_children("*", "MeshInstance3D", true, false):
