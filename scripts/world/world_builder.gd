@@ -1557,6 +1557,10 @@ func _emit_up_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, road_near
 
 
 func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
+	# IBS_TONEFLAT=1 paints the whole slope one tone: the fastest way to tell a tone problem from a
+	# lighting or geometry one.
+	if OS.get_environment("IBS_TONEFLAT") != "":
+		return Color(0.30, 0.34, 0.16, 1.0).srgb_to_linear()
 	# Extracted from _build_mountain so a finer road-corridor mesh can carry the SAME tone as the
 	# terrain around it; a separate tone there would show as a band at the seam.
 	var h: = clampf(v.y / 200.0, 0.0, 1.0)
