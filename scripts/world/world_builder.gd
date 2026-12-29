@@ -617,7 +617,9 @@ func _make_materials() -> void :
 		mat_joint_slab = _mat(Color("#ff00ff"), 0.0, 1.0)
 	else:
 		mat_joint_slab = _mat(Color("#454648"), 0.0, 1.0)
-	mat_kerb = _mat(Color("#8d8b86"), 0.0, 0.95)
+	# a shade darker than the footpath top so the kerb face reads as its own edge, not as part of
+	# the same slab
+	mat_kerb = _mat(Color("#7d7b76"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
 	if OS.get_environment("IBS_WEARRED") != "":
@@ -638,6 +640,11 @@ func _make_materials() -> void :
 	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
 	# grey. Anisotropic filtering keeps it: the grain stays crisp without the repeat showing.
 	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# The footpath top is committed straight from a SurfaceTool that never set a UV, so every vertex
+	# carries uv (0,0) and the paving texture collapses to a single texel - a flat slab. Triplanar
+	# projects the texture from world position, so the paving shows without a UV array at all.
+	mat_footpath.uv1_triplanar = true
+	mat_footpath.uv1_scale = Vector3(0.30, 0.30, 0.30)
 	# the paving slab has side faces as well as a top, so it draws from either side
 	mat_footpath.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# concrete is laid in slabs, and the joint between two slabs is the thing that gives a footpath
@@ -1054,7 +1061,9 @@ func _apply_asphalt_texture(m: StandardMaterial3D) -> void :
 		for x in range(64):
 			var a: = _hash01(x + y * 64, 4111)
 			var b: = _hash01(x * 7 + y * 131 + 3, 977)
-			var v: = 0.97 + 0.15 * (a - 0.5) + 0.07 * (b - 0.5)
+			# +-7% was invisible past five metres: the road read as one flat tone in every frame.
+			# +-17% still has a mean of 1.0, so the tone is unchanged and only the tooth grows.
+			var v: = 1.0 + 0.34 * (a - 0.5) + 0.14 * (b - 0.5)
 			img.set_pixel(x, y, Color(v, v, v * 1.01))
 	img.generate_mipmaps()
 	m.albedo_texture = ImageTexture.create_from_image(img)
@@ -2212,7 +2221,9 @@ func _build_roads() -> void :
 	_finish_surface(road_skirt_st, mat_grass, "RoadsDirtSkirt")
 	_finish_surface(road_mid_st, mat_dirt, "RoadsDirtMid")
 	_finish_surface(kerb_face, mat_kerb, "RoadsKerbFace")
-	_finish_surface(kerb_top, mat_kerb, "RoadsKerbTop")
+	# the footpath TOP is not a kerb: it is the walking surface, and it takes the worn paving
+	# texture. mat_kerb is a plain colour, which is why the footpath read as a bare slab.
+	_finish_surface(kerb_top, mat_footpath, "RoadsKerbTop")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
