@@ -1290,6 +1290,51 @@ func _emissive(c: Color, energy: float) -> StandardMaterial3D:
 
 
 
+func build_all(parts: PackedStringArray = PackedStringArray()) -> void :
+	# ONE entry point for the world. The game and the shot rig both call this, so a step added here
+	# exists in both. Two divergences came from copying the sequence instead: the rig ran its own
+	# lighting (sun 1.15 against the game's 0.82) and never called finish_lamps(), so every lamp it
+	# placed was built into a SurfaceTool and thrown away. `parts` narrows the build for test frames;
+	# the COMMIT calls at the end always run, whatever the subset.
+	var all: bool = parts.is_empty()
+	var want: Callable = func(k: String) -> bool: return all or parts.has(k)
+	_make_materials()
+	_prepare_nature_tints()
+	if want.call("env"):
+		_build_environment()
+	if want.call("ground"):
+		_build_ground()
+	if want.call("mountain"):
+		_build_mountain()
+		_build_clouds()
+	if want.call("roads"):
+		_build_roads()
+	if want.call("city"):
+		_build_city()
+	if want.call("village"):
+		_build_village()
+	if want.call("industrial"):
+		_build_industrial()
+	if want.call("highway"):
+		_build_highway_props()
+	if want.call("props"):
+		_build_mountain_props()
+	if want.call("scatter"):
+		_build_scatter()
+	if want.call("signals"):
+		_build_signals()
+		_build_pumps()
+		_build_coins()
+		_build_boundary()
+	# commits: never skipped, because skipping one silently drops a whole class of geometry
+	finish_lamps()
+	finish_lamp_pools()
+	if _batcher != null:
+		_batcher.flush(root)
+		batch_static_props()
+	fix_flat_winding()
+
+
 func _build_environment() -> void :
 	var we: = WorldEnvironment.new()
 	we.name = "WorldEnvironment"

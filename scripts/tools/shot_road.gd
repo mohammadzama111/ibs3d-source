@@ -14,37 +14,26 @@ func _ready() -> void :
 	# WorldBuilder extends RefCounted: give it the root, never add it to the tree.
 	_wb = load("res://scripts/world/world_builder.gd").new()
 	_wb.root = self
-	_wb._make_materials()
-	# Lighting comes from the GAME's own function, not from a copy here. Measured 29 Dec: a fill light
-	# added in world_builder changed 13 pixels of these frames because this rig built its own sun and
-	# environment - every lighting frame before that was judging a different scene from the game's.
-	_wb._build_environment()
+	# ONE entry point, shared with the game (world_builder.build_all). This rig used to copy the
+	# build sequence and got it wrong twice: its own lighting (sun 1.15 against the game's 0.82) and
+	# no finish_lamps(), so every lamp it placed was thrown away. `parts` only narrows the subset for
+	# test frames - the commit calls inside build_all always run.
+	var parts: PackedStringArray = PackedStringArray(["env"])
+	if OS.get_environment("IBS_TERRAIN") != "":
+		parts.append("ground")
+		parts.append("mountain")
+	parts.append("roads")
+	if OS.get_environment("IBS_PROPS") != "":
+		parts.append("props")
+	var t0: int = Time.get_ticks_msec()
+	_wb.build_all(parts)
+	print("SHOTROAD build_ms=", Time.get_ticks_msec() - t0)
 	if OS.get_environment("IBS_PAINTALL") != "" and _wb.env != null:
 		# exact readback: no tonemapping, no exposure scaling on the painted colours
 		_wb.env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 		_wb.env.tonemap_exposure = 1.0
-	var t0: int = Time.get_ticks_msec()
-	# IBS_TERRAIN=1 builds the real ground and mountain under the roads. Without it this scene is
-	# roads only, and a road cannot be judged against ground that is not there - the fill slope was
-	# being called "dark grey" when the terrain under it had never been built at all.
-	if OS.get_environment("IBS_TERRAIN") != "":
-		_wb._prepare_nature_tints()
-		_wb._build_ground()
-		_wb._build_mountain()
-		print("SHOTROAD terrain_ms=", Time.get_ticks_msec() - t0)
-	_wb._build_roads()
 	if OS.get_environment("IBS_NODELIST") != "":
 		_nl_dump()
-	# IBS_PROPS=1: also build the mountain props - the rock cut face lives there, and without it the
-	# frame showed the terrain's raw 11 m step with no wall in front of it, which is not the game.
-	if OS.get_environment("IBS_PROPS") != "":
-		_wb._build_mountain_props()
-		# The GAME commits the lamp geometry (scripts/world/world.gd calls builder.finish_lamps());
-		# this rig never did, so every lamp placed in the ghat was built into a SurfaceTool and
-		# thrown away - the frames had no lamp posts at all, and the "blue crosses" the parent kept
-		# pointing at were model instances, not lamps.
-		_wb.finish_lamps()
-		print("PROPS built")
 	# IBS_STATS=<node>: triangle count, total area, degenerate count and open (boundary) edges for
 	# one mesh. A mesh that "is there but invisible" is either empty, or made of slivers, or open.
 	var _stn: String = OS.get_environment("IBS_STATS")
@@ -110,14 +99,20 @@ func _ready() -> void :
 		var _pm2: Array = []
 		_gi_collect(self, _pm2)
 		var _cnt: int = 0
-		var _mm4: StandardMaterial3D = StandardMaterial3D.new()
-		_mm4.albedo_color = Color(1, 0, 1)
-		_mm4.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mm4.cull_mode = BaseMaterial3D.CULL_DISABLED
 		for _g3 in _pm2:
-			if String((_g3 as Node).name).begins_with("@"):
-				(_g3 as GeometryInstance3D).material_override = _mm4
-				_cnt += 1
+			if not String((_g3 as Node).name).begins_with("@"):
+				continue
+			# each model gets its own ID colour, so a pixel decodes to one model - not "is it a model"
+			var _mm4: StandardMaterial3D = StandardMaterial3D.new()
+			_mm4.albedo_color = Color8((_cnt * 37) % 256, (_cnt * 73) % 256, (_cnt * 151) % 256)
+			_mm4.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_mm4.cull_mode = BaseMaterial3D.CULL_DISABLED
+			(_g3 as GeometryInstance3D).material_override = _mm4
+			var _ab4: AABB = (_g3 as MeshInstance3D).global_transform * (_g3 as MeshInstance3D).mesh.get_aabb()
+			print("PM %d %s pos=(%.1f,%.1f,%.1f) size=(%.1f,%.1f,%.1f) owner_scene=%s" % [
+				_cnt, (_g3 as Node).name, _ab4.position.x, _ab4.position.y, _ab4.position.z,
+				_ab4.size.x, _ab4.size.y, _ab4.size.z, (_g3 as Node).owner.scene_file_path if (_g3 as Node).owner != null else ""])
+			_cnt += 1
 		print("PAINTMODELS ", _cnt)
 	# IBS_PAINTALL: paint EVERY mesh with a unique colour and print the legend. Then a pixel read from
 	# the frame names the mesh at that pixel - no raycast, no physics collider, no guessing a box.
