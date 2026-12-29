@@ -5716,6 +5716,8 @@ func _ridge_col(x: float, z: float, h: float) -> Color :
 
 
 func _city_wires() -> void :
+	if OS.get_environment("IBS_NOWIRES") == "1":
+		return
 	# Indian streets are roofed with electricity wires; the city had none, so a clean empty footpath
 	# under a clean blue sky read as a Western business district. Poles follow the city roads at
 	# 24 m on both sides and the wires hang in four segments per span so they sag: a straight wire
