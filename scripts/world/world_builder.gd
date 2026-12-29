@@ -8074,6 +8074,11 @@ func _ghat_rock_cut() -> void :
 				yc += (_vn2(sl3 * 0.42, 3.7, 41) - 0.5) * 1.10 * _crest_amp
 				var of3: = 0.03 + hh3 * 0.17 - 0.40 + _cut_disp(sl3, 1.0)
 				of3 += (_vn2(sl3 * 0.31, 9.1, 43) - 0.5) * 0.85 * _crest_amp
+				# the crest stands on the TOP bench, so the lip has to take the same two step-backs
+				# the face does. Without them it stayed on the un-benched line, 1.9 m in front of the
+				# rock and hanging in the air - the green shards that appeared in frame 3 the moment
+				# the benches went in.
+				of3 -= 2.0 * 0.95 * _bench_amp
 				lp.append(Vector3(bx3 + outn.x * of3, yc, bz3 + outn.z * of3))
 				if lu == lu0:
 					sl3a = sl3
