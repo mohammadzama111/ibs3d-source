@@ -1589,21 +1589,37 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# mesh follows the fine polyline while this one interpolates between 8 m samples - so terrain
 	# triangles poked through the asphalt in a regular sawtooth (seen in the top-down shot). Dip the
 	# surface under the carriageway; the asphalt hides the dip.
-	var mixed: = best_y
-	if d <= flat_r:
-		mixed = best_y - 0.35 * clampf((flat_r - d) / 1.2, 0.0, 1.0)
-	if d > flat_r:
-		if best_side > 0.0:
-			mixed = 0.5 * (hill_y + bank + sqrt((hill_y - bank) * (hill_y - bank) + 0.04)) - 0.1
-		else:
-			mixed = 0.5 * (bank + hill_y - sqrt((bank - hill_y) * (bank - hill_y) + 0.04)) + 0.1
+	# ROOT CAUSE of the black teeth, 29 Dec: the corridor value and the outside value were chosen by
+	# an if/else on d, so the surface jumped metres between two neighbouring vertices - a vertical
+	# face made of triangles. Those triangles face sideways, get no sun, and read as black shards
+	# (proved with IBS_ONLY: they belong to MountainTerrain, not to the wall or the fill). The two
+	# values are now BLENDED over a short ramp, so the mesh has no vertical face to make.
+	var corr_v: float = best_y - 0.35 * clampf((flat_r - d) / 1.2, 0.0, 1.0)
+	var out_v: float = corr_v
+	if best_side > 0.0:
+		out_v = 0.5 * (hill_y + bank + sqrt((hill_y - bank) * (hill_y - bank) + 0.04)) - 0.1
+	else:
+		out_v = 0.5 * (bank + hill_y - sqrt((bank - hill_y) * (bank - hill_y) + 0.04)) + 0.1
+	# The ramp alone did not remove the teeth: with a 4 m grid a 1.6 m ramp is still sub-cell, so two
+	# neighbouring vertices are still metres apart and the triangle between them is a wall. The cut
+	# now follows the SAME 1:1.5 profile the fill uses, so the surface can only climb 2.7 m per 4 m
+	# cell - a slope the grid can actually draw. This also puts terrain and fill on one surface
+	# instead of two that fight.
+	if best_side > 0.0:
+		out_v = minf(out_v, best_y + maxf(0.0, d - flat_r) / 1.5)
+	var ramp: float = clampf((d - flat_r) / 1.6, 0.0, 1.0)
+	ramp = ramp * ramp * (3.0 - 2.0 * ramp)
+	var mixed: float = lerpf(corr_v, out_v, ramp)
 	# A corridor cell is ~4 m, so a triangle that touches the asphalt can have its far vertex up to
 	# ~9.5 m out. On the uphill side the natural hill is already metres above the road at that
 	# distance, and the soft MAX let it win - so that triangle ramped straight up over the asphalt
 	# edge and cut a sawtooth out of the carriageway. Hold the surface at road level for one full
 	# cell past the asphalt edge so no vertex of a triangle that touches the road is raised.
-	if d < 9.5:
-		mixed = minf(mixed, best_y)
+	# the clamp itself was another hard if: inside 9.5 m the surface was pulled to road level, just
+	# outside it was free, so the clamp's own border made a second step. Fade it in instead.
+	if d < 10.6:
+		var kk: float = clampf((10.6 - d) / 1.5, 0.0, 1.0)
+		mixed = lerpf(mixed, minf(mixed, best_y), kk)
 	var k: = 0.0
 	# a shelf that is exactly flat has one normal for metres on end: it lit evenly, and that even
 	# light is what made it read as a pad rather than ground. 20 cm of slow unevenness breaks the
