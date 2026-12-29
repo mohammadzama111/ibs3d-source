@@ -157,7 +157,7 @@ void fragment() {
 	float hy = texture(rock, uv + vec2(0.0, 0.004)).a;
 	vec3 tw = normalize(cross(vec3(0.0, 1.0, 0.0), wnrm));
 	vec3 bw = cross(wnrm, tw);
-	vec3 nw = normalize(wnrm - (tw * ((hx - h0) / 0.01) + bw * ((hy - h0) / 0.01)) * 0.10);
+	vec3 nw = normalize(wnrm - (tw * ((hx - h0) / 0.01) + bw * ((hy - h0) / 0.01)) * 0.26);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	// The tile carries the rock albedo itself (mean linear about 0.34), so COLOR must not multiply
 	// its brightness in - that is what dragged the face near-black, and normalising the tile 3.3x
