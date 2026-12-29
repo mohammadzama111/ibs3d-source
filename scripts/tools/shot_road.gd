@@ -43,6 +43,32 @@ func _ready() -> void :
 	_wb._build_roads()
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
+	if OS.get_environment("IBS_XSEC") != "":
+		# cross-section at the worst point: how steep is the hill under a 14 m wide flat road?
+		var c: = Vector3(159.35, 248.00, -1906.74)
+		print("XSEC at ", c)
+		for off in [-10.0, -7.0, -5.4, -3.0, 0.0, 3.0, 5.4, 7.0, 10.0]:
+			var g: float = WorldLayout.mountain_height(c.x + off, c.z)
+			print("XSEC off=%.1f terrain=%.2f road=%.2f gap=%.2f" % [off, g, c.y, c.y - g])
+		get_tree().quit()
+		return
+
+	if OS.get_environment("IBS_ROADPROF") != "":
+		# where exactly does the mountain road leave the ground? print the profile, not the worst case
+		for r in WorldLayout.roads():
+			if String(r["kind"]) != "mountain":
+				continue
+			var mp: PackedVector3Array = _wb._sample_polyline(r["points"], 6.0)
+			print("ROADPROF mountain samples=", mp.size())
+			var k2: int = 0
+			while k2 < mp.size() - 1:
+				var q: Vector3 = mp[k2]
+				var g: float = WorldLayout.mountain_height(q.x, q.z)
+				print("ROADPROF i=%d p=(%.1f,%.2f,%.1f) terrain=%.2f diff=%.2f" % [k2, q.x, q.y, q.z, g, q.y - g])
+				k2 += 12
+		get_tree().quit()
+		return
+
 	if OS.get_environment("IBS_ROADVS") != "":
 		# Does the road follow the ground? For every mountain-road sample, compare the road surface
 		# with the terrain under it and report the worst gap on each side.
