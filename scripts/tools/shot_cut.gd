@@ -105,7 +105,14 @@ func _ready() -> void :
 		cam.look_at(Vector3(184.0, 19.6, -1118.0))
 	else:
 		# square on, eye 1.70 m above the road, 5.4 m from the face - the rider's own view of the wall
-		cam.global_position = wp0 + Vector3(0.0, 1.70, 0.0)
+		# IBS_CAMDIST moves the eye straight back from the face along its own normal, so the same
+		# camera can be tried at 5.4 m and at 20 m. If 20 m renders and 5.4 m does not, the cost is
+		# the UV derivative of a near triangle, not the material.
+		var cdist: float = 5.4
+		var ce: String = OS.get_environment("IBS_CAMDIST")
+		if ce != "":
+			cdist = float(ce)
+		cam.global_position = wbase - wleft * (wsgn * cdist) + Vector3(0.0, 1.70, 0.0)
 		cam.look_at(wbase + Vector3(0.0, 1.20, 0.0))
 	cam.current = true
 	var road_y: float = _road_y_at(cam.global_position)

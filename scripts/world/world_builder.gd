@@ -7125,6 +7125,10 @@ func _ghat_rock_cut() -> void :
 	# crevices. Same one texture, no new vertices, three fetches per pixel.
 	var rock_sh: = Shader.new()
 	rock_sh.code = ROCK_SHADER
+	if OS.get_environment("IBS_SHOTFAST") == "1":
+		rock_sh.code = ROCK_SHADER.replace(
+			"repeat_enable, filter_linear_mipmap_anisotropic",
+			"repeat_enable, filter_linear_mipmap")
 	mat_rock_sh = ShaderMaterial.new()
 	mat_rock_sh.shader = rock_sh
 	if rocktex != null:
