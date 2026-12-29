@@ -1800,6 +1800,11 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			var p3: = Vector3(b.x, b.y + y, b.z) + n * o0
 			var c0: = Color(float(tones[k]), float(tones[k]), float(tones[k]))
 			var c1: = Color(float(tones[k + 1]), float(tones[k + 1]), float(tones[k + 1]))
+			_dbg_tracks_quads += 2
+			if OS.get_environment("IBS_BUILDERDBG") != "":
+				# green = the tyre-wear column mesh (_ribbon_tracks), the one that carries the grain
+				c0 = Color(0, 1, 0)
+				c1 = Color(0, 1, 0)
 			if OS.get_environment("IBS_TRKCOL") != "" and hw > 10.0 and i == 0 and k < 3:
 				print("TRKCOL hw=%.1f k=%d cols=%s p0.x=%.2f p1.x=%.2f" % [hw, k, str(cols), p0.x, p1.x])
 			if OS.get_environment("IBS_TRKRED") != "":
@@ -1817,10 +1822,9 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 				var pa: Vector3 = t[0][0]
 				var pb: Vector3 = t[1][0]
 				var pc: Vector3 = t[2][0]
-				# winding hypothesis tested on 29 Dec and REVERTED: flipping this sign changed the
-				# pixels a little but still drew zero red under IBS_TRKRED=1, so it is not proved
-				# that these quads were the culled ones. Left as it was until the next run prints
-				# which builder actually draws the road (see _ribbon_tracks debug note).
+				# Winding: left as it was. Flipping this sign changed the pixels but still drew zero
+				# green under IBS_BUILDERDBG=1 (tracks painted green), so these quads are not proved
+				# to be the culled ones. Do not flip it again without a positive test.
 				if (pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z) < 0.0:
 					var tmp: Array = t[1]
 					t[1] = t[2]
@@ -2023,6 +2027,8 @@ func _build_roads() -> void :
 	for nd in dirt_nodes:
 		_disc(road_skirt_st, nd, 11.6, 0.0045, true)
 		_disc(dirt_st, nd, 9.0, 0.0062, false)
+	if OS.get_environment("IBS_BUILDERDBG") != "":
+		print("BUILDERDBG ribbon_quads=", _dbg_ribbon_quads, " tracks_quads=", _dbg_tracks_quads, " shoulder_quads=", _dbg_shoulder_quads)
 	_finish_surface(asphalt_st, mat_asphalt, "RoadsAsphalt")
 	_wind_pair()
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
@@ -2368,6 +2374,12 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	if mesh.get_surface_count() == 0:
 		return
 	mesh.surface_set_material(0, mat)
+	if OS.get_environment("IBS_BUILDERDBG") != "":
+		# does this surface carry a COLOR array at all? SurfaceTool fixes its vertex format from the
+		# first vertex, so one uncoloured vertex added early drops colours for the whole surface and
+		# every vertex-colour feature (tyre wear, tones) silently does nothing.
+		var fmt: = mesh.surface_get_format(0)
+		print("SURFFMT %s verts=%d color_array=%s" % [name, mesh.surface_get_array_len(0), str((fmt & Mesh.ARRAY_FORMAT_COLOR) != 0)])
 	if OS.get_environment("IBS_DUMPMESH") != "":
 		var ab: = mesh.get_aabb()
 		var p0: = ab.position
@@ -2420,6 +2432,15 @@ func _road_footpath(face_st: SurfaceTool, top_st: SurfaceTool, pts: PackedVector
 				Vector3(t1.x, yt, t1.z), Vector3(t0.x, yt, t0.z))
 
 
+# PERMANENT DEBUG: IBS_BUILDERDBG=1 paints every road builder a different colour and prints how
+# many quads each one added. Vertex colours only show on materials that use them as albedo (the
+# asphalt does), which is enough to tell which builder is the surface on screen. Learned the hard
+# way on 29 Dec: three renders were spent on a road surface that was not the mesh being edited.
+var _dbg_ribbon_quads: int = 0
+var _dbg_tracks_quads: int = 0
+var _dbg_shoulder_quads: int = 0
+
+
 func _ribbon(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y_off: float, shoulder: = false) -> void :
 	if pts.size() < 2:
 		return
@@ -2437,12 +2458,21 @@ func _ribbon(st: SurfaceTool, pts: PackedVector3Array, half_width: float, y_off:
 		var c: = p1 - left * half_width + Vector3(0, y_off, 0)
 		var d: = p1 + left * half_width + Vector3(0, y_off, 0)
 		var uv_scale: = 0.1
+		var dbg: bool = OS.get_environment("IBS_BUILDERDBG") != ""
+		# magenta = plain road ribbon, cyan = the 1.6 m shoulder ribbon
+		var rcol: = Color(1, 0, 1) if dbg else Color(1, 1, 1)
+		if dbg and shoulder:
+			rcol = Color(0, 1, 1)
+		if shoulder:
+			_dbg_shoulder_quads += 2
+		else:
+			_dbg_ribbon_quads += 2
 		for v in _wind3(a, b, c) + _wind3(a, c, d):
 			st.set_uv(Vector2(v.x * uv_scale, v.z * uv_scale))
 			# every vertex in a surface carries a colour, even a white one: SurfaceTool takes the
 			# vertex format from the first vertex it sees, so one uncoloured surface sharing a tool
 			# with the tyre-track columns would drop the whole colour array.
-			st.set_color(Color(1, 1, 1))
+			st.set_color(rcol)
 			st.add_vertex(v)
 
 
