@@ -881,7 +881,12 @@ func _make_materials() -> void :
 	# It used to carry emissive #ffc46a at energy 1.15 all day, which made it a bright smudge against
 	# the bright hill - measured, CityLampHeads drew 8 px in the whole frame and the eye saw only the
 	# pole and the arm, so the lamp read as a bare T. Dark housing by day, emission only at night.
-	mat_lamp_head = _emissive(Color("#3a3a3a"), 0.0)
+	# #3a3a3a was right in theory and wrong on screen: in shade the head is lit only by the blue sky
+	# ambient, so its faces came out the SAME tone as the sky and the head vanished, leaving two lit
+	# edges that read as a floating V. #55524c keeps it a dark housing but makes it readable against
+	# a bright sky.
+	mat_lamp_head = _emissive(Color("#55524c"), 0.0)
+	mat_lamp_head.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_lamp_head.emission = Color("#ffc46a").srgb_to_linear()
 	# no metal: a metallic surface reflects the sky, so a #3a3a3a head read PALE against a bright sky
 	# (measured in the frame - the head was the lightest pixel on the lamp). Rough and non-metal keeps
@@ -4420,6 +4425,41 @@ func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) ->
 		var c: Vector3 = corners[f[2]]
 		var d: Vector3 = corners[f[3]]
 		_quad(st, a, bb, c, d)
+
+
+# One continuous arm instead of three separate boxes. Three boxes at different angles each leave a
+# sharp outer corner at every joint: from below those corners catch light and read as spikes ("kaante")
+# on the arm. Sweeping one square tube along the path and mitring each joint removes the corners
+# completely - the shape is the same, there is just nothing sticking out any more.
+func _sweep_tube(st: SurfaceTool, pos: Vector3, b: Basis, pts: Array, radii: Array) -> void :
+	var rings: Array = []
+	for i in pts.size():
+		var d: Vector3
+		if i == 0:
+			d = (pts[1] - pts[0]).normalized()
+		elif i == pts.size() - 1:
+			d = (pts[i] - pts[i - 1]).normalized()
+		else:
+			d = ((pts[i] - pts[i - 1]).normalized() + (pts[i + 1] - pts[i]).normalized()).normalized()
+		var wd: Vector3 = (b * d).normalized()
+		var right: Vector3 = wd.cross(Vector3.UP)
+		if right.length() < 0.0001:
+			right = wd.cross(Vector3.RIGHT)
+		right = right.normalized()
+		var up2: Vector3 = right.cross(wd).normalized()
+		var r: float = radii[i]
+		var c: Vector3 = pos + b * pts[i]
+		rings.append([c + right * r + up2 * r, c - right * r + up2 * r, c - right * r - up2 * r, c + right * r - up2 * r])
+	for i in rings.size() - 1:
+		var a: Array = rings[i]
+		var e: Array = rings[i + 1]
+		for k in 4:
+			var k2: int = (k + 1) % 4
+			_quad(st, a[k], e[k], e[k2], a[k2])
+	var f: Array = rings[0]
+	_quad(st, f[0], f[1], f[2], f[3])
+	var g: Array = rings[rings.size() - 1]
+	_quad(st, g[0], g[3], g[2], g[1])
 
 
 
@@ -8756,15 +8796,25 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# floating below the arm end: the segments only just touched, so from any angle that is not exactly
 	# side-on the lamp read as a broken ladder. Every piece now overlaps its neighbour by 15-20 cm, so
 	# there is no gap to see through at any angle.
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.45, -0.35), Vector3(0.19, 0.19, 0.90), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.30, -1.00), Vector3(0.17, 0.17, 0.80), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.12, -1.55), Vector3(0.16, 0.16, 0.60), b)
+	# swept, not three boxes: see _sweep_tube. Same reach and droop, no corner spikes at the joints,
+	# and the last point sits INSIDE the head box so the arm end cannot show as a stub next to it.
+	_sweep_tube(_lamp_st, pos, b, [
+		Vector3(0, 7.62, 0.00), Vector3(0, 7.50, -0.30), Vector3(0, 7.32, -0.95),
+		Vector3(0, 7.12, -1.55), Vector3(0, 7.05, -1.98),
+	], [0.20, 0.19, 0.175, 0.16, 0.15])
 	# the dark underside plate: the mouth the light comes out of, and it overlaps the head so the two
 	# read as one housing instead of a bar and a shadow under it
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 6.80, -1.95), Vector3(0.75, 0.06, 0.90), b)
+	# the underside plate is part of the HEAD mesh, not the pole: when it lived in the pole mesh it
+	# was drawn over the head from below and the lamp read as two pieces. It is also smaller than the
+	# head now, and set back, so the head stays the biggest thing on the arm.
+	# 0.10 m thick, top at 6.85 - 10 mm INSIDE the head box (head bottom is 6.84). At 0.05 thick the
+	# plate top landed on the head bottom to the millimetre and the two coplanar faces z-fought:
+	# the close frame showed speckles inside the housing. Overlapping by 10 mm removes them and
+	# still leaves no gap to see through.
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.80, -1.95), Vector3(0.62, 0.10, 0.70), b)
 	# 0.95 m wide, not 0.52: at 30-40 m a 0.5 m head is 2 px, and a lamp head that is 2 px is not a
 	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.98, -1.95), Vector3(0.95, 0.26, 1.10), b)
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 6.99, -1.95), Vector3(1.00, 0.30, 1.15), b)
 
 
 

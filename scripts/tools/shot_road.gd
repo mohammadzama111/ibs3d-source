@@ -617,11 +617,14 @@ func _ready() -> void :
 			# side-on: the arm direction is the horizontal offset from the pole to the head, so the
 			# eye goes perpendicular to it at head height. Looking up from below made the head look
 			# detached even though the boxes overlap in 3D - this angle says whether that is real.
-			var armd: Vector3 = bp - ground
-			armd.y = 0.0
-			armd = armd.normalized()
+			# BUG FIXED: armd was bp - ground, and ground was itself bp - (0,6.9,0), so the
+			# subtraction cancelled to a zero horizontal vector and perp came out (0,0,0) - the
+			# camera then landed right on top of the head and the "side frame" was the inside of
+			# the lamp. The arm points at the road, so the direction from the lamp toward the
+			# standard camera IS the arm direction; go perpendicular to that, further out.
+			var armd: Vector3 = away
 			var perp: Vector3 = Vector3(-armd.z, 0.0, armd.x)
-			_lampcam_from = ground + perp * 4.0 + Vector3(0.0, 6.6, 0.0)
+			_lampcam_from = ground + perp * 5.5 + Vector3(0.0, 6.2, 0.0)
 			_lampcam_at = bp + Vector3(0.0, 0.2, 0.0)
 		else:
 			_lampcam_from = ground + away * 4.0 + Vector3(0.0, 1.65, 0.0)
