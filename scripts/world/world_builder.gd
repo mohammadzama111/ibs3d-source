@@ -254,6 +254,8 @@ uniform float haze_gain = 1.25;
 uniform sampler2D gtex : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float gtex_raw = 0.0;
 uniform float gtex_scale = 0.11;
+uniform float gtex_on = 1.0;
+uniform float gtex_detail = 0.0;
 
 varying vec3 vwpos;
 
@@ -271,6 +273,14 @@ void fragment() {
 	if (gtex_raw > 0.5) {
 		ALBEDO = texture(gtex, vwpos.xz * gtex_scale).rgb;
 	}
+	// Detail, not a repaint: the tile modulates the hill's own colour. Two scales, because at the
+	// distance the far hill is seen from a 9 m tile mips away to its mean, so a second octave at
+	// about 90 m carries the variation the eye can still read.
+	vec3 tmean = vec3(0.36, 0.37, 0.20);
+	vec3 dt1 = texture(gtex, vwpos.xz * 0.11).rgb / tmean;
+	vec3 dt2 = texture(gtex, vwpos.xz * 0.011).rgb / tmean;
+	vec3 det = mix(dt1, dt2, 0.55);
+	ALBEDO *= mix(vec3(1.0), det, gtex_detail * gtex_on);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.5;
 	float d = length(vwpos - CAMERA_POSITION_WORLD);
@@ -2527,14 +2537,17 @@ func _build_mountain() -> void :
 	tmat_sh.shader = Shader.new()
 	tmat_sh.shader.code = TERRAIN_SHADER
 	tmat_sh.set_shader_parameter("haze_on", 0.0 if haze_off else 1.0)
-	if OS.get_environment("IBS_GTEXRAW") != "":
+	if OS.get_environment("IBS_GTEXRAW") != "" or OS.get_environment("IBS_GDET") != "":
 		var gm: = StandardMaterial3D.new()
 		_apply_grass_texture(gm)
 		if gm.albedo_texture != null:
 			tmat_sh.set_shader_parameter("gtex", gm.albedo_texture)
+	if OS.get_environment("IBS_GDET") != "":
+		tmat_sh.set_shader_parameter("gtex_detail", float(OS.get_environment("IBS_GDET")))
+	if OS.get_environment("IBS_GTEXRAW") != "":
 		tmat_sh.set_shader_parameter("gtex_raw", 1.0)
 		tmat_sh.set_shader_parameter("gtex_scale", float(OS.get_environment("IBS_GTEXRAW")))
-	tmat_sh.set_shader_parameter("haze_gain", float(OS.get_environment("IBS_TGAIN")) if OS.get_environment("IBS_TGAIN") != "" else 1.62)
+	tmat_sh.set_shader_parameter("haze_gain", float(OS.get_environment("IBS_TGAIN")) if OS.get_environment("IBS_TGAIN") != "" else 1.72)
 	if OS.get_environment("IBS_HEND") != "":
 		tmat_sh.set_shader_parameter("haze_end", float(OS.get_environment("IBS_HEND")))
 	if OS.get_environment("IBS_HBEG") != "":
