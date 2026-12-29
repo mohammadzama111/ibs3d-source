@@ -31,7 +31,7 @@ func _ready() -> void :
 	# Mirrors world_builder's default now: ambient from a COLOUR at 0.45 (see the note there).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.45, 0.55, 0.72)
-	env.ambient_light_energy = 0.45
+	env.ambient_light_energy = 0.70
 	# IBS_AMB: ambient energy. With the sky ambient at full power a shadow can be there and still be
 	# invisible; dropping it proves whether the shadow exists at all.
 	# IBS_AMBC: ambient from a COLOUR instead of the sky. ambient_light_energy does nothing while
@@ -83,6 +83,18 @@ func _ready() -> void :
 		print("SHBIAS small")
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
+	# Fill light, the same one world_builder now adds for the game. This rig builds its OWN sun and
+	# environment, so a light added there never reached these frames - which is why the first fill
+	# test changed 13 pixels. A sun-away face like the parapet's valley side is lit by ambient alone.
+	var _fe: String = OS.get_environment("IBS_FILL")
+	if _fe != "0":
+		var fill: = DirectionalLight3D.new()
+		fill.rotation_degrees = Vector3( - 34.0, 145.0, 0.0)
+		fill.light_energy = float(_fe) if _fe != "" else 0.30
+		fill.light_color = Color("#b9cfe4")
+		fill.shadow_enabled = false
+		add_child(fill)
+		print("FILL ", fill.light_energy)
 
 	# WorldBuilder extends RefCounted: give it the root, never add it to the tree.
 	_wb = load("res://scripts/world/world_builder.gd").new()

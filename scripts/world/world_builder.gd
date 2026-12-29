@@ -1269,7 +1269,9 @@ func _build_environment() -> void :
 	# one lever that moves the fill: it took the hill from 74 L to 67 L at 0.40, predictably.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.45, 0.55, 0.72)
-	env.ambient_light_energy = 0.45
+	# 0.70, not 0.45: the parapet's sun-away face measured 17/23/35 at 0.45 and doubled at 1.50, so
+	# the shaded side was starved of fill. 0.70 plus the fill light lifts it without washing the road.
+	env.ambient_light_energy = 0.70
 	# IBS_AMBIENT lets a still test another value before anything is committed
 	if OS.get_environment("IBS_AMBIENT") != "":
 		env.ambient_light_energy = float(OS.get_environment("IBS_AMBIENT"))
@@ -1308,11 +1310,19 @@ func _build_environment() -> void :
 	# even 2.0) and the colour (#dde6ee vs #8a9aa8) all produce identical pixels, and with
 	# AMBIENT_SOURCE_SKY the energy is ignored too. A low fill light from the opposite side is the
 	# lever that actually lifts the sun-away faces, and it costs one directional light with no shadow.
-	if OS.get_environment("IBS_FILL") != "":
+	# The fill light is now ON by default at 0.30. Measured 29 Dec on the ghat: the parapet sits with
+	# its back to the sun, so it is lit by ambient alone, and with ambient at 0.45 its pixels were
+	# 17/23/35. Raising ambient to 1.50 doubled them (35/46/66) - which proves ambient reaches it and
+	# that 0.45 is simply too little. A fill light from the sun's opposite side lifts the shaded faces
+	# without flattening the whole scene the way a global ambient raise does.
+	# (The old note above claiming AMBIENT_SOURCE_COLOR energy is inert was measured while the source
+	# was still SKY; it is wrong now and the number above replaces it.)
+	var _fill_e: String = OS.get_environment("IBS_FILL")
+	if _fill_e != "0":
 		var fill: = DirectionalLight3D.new()
 		fill.name = "FillLight"
 		fill.rotation_degrees = Vector3( - 34.0, 145.0, 0.0)
-		fill.light_energy = float(OS.get_environment("IBS_FILL"))
+		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.30
 		fill.light_color = Color("#b9cfe4")
 		fill.shadow_enabled = false
 		fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
