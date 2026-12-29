@@ -2489,7 +2489,7 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# before it, so a hue applied upstream would look like "hue does nothing".
 	var warm: float = smoothstep(0.44, 0.94, pw)
 	var cool: float = smoothstep(0.44, 0.08, pw)
-	c.r *= 1.0 + 0.105 * warm - 0.045 * cool
+	c.r *= 1.0 + 0.090 * warm - 0.045 * cool
 	c.b *= 1.0 - 0.135 * warm + 0.070 * cool
 	c.g *= 1.0 - 0.040 * warm + 0.055 * cool
 	# vertex colours are fed to the shader as linear values, so author them linear too -

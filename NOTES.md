@@ -25,3 +25,18 @@ MountainTerrain: flat facets visible even with a flat grey albedo, which proved 
 shading and not texture. Fix: average normals by rounded world position after commit
 (see _mountain_terrain, IBS_NOSMOOTHN=1 for the A/B). Any colour-carrying mesh in this
 project will hit the same thing.
+
+## "Cheez lagti hai" vs "cheez asar karti hai"
+
+Do bilkul alag baatein hain, aur ek hi din me teen jagah ye bimari nikli:
+
+1. Terrain vertex colour par hue desat step ke UPAR lag raha tha. Desat luminance-driven hai,
+   isliye hue kabhi pahunchta hi nahi tha - aur frame dekh kar lagta tha "hue se kuch nahi hota".
+   Hue desat ke NEECHE gaya, tab asar hua (sat 15.7 -> 20.6, L 107.8 -> 108.1).
+2. Terrain displacement ka guard `y > 30` par tha. Ghat road 130 m par hai, isliye guard kabhi
+   chala hi nahi - code chal raha tha, asar zero.
+3. CI "fail" dikha rahi thi jabki kuch chala hi nahi tha.
+
+Sabak: koi bhi change ke baad, ye sabit karo ki wo apne output tak pahunchta hai - ek naap jo
+badalna chahiye tha, ya ek flat colour jo dikhna chahiye tha. Warna "lagta hai" ko "asar karta
+hai" samajh liya jata hai.
