@@ -153,6 +153,39 @@ func _ready() -> void :
 					(_pg2 as GeometryInstance3D).material_override = _m2
 					_hit += 1
 			print("PAINT2 ", _nm, " = ", _m2.albedo_color, " nodes=", _hit)
+	# IBS_PAINTONE=<name,...>: paint every listed mesh the SAME magenta. PAINT2 cycles eight
+	# colours, so past eight names the legend repeats and a bisection lies. This one answers
+	# "is the mystery shape inside this group of meshes" without colour bookkeeping.
+	var _po: String = OS.get_environment("IBS_PAINTONE")
+	if _po != "":
+		var _pl: Array = []
+		_gi_collect(self, _pl)
+		var _pm: = StandardMaterial3D.new()
+		_pm.albedo_color = Color(1, 0, 1)
+		_pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for _nm3 in _po.split(","):
+			var _w3: String = _nm3.strip_edges()
+			var _h3: int = 0
+			for _g3 in _pl:
+				if String((_g3 as Node).name) == _w3:
+					(_g3 as GeometryInstance3D).material_override = _pm
+					_h3 += 1
+			print("PAINTONE ", _w3, " nodes=", _h3)
+	# IBS_HIDE=<name,...>: hide listed meshes and keep the rest, the inverse of IBS_ONLY. Hiding a
+	# whole group and diffing the frame answers "does the mystery shape live in here" in one render.
+	var _hd: String = OS.get_environment("IBS_HIDE")
+	if _hd != "":
+		var _hl: Array = []
+		_gi_collect(self, _hl)
+		for _w4 in _hd.split(","):
+			var _n4: String = _w4.strip_edges()
+			var _c4: int = 0
+			for _g4 in _hl:
+				if String((_g4 as Node).name) == _n4:
+					(_g4 as GeometryInstance3D).visible = false
+					_c4 += 1
+			print("HIDE ", _n4, " nodes=", _c4)
 	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
 	# to the one mesh that owns it by bisection instead of by guessing.
 	var _only: String = OS.get_environment("IBS_ONLY")
