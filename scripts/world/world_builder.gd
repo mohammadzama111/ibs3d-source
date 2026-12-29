@@ -2033,6 +2033,12 @@ func _build_roads() -> void :
 	concrete_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dirt_st: = SurfaceTool.new()
 	dirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# SurfaceTool fixes a surface's vertex format from its FIRST vertex. The heaps below paint their
+	# own colour, but the ribbons and discs written to this same surface do not, so the first vertex
+	# arrived without colour, the format was fixed without COLOR, and every heap vertex after it was
+	# rejected - 1512 errors a build. Seeding the colour here puts COLOR in the format from the start
+	# and gives the uncoloured ribbons the dirt tone they were meant to have.
+	dirt_st.set_color(Color("#9a7a55").srgb_to_linear())
 	var mark_st: = SurfaceTool.new()
 	mark_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var kerb_face: = SurfaceTool.new()
@@ -2197,6 +2203,16 @@ func _build_roads() -> void :
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
+	# Six surfaces were built here and never committed, so their geometry never reached the world:
+	# the concrete roads, the dirt road's grass skirt and core, the kerbs, the footpath kerb face and
+	# top, and the mitti ke dher along every road edge. The build log said so 1512 times and the road
+	# still looked plain, because a surface that is never committed draws nothing at all.
+	_finish_surface(concrete_st, mat_concrete, "RoadsConcrete")
+	_finish_surface(dirt_st, mat_vc, "RoadsDirt")
+	_finish_surface(road_skirt_st, mat_grass, "RoadsDirtSkirt")
+	_finish_surface(road_mid_st, mat_dirt, "RoadsDirtMid")
+	_finish_surface(kerb_face, mat_kerb, "RoadsKerbFace")
+	_finish_surface(kerb_top, mat_kerb, "RoadsKerbTop")
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :
