@@ -1564,8 +1564,14 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# branch probe (IBS_BRANCHDBG) put the teeth exactly on this boundary. It is now a fade.
 	var d: = sqrt(best)
 	var far_t: float = 0.0
+	# The fade has to be WIDER than a cell or the mesh cannot show it: a 2 m fade across a 12.7 m
+	# cell is one vertex before, one after, and a straight jump between them. IBS_FADEW measures it.
+	var fade_w: float = 2.0
+	var _fw: String = OS.get_environment("IBS_FADEW")
+	if _fw != "":
+		fade_w = maxf(0.5, float(_fw))
 	if best_side > 0.0:
-		far_t = clampf((d - blend_r) / 2.0, 0.0, 1.0)
+		far_t = clampf((d - blend_r) / fade_w, 0.0, 1.0)
 	elif d >= 55.0:
 		far_t = clampf((d - 55.0) / 5.0, 0.0, 1.0)
 	far_t = far_t * far_t * (3.0 - 2.0 * far_t)
