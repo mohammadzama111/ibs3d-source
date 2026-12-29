@@ -379,6 +379,27 @@ func _ready() -> void :
 			if String(_gi2.name) != _only:
 				_gi2.visible = false
 		print("ONLY ", _only)
+	# IBS_BOXTEST: a plain box with a StandardMaterial3D hung over the road. Nothing else in this
+	# scene is a standard material any more (terrain and road are both custom shaders), so if this box
+	# casts no shadow the shadow map itself is not running; if it does, the custom shaders are the
+	# reason nothing else casts or receives one.
+	if OS.get_environment("IBS_BOXTEST") != "":
+		var bm: = MeshInstance3D.new()
+		bm.name = "ShadowTestBox"
+		var bmesh: = BoxMesh.new()
+		bmesh.size = Vector3(3.0, 0.5, 3.0)
+		bm.mesh = bmesh
+		var bmat: = StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.85, 0.85, 0.85)
+		bmat.roughness = 0.8
+		bm.material_override = bmat
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(bm)
+		# in FRONT of the camera, along its own forward vector: the first attempt put it 9 m along -Z,
+		# which is beside the camera (it looks along +X here), so the box was off the edge of the frame
+		# and the test proved nothing.
+		bm.global_position = Vector3(142.6471, 250.0406, -1904.412) + Vector3(0.99, 0.0, -0.138) * 10.0 + Vector3.UP * 3.2
+		print("BOXTEST placed at ", bm.global_position)
 	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
 
 	if OS.get_environment("IBS_UNSHADED") != "":

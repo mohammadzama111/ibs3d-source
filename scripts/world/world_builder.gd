@@ -815,6 +815,23 @@ func _make_materials() -> void :
 	# from world positions), so the texture is triplanar: no UV array needed and no stretching along
 	# the wall.
 	_apply_concrete_texture(mat_parapet)
+	# The parapet was the palest, flattest thing in the frame - a plain pale slab that pulled the eye
+	# and read as empty. In a ghat the valley-side wall is the SAME stone as the cut face on the other
+	# side of the road, so it gets the same masonry tile, triplanar (its quads carry no UVs). IBS_PARTEX=0
+	# keeps the plain concrete for the A/B.
+	if OS.get_environment("IBS_PARTEX") != "0":
+		var ptex: Texture2D = load("res://assets/tex/rock_tile_512.png")
+		if ptex != null:
+			mat_parapet.albedo_texture = ptex
+			mat_parapet.uv1_triplanar = true
+			# one tile over ~2.9 m: blocks about 0.6 m, the size the cut face already reads at
+			mat_parapet.uv1_scale = Vector3(0.35, 0.35, 0.35)
+			# #b8ac92 measured the wall near black (the tile's own mean is about 0.34 linear and the
+			# tint multiplied it again). #e8dfc9 keeps the masonry joints and lands the wall in the
+			# stone range instead of either pale slab or black wall.
+			# warmer and lighter than the first two tries: #b8ac92 went near black, #e8dfc9 read
+			# cold blue-grey against a warm tan road. #fdf3d8 keeps the masonry joints and the warmth.
+			mat_parapet.albedo_color = Color("#fdf3d8")
 	# IBS_PARCULL=back: draw the parapet with normal backface culling. If the wall vanishes, the face
 	# the camera sees is a BACK face - i.e. its winding (and so its normal) points into the wall, which
 	# is why it stayed black whatever its albedo.
@@ -1532,7 +1549,11 @@ func _build_environment() -> void :
 		var fill: = DirectionalLight3D.new()
 		fill.name = "FillLight"
 		fill.rotation_degrees = Vector3( - 34.0, 145.0, 0.0)
-		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.30
+		# 0.30 left the parapet reading cold blue-grey (B-R +2.6) because in shade it is lit almost
+		# entirely by the sky; 0.85 measured P5 70 -> 77, P50 94 -> 105 and B-R +2.6 -> -2.1, i.e. it
+		# stops looking like blue concrete. This is the "shadows must not be black" lever, because the
+		# ambient energy itself is inert in this renderer.
+		fill.light_energy = float(_fill_e) if _fill_e != "" else 0.85
 		# Neutral, not sky-blue: the parapet is lit almost entirely by this light, so a blue fill turned
 		# a warm concrete wall into a blue slab (measured B-R 11.8 with the blue fill).
 		fill.light_color = Color("#d8d6d0")
@@ -3386,7 +3407,11 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	# next attempt starts from evidence instead of from zero.
 	var casters: Array = ["GhatRockCut", "GhatRockCutBody", "GhatParapet", "GhatScrub",
 		"CityBuildingDetail", "CityShopFronts", "CityAwnings"]
-	var cast_on: bool = OS.get_environment("IBS_CASTERS") != "" and casters.has(name)
+	# MEASURED 29 Dec: a plain StandardMaterial3D box over the road threw a clear shadow on the road,
+	# and the road is a custom shader - so the shadow map works and custom shaders do receive shadows.
+	# The reason the ghat had no shadow was this whitelist being off, not the renderer. Casting is now
+	# on by default; IBS_CASTERS=0 turns it off for an A/B.
+	var cast_on: bool = OS.get_environment("IBS_CASTERS") != "0" and casters.has(name)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 
