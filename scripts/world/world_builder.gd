@@ -2157,8 +2157,13 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			var dtr: = absf(float(o) - float(t))
 			if dtr < 0.5:
 				tone = minf(tone, 0.68 - 0.18 * (1.0 - dtr / 0.5))
+		# IBS_TRKBIG: magnitude test only. Alternating 3.5 m bands at 0.45 and 1.0 (a 2.2x step) along
+		# the road, to find out whether a vertex-colour change reaches the screen at all. If std does
+		# not move with a 2x step, amplitude is not the problem - the colours are not being drawn.
+		if OS.get_environment("IBS_TRKBIG") != "":
+			tone = 0.45 if int((float(o) + hw) / 3.5) % 2 == 0 else 1.0
 		# the outside of a hill road is grimier and holds more grit than the middle
-		if absf(float(o)) > hw - 0.6:
+		if absf(float(o)) > hw - 0.6 and OS.get_environment("IBS_TRKBIG") == "":
 			tone = minf(tone, 0.84)
 		tones.append(tone)
 	# A road is NOT uniform along its length: it is darker where oil and tyres have polished it,
