@@ -1533,10 +1533,25 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# normals vary like ground.
 	var flat_r: = 5.6
 	var blend_r: = 11.0
-	var bkey: int = int(floor(x / 32.0)) * 100003 + int(floor(z / 32.0))
-	var cand: Array = _ghat_buckets.get(bkey, [])
+	# THE TEETH, part two (29 Dec): one bucket was queried, so a vertex whose bucket held no road
+	# sample returned the raw hill while its neighbour - one bucket over - got the corridor value.
+	# The branch probe painted exactly that region yellow and the teeth sat on its border. Now the
+	# 3x3 neighbourhood is merged, and if even that is empty the road is scanned coarsely instead of
+	# giving up, so there is no distance at which the surface snaps to the hill.
+	var bx: int = int(floor(x / 32.0))
+	var bz: int = int(floor(z / 32.0))
+	var cand: Array = []
+	for ox in range(-1, 2):
+		for oz in range(-1, 2):
+			var ck: int = (bx + ox) * 100003 + (bz + oz)
+			if _ghat_buckets.has(ck):
+				cand.append_array(_ghat_buckets[ck])
 	if cand.is_empty():
-		return hill_y
+		var stride: int = 4
+		var i3: int = 0
+		while i3 < _ghat_bench_pts.size() - 1:
+			cand.append(i3)
+			i3 += stride
 	for i in cand:
 		if i + 1 >= _ghat_bench_pts.size():
 			continue
@@ -1562,6 +1577,35 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# 10.99 m the surface was the corridor's blended value and at 11.01 m it was the raw hill - a
 	# jump of metres between two neighbouring vertices, i.e. a wall of vertical triangles. The
 	# branch probe (IBS_BRANCHDBG) put the teeth exactly on this boundary. It is now a fade.
+	# THE TEETH, part three (29 Dec): on a switchback a vertex sits between TWO arms of the road at
+	# different heights, and "nearest wins" flips from one arm to the other along a line - a step of
+	# metres between neighbouring vertices, which is what the teeth are. Blend every arm that is
+	# close to the nearest one, so the corridor height has no seam to make a wall out of.
+	if not cand.is_empty():
+		var wsum: float = 0.0
+		var wsum_y: float = 0.0
+		var d2_lim: float = best * 4.0 + 4.0
+		for i2b in cand:
+			if i2b + 1 >= _ghat_bench_pts.size():
+				continue
+			var a2: Vector3 = _ghat_bench_pts[i2b]
+			var b2: Vector3 = _ghat_bench_pts[i2b + 1]
+			var ax2: = b2.x - a2.x
+			var az2: = b2.z - a2.z
+			var ll2: = ax2 * ax2 + az2 * az2
+			var t2: = 0.0
+			if ll2 > 0.0001:
+				t2 = clampf(((x - a2.x) * ax2 + (z - a2.z) * az2) / ll2, 0.0, 1.0)
+			var dx2: = x - (a2.x + ax2 * t2)
+			var dz2: = z - (a2.z + az2 * t2)
+			var dd2: = dx2 * dx2 + dz2 * dz2
+			if dd2 > d2_lim:
+				continue
+			var w2: float = 1.0 / (dd2 + 0.25)
+			wsum += w2
+			wsum_y += w2 * lerpf(a2.y, b2.y, t2)
+		if wsum > 0.0:
+			best_y = wsum_y / wsum
 	var d: = sqrt(best)
 	var far_t: float = 0.0
 	# The fade has to be WIDER than a cell or the mesh cannot show it: a 2 m fade across a 12.7 m
@@ -1683,6 +1727,12 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# corridor changed the natural hill, green where the hill was left alone. One frame then says
 	# which code the teeth come from, instead of another guess.
 	if OS.get_environment("IBS_BRANCHDBG") != "":
+		# YELLOW = this vertex's 32 m bucket held no road sample, so _ghat_bench_height returned the
+		# raw hill without looking at the road at all. That is the last hard return in the corridor.
+		var bkey_dbg: int = int(floor(v.x / 32.0)) * 100003 + int(floor(v.z / 32.0))
+		var cand_dbg: Array = _ghat_buckets.get(bkey_dbg, [])
+		if cand_dbg.is_empty():
+			return Color(1.0, 0.9, 0.0)
 		var hill_dbg: float = WorldLayout.mountain_height(v.x, v.z)
 		var corr_dbg: float = _ghat_bench_height(v.x, v.z, hill_dbg)
 		if absf(corr_dbg - hill_dbg) > 0.01:
