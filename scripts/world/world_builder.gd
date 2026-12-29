@@ -5005,6 +5005,8 @@ func _build_ghat_mist() -> void :
 		return
 	var pts: Array = _mist_points()
 	print("MISTDBG banks=", pts.size())
+	for pi in range(pts.size()):
+		print("MISTDBG bank ", pi, " ", pts[pi])
 
 	if pts.size() < 2:
 		return
@@ -5019,11 +5021,22 @@ shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
 uniform sampler2D mist_tex : filter_linear_mipmap;
 uniform vec4 mist_tint : source_color = vec4(0.88, 0.90, 0.94, 0.62);
+// DRIFT: every sheet gets its own phase (COLOR.g, set per instance), so the bank breathes as a
+// whole rather than moving as one plate. Very slow - a metre or two over several seconds - because
+// fast mist reads as smoke. The geometry drift is in the sheet's own local space (a unit quad), and
+// the UV scroll on top moves the texture inside the sheet so the edge never looks rigid.
+void vertex() {
+	float ph = COLOR.g * 6.283;
+	VERTEX.x += sin(TIME * 0.07 + ph) * 0.010;
+	VERTEX.z += cos(TIME * 0.05 + ph * 1.7) * 0.010;
+}
 void fragment() {
 	float d = length(VERTEX);
 	float near_fade = smoothstep(6.0, 18.0, d);
-	vec4 c = texture(mist_tex, UV);
-	float r = length(UV - vec2(0.5)) * 2.0;
+	float ph = COLOR.g * 6.283;
+	vec2 uv = UV + vec2(sin(TIME * 0.030 + ph) * 0.040, cos(TIME * 0.024 + ph) * 0.040);
+	vec4 c = texture(mist_tex, uv);
+	float r = length(uv - vec2(0.5)) * 2.0;
 	float edge = 1.0 - smoothstep(0.45, 1.0, r);
 	ALBEDO = mist_tint.rgb;
 	ALPHA = c.a * mist_tint.a * near_fade * edge * COLOR.r;
@@ -5055,7 +5068,8 @@ void fragment() {
 			mm.set_instance_transform(bi * 3 + k, Transform3D(b, p0 + off))
 			var dist: float = p0.distance_to(Vector3(142.6471, 250.0406, -1904.412))
 			var fade: float = clampf(1.0 - (dist - 120.0) / 420.0, 0.25, 1.0)
-			mm.set_instance_color(bi * 3 + k, Color(float(level[k]) * fade, 0.0, 0.0, 1.0))
+			# r = density (level * distance fade), g = this sheet's own drift phase
+			mm.set_instance_color(bi * 3 + k, Color(float(level[k]) * fade, rng2.randf(), 0.0, 1.0))
 	var mmi: = MultiMeshInstance3D.new()
 	mmi.name = "GhatMist"
 	mmi.multimesh = mm

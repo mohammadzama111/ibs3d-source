@@ -9,8 +9,12 @@ extends CanvasLayer
 var rect: ColorRect
 var banks: Array = []
 var tint: Color = Color(0.86, 0.88, 0.92)
-var max_alpha: float = 0.30
-var fade_m: float = 40.0
+var max_alpha: float = 0.32
+# A curve, not a straight ramp: full inside 8 m, gone by 26 m. Real mist does not fade linearly with
+# distance - you are either in it or you are not, with a short transition between.
+var full_m: float = 16.0
+var zero_m: float = 28.0
+var _printed: bool = false
 
 
 func setup(points: Array) -> void:
@@ -42,5 +46,8 @@ func _process(_delta: float) -> void:
 	if cam == null:
 		return
 	var d: float = nearest_bank_distance(cam.global_position)
-	var a: float = clampf(1.0 - d / fade_m, 0.0, 1.0) * max_alpha
+	var a: float = (1.0 - smoothstep(full_m, zero_m, d)) * max_alpha
 	rect.color = Color(tint.r, tint.g, tint.b, a)
+	if not _printed:
+		_printed = true
+		print("MISTDBG screen cam_dist=", d, " alpha=", a, " cam=", cam.global_position)
