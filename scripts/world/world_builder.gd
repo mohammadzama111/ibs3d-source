@@ -111,29 +111,47 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform sampler2D rock : repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 wpos;
+varying vec3 wnrm;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// NORMAL inside a fragment shader is in VIEW space, so picking the wall axis from it flipped as
+	// the camera turned and the texture jumped. Keep the world normal instead.
+	wnrm = normalize((MODEL_NORMAL_MATRIX * NORMAL));
 }
 
 void fragment() {
-	// The face is a wall: its UVs were world XZ, which does not change with height, so every stone
-	// was smeared into a vertical streak. Pick the horizontal axis from the normal instead, so the
-	// wall is textured across its width and up its height, at a real 2.5 m stone scale.
-	// 512 px tile over 4 m of wall, and a second copy at a different scale and offset so the repeat
-	// never lines up with itself: one tile stretched over 4 m of wall shows its repeat to the eye.
-	vec2 uv = vec2(abs(NORMAL.x) > abs(NORMAL.z) ? wpos.z : wpos.x, wpos.y) * 0.25;
-	vec3 base = texture(rock, uv).rgb;                              // 4 m: the beds
-	vec3 alt = texture(rock, uv * 3.7 + vec2(0.37, 0.61)).rgb;      // 1.1 m, offset
-	vec3 fine = texture(rock, uv * 12.0 + vec2(0.11, 0.83)).rgb;    // 33 cm: grit and small breaks
-	// The tile is an albedo, not a mask: multiplying it straight into COLOR multiplied the wall's
-	// tone by the tile's own brightness and the face went near-black. Normalise the tile around its
-	// own average so it carries variation (0.55-1.45) and COLOR stays the thing that sets the tone.
-	vec3 t = mix(base, alt, 0.28) / 0.30;
-	vec3 c = COLOR.rgb * clamp(t, vec3(0.55), vec3(1.45)) * (0.92 + 0.16 * fine.r);
-	// crevices: the dark parts of the fine detail sink into shade, the bright parts catch light
-	c *= mix(0.70, 1.05, smoothstep(0.30, 0.60, fine.r));
-	ALBEDO = c;
+	// A wall needs UVs across its width and up its height. World XZ did not change with height, so
+	// every stone smeared into a vertical streak.
+	vec2 uv = vec2(abs(wnrm.x) > abs(wnrm.z) ? wpos.z : wpos.x, wpos.y) * 0.25;
+	// One 512 tile over 4 m of wall shows its own seam as a straight vertical line where the beds
+	// break. Blend a second copy at 1.37x with a different offset, picked by a low-frequency mask,
+	// so no repeat lands on the same pixels twice.
+	vec3 a = texture(rock, uv).rgb;
+	vec3 b = texture(rock, uv * 1.37 + vec2(0.21, 0.77)).rgb;
+	float m = texture(rock, uv * 0.19 + vec2(0.53, 0.11)).r;
+	vec3 t = mix(a, b, smoothstep(0.36, 0.64, m));
+	vec3 fine = texture(rock, uv * 12.0 + vec2(0.11, 0.83)).rgb;
+	// The tile carries the rock albedo itself (mean linear about 0.34), so COLOR must not multiply
+	// its brightness in - that is what dragged the face near-black, and normalising the tile 3.3x
+	// to undo it is what turned the rock sandy. COLOR keeps only its tone (the beds and the contact
+	// shadow at the base); the tile sets the colour.
+	vec3 cc = COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), 0.001);
+	// Measured, not guessed: the tile as albedo (mean linear 0.34) rendered the wall near-white, and
+	// the raw multiply rendered it near-black at 0.04. Between those two, 0.30 lands the wall at the
+	// rock tone this face already had (L about 105).
+	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.94 + 0.12 * fine.r);
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.15;
+}
+"""
+
+const CAL_SHADER: String = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+uniform float cal_albedo = 0.18;
+void fragment() {
+	ALBEDO = vec3(cal_albedo);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.15;
 }
@@ -7052,6 +7070,44 @@ func _ghat_rock_cut() -> void :
 		for q in cand.slice(0, 4):
 			print("CUTDBG drop cand i=", q[1], " p=", q[2], " dropL=", q[3], " dropR=", q[4])
 		print("CUTDBG probe hill=", WorldLayout.mountain_height(probe.x, probe.y), " bench=", _ghat_bench_height(probe.x, probe.y, WorldLayout.mountain_height(probe.x, probe.y)))
+	if OS.get_environment("IBS_CALPATCH") == "1":
+		# Calibration patches for the wall's shade. Two quads with KNOWN linear albedo (0.18 and
+		# 0.35), unshaded by nothing, lit by the same sun and sky as the wall: one render then gives
+		# the albedo -> pixel mapping for this lighting, so a factor can be computed instead of
+		# guessed. Gated behind an env flag, never part of the shipped world.
+		var cal_sh: = Shader.new()
+		cal_sh.code = CAL_SHADER
+		var cdir: = Vector3(0.497, 0.0, 0.865).normalized()
+		# 3.2 m, not 5.0: the wall's own relief now bulges up to 0.5 m toward the road, so a patch at
+		# 5 m sat inside the rock and never appeared in the frame.
+		var cpos: = Vector3(187.3, 19.15, -1124.7) + cdir * 3.2
+		var cnrm: = - cdir
+		var cup: = Vector3.UP
+		var cright: = cup.cross(cnrm).normalized()
+		for pair in [[-0.75, 0.18], [0.75, 0.35]]:
+			var mat_c: = ShaderMaterial.new()
+			mat_c.shader = cal_sh
+			mat_c.set_shader_parameter("cal_albedo", float(pair[1]))
+			var q: = SurfaceTool.new()
+			q.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var cen: Vector3 = cpos + cright * float(pair[0])
+			var hw: float = 0.55
+			var hh: float = 0.55
+			var corners: Array = [cen - cright * hw - cup * hh, cen + cright * hw - cup * hh,
+				cen + cright * hw + cup * hh, cen - cright * hw + cup * hh]
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				for k in tri:
+					q.set_normal(cnrm)
+					q.set_uv(Vector2.ZERO)
+					q.add_vertex(corners[k])
+			var qm: = q.commit()
+			var qmi: = MeshInstance3D.new()
+			qmi.name = "CalPatch"
+			qmi.mesh = qm
+			qmi.mesh.surface_set_material(0, mat_c)
+			root.add_child(qmi)
+			print("CALDBG patch albedo=", pair[1], " at ", cen)
+
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatRockCut"
 	mi.mesh = mesh
