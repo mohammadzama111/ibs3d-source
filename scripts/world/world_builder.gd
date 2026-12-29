@@ -251,6 +251,9 @@ uniform float haze_curve = 1.4;
 uniform float haze_emit = 0.55;
 uniform float haze_on = 1.0;
 uniform float haze_gain = 1.25;
+uniform sampler2D gtex : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float gtex_raw = 0.0;
+uniform float gtex_scale = 0.11;
 
 varying vec3 vwpos;
 
@@ -265,6 +268,9 @@ void fragment() {
 	// back before use, or the whole hill renders as if it had no colour at all.
 	// the gain is measured, not guessed: see TERRAIN_GAIN below
 	ALBEDO = COLOR.rgb * haze_gain;
+	if (gtex_raw > 0.5) {
+		ALBEDO = texture(gtex, vwpos.xz * gtex_scale).rgb;
+	}
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.5;
 	float d = length(vwpos - CAMERA_POSITION_WORLD);
@@ -2488,6 +2494,25 @@ func _build_mountain() -> void :
 	# Lift every tilted normal toward up: the same trick that made the fill slope read as earth.
 	var arr_n: = mesh.surface_get_arrays(0)
 	var na: PackedVector3Array = arr_n[Mesh.ARRAY_NORMAL]
+	# SMOOTH NORMALS. The mesh is emitted triangle by triangle and every vertex carries its own
+	# colour, so st.index() cannot merge corners that sit at the same position (their colours differ)
+	# and generate_normals() therefore averages inside each triangle only: every triangle keeps its
+	# own normal and the hill shows flat facets however smooth its shape is. Averaging by position
+	# here is the fix, and it costs no triangles.
+	if OS.get_environment("IBS_NOSMOOTHN") == "":
+		var va: PackedVector3Array = arr_n[Mesh.ARRAY_VERTEX]
+		var acc: Dictionary = {}
+		var keys: Array = []
+		keys.resize(va.size())
+		for vi in range(va.size()):
+			var k: Vector3i = Vector3i(roundi(va[vi].x * 100.0), roundi(va[vi].y * 100.0), roundi(va[vi].z * 100.0))
+			keys[vi] = k
+			if acc.has(k):
+				acc[k] = (acc[k] as Vector3) + na[vi]
+			else:
+				acc[k] = na[vi]
+		for vi in range(va.size()):
+			na[vi] = ((acc[keys[vi]] as Vector3).normalized() + na[vi] * 0.0).normalized()
 	for ni in range(na.size()):
 		var nn: Vector3 = na[ni]
 		var lift_k: float = 0.0 if OS.get_environment("IBS_NOLIFT") != "" else 0.45
@@ -2502,7 +2527,14 @@ func _build_mountain() -> void :
 	tmat_sh.shader = Shader.new()
 	tmat_sh.shader.code = TERRAIN_SHADER
 	tmat_sh.set_shader_parameter("haze_on", 0.0 if haze_off else 1.0)
-	tmat_sh.set_shader_parameter("haze_gain", float(OS.get_environment("IBS_TGAIN")) if OS.get_environment("IBS_TGAIN") != "" else 1.25)
+	if OS.get_environment("IBS_GTEXRAW") != "":
+		var gm: = StandardMaterial3D.new()
+		_apply_grass_texture(gm)
+		if gm.albedo_texture != null:
+			tmat_sh.set_shader_parameter("gtex", gm.albedo_texture)
+		tmat_sh.set_shader_parameter("gtex_raw", 1.0)
+		tmat_sh.set_shader_parameter("gtex_scale", float(OS.get_environment("IBS_GTEXRAW")))
+	tmat_sh.set_shader_parameter("haze_gain", float(OS.get_environment("IBS_TGAIN")) if OS.get_environment("IBS_TGAIN") != "" else 1.62)
 	if OS.get_environment("IBS_HEND") != "":
 		tmat_sh.set_shader_parameter("haze_end", float(OS.get_environment("IBS_HEND")))
 	if OS.get_environment("IBS_HBEG") != "":
