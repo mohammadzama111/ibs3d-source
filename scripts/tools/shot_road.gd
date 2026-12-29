@@ -589,6 +589,109 @@ func _ready() -> void :
 		print("SHOTROAD no city road")
 		get_tree().quit()
 		return
+	# IBS_EMISSIVE=1: every material in the scene that emits, with its value. Emission clips at 1.0,
+	# so any material whose brightest channel times its energy is over 1.0 renders a pure-white patch
+	# with no colour left - which is what the lamp lens did at 3.2. One sweep, so the whole game can be
+	# checked instead of finding them one white blob at a time.
+	if OS.get_environment("IBS_EMISSIVE") == "1":
+		if OS.get_environment("IBS_NIGHT") == "1":
+			_wb.set_night_facades(true)
+		var stack2: Array = [_wb.root]
+		var seen2: Dictionary = {}
+		while stack2.size() > 0:
+			var nd: Node = stack2.pop_back()
+			if nd == null:
+				continue
+			for ch in nd.get_children():
+				stack2.append(ch)
+			if nd is GeometryInstance3D:
+				var gi: = nd as GeometryInstance3D
+				var mats: Array = []
+				if gi.material_override != null:
+					mats.append(gi.material_override)
+				# get_surface_override_material / get_active_material are MeshInstance3D only: a
+				# MultiMeshInstance3D (the window and board batches) throws and kills the frame.
+				if gi is MeshInstance3D:
+					var mi2: = gi as MeshInstance3D
+					var so: Material = mi2.get_surface_override_material(0)
+					if so != null:
+						mats.append(so)
+					var am: Material = mi2.get_active_material(0)
+					if am != null:
+						mats.append(am)
+				for m in mats:
+					if not (m is StandardMaterial3D):
+						continue
+					var sm: = m as StandardMaterial3D
+					var id: int = sm.get_instance_id()
+					if seen2.has(id):
+						continue
+					seen2[id] = true
+					var e: Color = sm.emission
+					var k: float = sm.emission_energy_multiplier
+					var peak: float = maxf(maxf(e.r, e.g), e.b) * k
+					# report even at energy 0: a material that can emit at night is exactly what
+					# this sweep is for, and skipping it hid the lamp head and lens.
+					if maxf(maxf(e.r, e.g), e.b) <= 0.001:
+						continue
+					var nclip: int = 0
+					if e.r * k > 1.0:
+						nclip += 1
+					if e.g * k > 1.0:
+						nclip += 1
+					if e.b * k > 1.0:
+						nclip += 1
+					print("EMISSIVE node=%s energy=%.2f col=(%.2f,%.2f,%.2f) peak=%.2f chan_clipped=%d/%d white=%s" % [
+						gi.name, k, e.r, e.g, e.b, peak, nclip, 3,
+						"YES" if nclip >= 3 else "no"])
+				# unshaded surfaces (windows, hoardings, light pools) do not use emission at all: they
+				# draw their albedo straight out, so any albedo above 1.0 clips the same way and the
+				# same white-patch bug hides there.
+				for m in mats:
+					if not (m is StandardMaterial3D):
+						continue
+					var su: = m as StandardMaterial3D
+					if su.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+						continue
+					var ac: Color = su.albedo_color
+					if maxf(maxf(ac.r, ac.g), ac.b) > 1.0:
+						print("UNSHADED_OVER1 node=%s albedo=(%.2f,%.2f,%.2f)" % [gi.name, ac.r, ac.g, ac.b])
+
+	# IBS_CUTCAM: stand in front of / beside / above the rock cut face at the point nearest the
+	# standard camera. The face is a single mesh, so its own nearest vertex and normal give the
+	# angles exactly instead of guessing a spot from a picture.
+	if OS.get_environment("IBS_CUTCAM") != "":
+		var cmi: MeshInstance3D = _wb.find_child("GhatRockCut", true, false) as MeshInstance3D
+		if cmi == null or cmi.mesh == null:
+			print("CUTCAM no GhatRockCut node")
+		else:
+			var arr2: Array = cmi.mesh.surface_get_arrays(0)
+			var vs2: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+			var ns2: PackedVector3Array = arr2[Mesh.ARRAY_NORMAL]
+			var here3: Vector3 = Vector3(142.6471, 250.0406, -1904.412)
+			var bi2: int = 0
+			var bd2: float = 1e18
+			for i in vs2.size():
+				var wv: Vector3 = cmi.global_transform * vs2[i]
+				var dd: float = wv.distance_to(here3)
+				if dd < bd2:
+					bd2 = dd
+					bi2 = i
+			var vv2: Vector3 = cmi.global_transform * vs2[bi2]
+			var nn2: Vector3 = (cmi.global_transform.basis * ns2[bi2]).normalized()
+			var tg2: Vector3 = nn2.cross(Vector3.UP).normalized()
+			var mode2: String = OS.get_environment("IBS_CUTCAM")
+			if mode2 == "2":
+				_lampcam_from = vv2 + tg2 * 9.0 + nn2 * 1.6 + Vector3(0.0, 1.1, 0.0)
+				_lampcam_at = vv2 - tg2 * 4.0
+			elif mode2 == "3":
+				_lampcam_from = vv2 + nn2 * 2.6 + Vector3(0.0, 8.0, 0.0)
+				_lampcam_at = vv2
+			else:
+				_lampcam_from = vv2 + nn2 * 7.0 + Vector3(0.0, 1.2, 0.0)
+				_lampcam_at = vv2
+			print("CUTCAM mode=%s v=%s n=%s nearest=%.1f from=%s" % [mode2, vv2, nn2, bd2, _lampcam_from])
+
 	# IBS_NIGHT=1: switch the world's night pass on before the shot. The lens glow is driven by the
 	# same set_night_facades() the game calls, so this frame says whether the lens is the part that
 	# lights up at night - without it the claim would be code-only.
