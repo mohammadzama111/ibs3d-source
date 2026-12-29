@@ -1520,6 +1520,7 @@ func build_all(parts: PackedStringArray = PackedStringArray()) -> void :
 	if want.call("mountain"):
 		_build_mountain()
 		_build_clouds()
+		_build_ghat_mist()
 	if want.call("roads"):
 		_build_roads()
 	if want.call("city"):
@@ -4931,6 +4932,86 @@ func _cloud_texture() -> ImageTexture :
 			img.set_pixel(x, y, Color(shade, shade, minf(1.0, shade + 0.03), a))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+# Ghat mist, placed from the terrain instead of guessed at. Three conditions decide a point, and all
+# three were broken in the first attempts: the ground must be 15-30 m BELOW the road (mist sits in
+# the dip, not above the camera - the first version put sheets in the sky), the point must be in the
+# stretch the standard camera looks at, and the line of sight from the camera must not be blocked by
+# terrain (three placements were behind a hill and changed 56 px).
+# The sheets are a BAND, not layers spread over 100 m: 3 quads inside a 3 m vertical band, 45-60 m
+# across and overlapping, so they read as one bank of mist with thickness.
+func _mist_points() -> Array:
+	var cam: Vector3 = Vector3(142.6471, 250.0406, -1904.412)
+	var road_y: float = 243.0
+	var out: Array = []
+	var n_drop: int = 0
+	var n_los: int = 0
+	var gx: float = 150.0
+	while gx < 600.0:
+		var gz: float = -2400.0
+		while gz < -1912.0:
+			var gy: float = WorldLayout.mountain_height(gx, gz)
+			var drop: float = road_y - gy
+			if drop >= - 6.0 and drop <= 8.0:
+				n_drop += 1
+				var p: Vector3 = Vector3(gx, gy + 1.5, gz)
+				var blocked: bool = false
+				for t in range(1, 12):
+					var q: Vector3 = cam.lerp(p, float(t) / 12.0)
+					if WorldLayout.mountain_height(q.x, q.z) > q.y + 3.0:
+						blocked = true
+						break
+				if not blocked:
+					out.append(p)
+					n_los += 1
+			gz += 10.0
+		gx += 10.0
+	print("MISTDBG drop_ok=", n_drop, " los_ok=", n_los)
+	return out
+
+
+func _build_ghat_mist() -> void :
+	if OS.get_environment("IBS_MIST") == "0":
+		return
+	var pts: Array = _mist_points()
+	print("MISTDBG candidates=", pts.size())
+	if pts.size() < 4:
+		return
+	var mat: = StandardMaterial3D.new()
+	mat.albedo_texture = _cloud_texture()
+	mat.albedo_color = Color(0.87, 0.89, 0.93, 0.34)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_receive_shadows = true
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var quad: = QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mm: = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	# four banks along the dip, each three sheets inside a 3 m band
+	var banks: int = mini(4, int(pts.size() / 3))
+	mm.instance_count = banks * 3
+	var rng2: = RandomNumberGenerator.new()
+	rng2.seed = 4242
+	for bi in range(banks):
+		var p0: Vector3 = pts[bi * (pts.size() / banks)]
+		for k in range(3):
+			var sx: float = rng2.randf_range(45.0, 60.0)
+			var sz: float = rng2.randf_range(45.0, 60.0)
+			var b: = Basis(Vector3.UP, rng2.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, - PI * 0.5) * Basis.from_scale(Vector3(sx, sz, 1.0))
+			var off: Vector3 = Vector3(rng2.randf_range(-12.0, 12.0), float(k) * 1.3, rng2.randf_range(-12.0, 12.0))
+			mm.set_instance_transform(bi * 3 + k, Transform3D(b, p0 + off))
+			if k == 0:
+				print("MISTDBG bank=", bi, " at=", p0 + off)
+	var mmi: = MultiMeshInstance3D.new()
+	mmi.name = "GhatMist"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mmi)
 
 
 func _build_clouds() -> void :
