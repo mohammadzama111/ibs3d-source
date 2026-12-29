@@ -728,7 +728,12 @@ func _make_materials() -> void :
 	# vertex colours as albedo). Its own vertex colours were the suspect, so it gets a concrete
 	# material of its own: light grey, rough, no vertex-colour multiplication. A parapet in the
 	# reference is the palest thing on the road side - it is what separates the road from the drop.
-	mat_parapet = _mat(Color("#8f9296"), 0.0, 0.85)
+	mat_parapet = _mat(Color("#a6a49e"), 0.0, 0.85)
+	# A flat slab of any colour still reads as a painted stripe. Concrete has aggregate, a few damp
+	# stains and a joint every so often - and the parapet's own UVs are all zero (its quads are built
+	# from world positions), so the texture is triplanar: no UV array needed and no stretching along
+	# the wall.
+	_apply_concrete_texture(mat_parapet)
 	# IBS_PARCULL=back: draw the parapet with normal backface culling. If the wall vanishes, the face
 	# the camera sees is a BACK face - i.e. its winding (and so its normal) points into the wall, which
 	# is why it stayed black whatever its albedo.
@@ -1063,6 +1068,40 @@ func _apply_terrain_texture(m: StandardMaterial3D) -> void :
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
+func _apply_concrete_texture(m: StandardMaterial3D) -> void :
+	# 128 px, world-space triplanar at ~1.6 m: aggregate grain, a handful of soft damp blotches and a
+	# faint joint line. Values sit around 1.0 so the albedo stays in charge of the tone.
+	var n: int = 128
+	var img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+	for y in range(n):
+		for x in range(n):
+			var v: float = 1.0
+			var h: float = _hash01(x + y * n, 7717)
+			v += (h - 0.5) * 0.16
+			# aggregate: a few darker specks so the surface has tooth up close
+			if h < 0.06:
+				v -= 0.14
+			elif h > 0.95:
+				v += 0.08
+			# damp stains: two low-frequency blobs, wrapped so the tile stays seamless
+			var u1: float = float(x) / float(n)
+			var v1: float = float(y) / float(n)
+			var d1: float = sin(u1 * 6.283 + 1.1) * 0.5 + sin(v1 * 6.283 * 2.0 + 0.4) * 0.5
+			if d1 > 0.55:
+				v -= (d1 - 0.55) * 0.22
+			# one joint line per tile
+			if y < 2:
+				v -= 0.10
+			v = clampf(v, 0.55, 1.25)
+			img.set_pixel(x, y, Color(v, v, v))
+	img.generate_mipmaps()
+	var tex: = ImageTexture.create_from_image(img)
+	m.albedo_texture = tex
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.62, 0.62, 0.62)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
 func _apply_asphalt_texture(m: StandardMaterial3D) -> void :
 	# The road is the biggest surface in the bike-eye view, and a flat colour made it read as a
 	# painted strip. Aggregate is a fine white-noise speckle: it has no structure to repeat, so a
@@ -1250,8 +1289,12 @@ func _build_environment() -> void :
 	# a wider curve pushes the pale horizon colour down into a narrow band at the horizon instead
 	# of letting it wash the whole lower sky
 	sky_mat.sky_curve = 0.15
-	sky_mat.ground_bottom_color = Color("#2a2a26")
-	sky_mat.ground_horizon_color = Color("#8a8377")
+	# The sky's ground hemisphere is what you see wherever the terrain ends: below the horizon it was
+	# #2a2a26 (near black) and at the horizon #8a8377 (a brown band across the frame). Both read as
+	# "the world stops here". Haze is the colour of distance, and it is the same colour the depth fog
+	# uses (#9fb8cd), so the far terrain and the sky below the horizon now meet instead of arguing.
+	sky_mat.ground_bottom_color = Color("#8fa2b2")
+	sky_mat.ground_horizon_color = Color("#9fb8cd")
 	sky_mat.sun_angle_max = 24.0
 	# IBS_SKYGND: paint the sky's GROUND hemisphere green. Anything that turns green in the frame is
 	# not world geometry at all - it is the sky showing through a gap where the valley should be.

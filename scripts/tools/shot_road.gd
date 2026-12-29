@@ -17,8 +17,8 @@ func _ready() -> void :
 	var sky_mat: = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.26, 0.44, 0.72)
 	sky_mat.sky_horizon_color = Color(0.63, 0.72, 0.80)
-	sky_mat.ground_bottom_color = Color(0.22, 0.20, 0.18)
-	sky_mat.ground_horizon_color = Color(0.55, 0.56, 0.54)
+	sky_mat.ground_bottom_color = Color(0.56, 0.63, 0.70)
+	sky_mat.ground_horizon_color = Color(0.62, 0.72, 0.80)
 	# IBS_SKYGND: paint the sky's GROUND hemisphere green. Anything that turns green in the frame is
 	# not world geometry at all - it is the sky showing through a gap where the valley should be.
 	if OS.get_environment("IBS_SKYGND") != "":
@@ -30,7 +30,7 @@ func _ready() -> void :
 	env.sky = sky
 	# Mirrors world_builder's default now: ambient from a COLOUR at 0.45 (see the note there).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.45, 0.55, 0.72)
+	env.ambient_light_color = Color(0.56, 0.60, 0.67)
 	env.ambient_light_energy = 0.70
 	# IBS_AMB: ambient energy. With the sky ambient at full power a shadow can be there and still be
 	# invisible; dropping it proves whether the shadow exists at all.
@@ -49,7 +49,7 @@ func _ready() -> void :
 	var _ambc: String = OS.get_environment("IBS_AMBC")
 	if _ambc != "":
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.45, 0.55, 0.72)
+		env.ambient_light_color = Color(0.56, 0.60, 0.67)
 		env.ambient_light_energy = float(_ambc)
 		print("AMBC ", _ambc)
 	var _amb: String = OS.get_environment("IBS_AMB")
