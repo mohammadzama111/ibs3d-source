@@ -111,20 +111,7 @@ const ASPHALT_SHADER: String = """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
-float ahash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float avnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = ahash(i);
-	float b = ahash(i + vec2(1.0, 0.0));
-	float c = ahash(i + vec2(0.0, 1.0));
-	float d = ahash(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
+uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 wpos;
 
@@ -133,10 +120,10 @@ void vertex() {
 }
 
 void fragment() {
-	// aggregate: one 0.35 m octave for the stone chips, one 1.4 m octave for the patchiness
-	float g1 = avnoise(wpos.xz * 2.9);
-	float g2 = avnoise(wpos.xz * 0.72);
-	float g = 0.90 + 0.14 * g1 + 0.06 * g2;
+	// One texture fetch: the aggregate comes from the 64 px grain tile at 2.5 m. Procedural noise
+	// per pixel (sin hash) was tried first and is far too expensive for a 3 GB phone GPU - and it
+	// also made every still take minutes on the software rasteriser.
+	vec3 g = texture(grain, wpos.xz * 0.4).rgb;
 	vec3 base = vec3(0.150, 0.148, 0.144);
 	ALBEDO = base * g * COLOR.rgb;
 	ROUGHNESS = 0.86;
@@ -519,6 +506,8 @@ func _make_materials() -> void :
 	sh.code = ASPHALT_SHADER
 	mat_asphalt_sh = ShaderMaterial.new()
 	mat_asphalt_sh.shader = sh
+	if mat_asphalt.albedo_texture != null:
+		mat_asphalt_sh.set_shader_parameter("grain", mat_asphalt.albedo_texture)
 	if OS.get_environment("IBS_BUILDERDBG") != "":
 		print("MATDBG asphalt vc_albedo=", mat_asphalt.vertex_color_use_as_albedo, " vc_srgb=", mat_asphalt.vertex_color_is_srgb, " albedo=", mat_asphalt.albedo_color, " tex=", mat_asphalt.albedo_texture != null)
 	if OS.get_environment("IBS_TRKNOCULL") != "":
@@ -1811,12 +1800,14 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 	for sgn in [ - 1.0, 1.0]:
 		tracks.append(sgn * hw * 0.55 - sgn * 0.42)
 		tracks.append(sgn * hw * 0.55 + sgn * 0.42)
-	var offs: Array = [ - hw]
+	# Columns at BOTH edges of every wear band, plus its centre. With only a centre column the quad
+	# that spans the middle of the lane interpolates dark-to-dark and the whole lane comes out one
+	# flat tone - the bands were there in the data and invisible on screen.
+	var offs: Array = [ - hw, hw]
 	for t in tracks:
-		offs.append(t - 0.31)
+		offs.append(t - 0.5)
 		offs.append(t)
-		offs.append(t + 0.31)
-	offs.append(hw)
+		offs.append(t + 0.5)
 	offs.sort()
 	var cols: Array = []
 	var tones: Array = []
@@ -1827,11 +1818,11 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 		# darkening reach across the neighbouring columns so it interpolates into a 1.5 m band.
 		for t in tracks:
 			var dtr: = absf(float(o) - float(t))
-			if dtr < 0.75:
-				tone = minf(tone, 0.86 - 0.10 * (1.0 - dtr / 0.75))
+			if dtr < 0.5:
+				tone = minf(tone, 0.74 - 0.16 * (1.0 - dtr / 0.5))
 		# the outside of a hill road is grimier and holds more grit than the middle
-		if absf(float(o)) > hw - 0.45:
-			tone = minf(tone, 0.90)
+		if absf(float(o)) > hw - 0.6:
+			tone = minf(tone, 0.84)
 		tones.append(tone)
 	for i in range(pts.size() - 1):
 		var a: = pts[i]
