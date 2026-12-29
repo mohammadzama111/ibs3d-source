@@ -468,6 +468,7 @@ func _make_materials() -> void :
 	else:
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
+	_apply_asphalt_texture(mat_asphalt)
 	if OS.get_environment("IBS_TRKNOCULL") != "":
 		mat_asphalt.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
@@ -911,6 +912,25 @@ func _apply_terrain_texture(m: StandardMaterial3D) -> void :
 	img.generate_mipmaps()
 	m.albedo_texture = ImageTexture.create_from_image(img)
 	m.uv1_scale = Vector3(6.0, 6.0, 6.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+func _apply_asphalt_texture(m: StandardMaterial3D) -> void :
+	# The road is the biggest surface in the bike-eye view, and a flat colour made it read as a
+	# painted strip. Aggregate is a fine white-noise speckle: it has no structure to repeat, so a
+	# 64 px tile at 2.5 m never draws a seam or a plaid, and with mipmaps it averages back to its
+	# own mean at distance instead of shimmering. Values hover around 1.0, so the road keeps the
+	# tone it had and only gains tooth.
+	var img: = Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in range(64):
+		for x in range(64):
+			var a: = _hash01(x + y * 64, 4111)
+			var b: = _hash01(x * 7 + y * 131 + 3, 977)
+			var v: = 0.97 + 0.15 * (a - 0.5) + 0.07 * (b - 0.5)
+			img.set_pixel(x, y, Color(v, v, v * 1.01))
+	img.generate_mipmaps()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.uv1_scale = Vector3(1.0, 1.0, 1.0)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
@@ -1751,9 +1771,15 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 	for o in offs:
 		cols.append(float(o))
 		var tone: = 1.0
+		# Tyre wear: one column at 0.85 was a 31 cm stripe that read as paint, not as use. Let the
+		# darkening reach across the neighbouring columns so it interpolates into a 1.5 m band.
 		for t in tracks:
-			if absf(float(o) - float(t)) < 0.02:
-				tone = 0.85
+			var dtr: = absf(float(o) - float(t))
+			if dtr < 0.75:
+				tone = minf(tone, 0.86 - 0.10 * (1.0 - dtr / 0.75))
+		# the outside of a hill road is grimier and holds more grit than the middle
+		if absf(float(o)) > hw - 0.45:
+			tone = minf(tone, 0.90)
 		tones.append(tone)
 	for i in range(pts.size() - 1):
 		var a: = pts[i]
@@ -1791,12 +1817,19 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 				var pa: Vector3 = t[0][0]
 				var pb: Vector3 = t[1][0]
 				var pc: Vector3 = t[2][0]
+				# winding hypothesis tested on 29 Dec and REVERTED: flipping this sign changed the
+				# pixels a little but still drew zero red under IBS_TRKRED=1, so it is not proved
+				# that these quads were the culled ones. Left as it was until the next run prints
+				# which builder actually draws the road (see _ribbon_tracks debug note).
 				if (pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z) < 0.0:
 					var tmp: Array = t[1]
 					t[1] = t[2]
 					t[2] = tmp
 				for v in t:
 					st.set_color(v[1])
+					# world-space UV (2.5 m tile): the grain must not stretch with the road's
+					# direction, and a world UV is the same on every road in the map.
+					st.set_uv(Vector2(v[0].x, v[0].z) * 0.4)
 					st.add_vertex(v[0])
 
 
@@ -3564,6 +3597,56 @@ func _quad_vcn(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, 
 		st.set_color(col)
 		st.set_normal(n)
 		st.add_vertex(v)
+
+
+func _quad_vcn4(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color, cc2: Color, cd: Color, n: Vector3) -> void :
+	# A quad whose four corners carry four different colours: the tone then interpolates across the
+	# face instead of stepping at every quad boundary.
+	for v in [[a, ca], [b, cb], [c, cc2], [a, ca], [c, cc2], [d, cd]]:
+		st.set_uv(Vector2.ZERO)
+		st.set_color(v[1])
+		st.set_normal(n)
+		st.add_vertex(v[0])
+
+
+func _quad_vcn4n(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color, cc2: Color, cd: Color, na: Vector3, nb: Vector3, nc: Vector3, nd: Vector3) -> void :
+	# Four colours AND four normals: tone and shading both interpolate across the quad.
+	for v in [[a, ca, na], [b, cb, nb], [c, cc2, nc], [a, ca, na], [c, cc2, nc], [d, cd, nd]]:
+		st.set_uv(Vector2.ZERO)
+		st.set_color(v[1])
+		st.set_normal(v[2])
+		st.add_vertex(v[0])
+
+
+func _cut_nrm(sl: float, ff: float, hh: float, outn: Vector3) -> Vector3 :
+	# The face's own bumpiness tilts its normal: sample the displacement a step up and a step along
+	# and use the local slope, so beds and lumps catch light.
+	var d_here: = 0.085 * (_vn2(sl * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, ff * 11.0, 33) - 0.5)
+	var d_up: = 0.085 * (_vn2(sl * 0.75, (ff + 0.12) * 4.5, 21) - 0.5) + 0.02 * (_vn2(sl * 2.3, (ff + 0.12) * 11.0, 33) - 0.5)
+	var d_right: = 0.085 * (_vn2((sl + 0.6) * 0.75, ff * 4.5, 21) - 0.5) + 0.02 * (_vn2((sl + 0.6) * 2.3, ff * 11.0, 33) - 0.5)
+	var slope_v: = (d_up - d_here) / (0.12 * hh + 0.001)
+	var slope_u: = (d_right - d_here) / 0.6
+	var nrm: = (outn + Vector3.UP * (0.30 + clampf(slope_v, -0.5, 0.5))).normalized()
+	return nrm.rotated(Vector3.UP, clampf(slope_u, -0.35, 0.35))
+
+
+func _cut_tone(sl: float, ff: float) -> Color :
+	# Rock tone as a smooth function of position along the road (sl, metres) and up the face
+	# (ff, 0 at the road to 1 at the top). Beds give the strata; the two noise terms break up the
+	# surface; the bed boundary is blended over its last quarter so no bed edge is a hard line.
+	var bedv: = ff + 0.05 * (_vn2(sl * 0.35, ff * 6.0, 5) - 0.5)
+	var bf: = bedv * 6.0
+	var bi: int = int(floor(bf))
+	var fr: float = bf - floorf(bf)
+	var bl: = smoothstep(0.72, 1.0, fr)
+	var t0: = 0.96 + 0.08 * _hash01(bi, 301)
+	var t1: = 0.96 + 0.08 * _hash01(bi + 1, 301)
+	var bed_tone: = lerpf(t0, t1, bl)
+	var tone: = bed_tone * (1.0 + 0.045 * (_vn2(sl * 0.5, ff * 4.0, 7) - 0.5))
+	tone += 0.04 * (_vn2(sl * 0.16, ff * 1.6, 13) - 0.5)
+	var c: = Color("#a09a90") * tone
+	c.a = 1.0
+	return c.srgb_to_linear()
 
 
 func _tuft(st: SurfaceTool, pos: Vector3, h: float, w: float, yaw: float) -> void :
@@ -6641,6 +6724,8 @@ func _ghat_rock_cut() -> void :
 				var f0: = float(rj) / float(rows)
 				var f1: = float(rj + 1) / float(rows)
 				var vs: Array = []
+				var ccol: Array = []
+				var cnrm: Array = []
 				for cc in [[u0, f0], [u1, f0], [u1, f1], [u0, f1]]:
 					var uu: float = cc[0]
 					var ff: float = cc[1]
@@ -6657,6 +6742,16 @@ func _ghat_rock_cut() -> void :
 					disp += 0.05 * (fmod(ledge * 6.0, 1.0) - 0.5)
 					var off: = 0.03 + hh * 0.17 * ff + disp
 					vs.append(Vector3(bx + outn.x * off, y, bz + outn.z * off))
+					# tone per VERTEX, not per quad. One tone per quad made every quad a flat
+					# rectangle of its own shade, and on screen the face read as a checkerboard of
+					# 1 m tiles - the biggest defect in the bike-eye view. Shared corners get the
+					# same value from both quads, so the tone now flows instead of stepping.
+					ccol.append(_cut_tone(sl, ff))
+					# The normal was one value per QUAD, and its bump tilt changes quad to quad, so
+					# every quad was shaded as its own flat tile - the checkerboard on screen was
+					# mostly this, not the tone. Give each corner its own normal so the shading
+					# flows across the quad boundaries.
+					cnrm.append(_cut_nrm(sl, ff, hh, outn))
 				var um2: = (u0 + u1) * 0.5
 				var fm2: = (f0 + f1) * 0.5
 				var sl2: = s0 + um2 * 6.0
@@ -6667,12 +6762,7 @@ func _ghat_rock_cut() -> void :
 				var bedi: int = int(floor(bedv * 6.0))
 				# the texture now carries the stone variation, so a +-10% per-block tone reads as a
 				# second, unrelated patchwork on top of it. Keep the strata as a hint: +-4%.
-				var bed_tone: = 0.96 + 0.08 * _hash01(bedi, 301)
-				var tone: = bed_tone * (1.0 + 0.045 * (_vn2(sl2 * 0.5, fm2 * 4.0, 7) - 0.5))
-				tone += 0.04 * (_vn2(sl2 * 0.16, fm2 * 1.6, 13) - 0.5)
-				var bc: = Color("#a09a90") * tone
-				bc.a = 1.0
-				bc = bc.srgb_to_linear()
+				var bc: = _cut_tone(sl2, fm2)
 				# the face is shaded by its own bumpiness: tilt the normal by the local slope of the
 				# displacement in both directions, so beds and lumps catch light instead of the whole
 				# face sitting at one flat tone. A leaning face also catches sky, which a plumb one
@@ -6690,7 +6780,13 @@ func _ghat_rock_cut() -> void :
 					var tvv: Vector3 = vs[1]
 					vs[1] = vs[3]
 					vs[3] = tvv
-				_quad_vcn(st, vs[0], vs[1], vs[2], vs[3], bc, nrm)
+					var tcc: Color = ccol[1]
+					ccol[1] = ccol[3]
+					ccol[3] = tcc
+					var tnn: Vector3 = cnrm[1]
+					cnrm[1] = cnrm[3]
+					cnrm[3] = tnn
+				_quad_vcn4n(st, vs[0], vs[1], vs[2], vs[3], ccol[0], ccol[1], ccol[2], ccol[3], cnrm[0], cnrm[1], cnrm[2], cnrm[3])
 	var mesh: = st.commit()
 	if mesh.get_surface_count() == 0:
 		return
