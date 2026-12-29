@@ -123,6 +123,9 @@ uniform float row_amp = 2.5;
 // so without this the face is a grid of identical courses - the "paving slab" read. Shifting whole
 // columns staggers the rows and the blocks come out 0.45-0.75 m tall instead of all 0.60.
 uniform float col_shift = 0.13;
+// Bevel normal strength. The tile's alpha is a height field and this scales how far its slope tilts
+// the shading normal. Lower means less bevel relief everywhere, not softer edges only.
+uniform float bevel_nrm = 0.26;
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -184,7 +187,7 @@ void fragment() {
 	float hy = texture(rock, uv + vec2(0.0, 0.004)).a;
 	vec3 tw = normalize(cross(vec3(0.0, 1.0, 0.0), wnrm));
 	vec3 bw = cross(wnrm, tw);
-	vec3 nw = normalize(wnrm - (tw * ((hx - h0) / 0.01) + bw * ((hy - h0) / 0.01)) * 0.26);
+	vec3 nw = normalize(wnrm - (tw * ((hx - h0) / 0.01) + bw * ((hy - h0) / 0.01)) * bevel_nrm);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	// The tile carries the rock albedo itself (mean linear about 0.34), so COLOR must not multiply
 	// its brightness in - that is what dragged the face near-black, and normalising the tile 3.3x
@@ -8242,6 +8245,9 @@ func _ghat_rock_cut() -> void :
 	var rampenv: String = OS.get_environment("IBS_ROWAMP")
 	if rampenv != "":
 		mat_rock_sh.set_shader_parameter("row_amp", float(rampenv))
+	var bvenv: String = OS.get_environment("IBS_BEVEL")
+	if bvenv != "":
+		mat_rock_sh.set_shader_parameter("bevel_nrm", float(bvenv))
 	var csenv: String = OS.get_environment("IBS_COLSHIFT")
 	if csenv != "":
 		mat_rock_sh.set_shader_parameter("col_shift", float(csenv))
