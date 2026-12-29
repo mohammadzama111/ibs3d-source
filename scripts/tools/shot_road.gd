@@ -153,6 +153,9 @@ func _ready() -> void :
 			var _m2: StandardMaterial3D = StandardMaterial3D.new()
 			_m2.albedo_color = _pal[_i2 % _pal.size()]
 			_m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			# No culling: a surface seen from its BACK side painted nothing at all and looked like
+			# "this mesh is not on screen", which sent one whole diagnosis the wrong way.
+			_m2.cull_mode = BaseMaterial3D.CULL_DISABLED
 			var _hit: int = 0
 			for _pg2 in _pa2:
 				if String((_pg2 as Node).name) == _nm:

@@ -729,6 +729,13 @@ func _make_materials() -> void :
 	# material of its own: light grey, rough, no vertex-colour multiplication. A parapet in the
 	# reference is the palest thing on the road side - it is what separates the road from the drop.
 	mat_parapet = _mat(Color("#8f9296"), 0.0, 0.85)
+	# IBS_PARCULL=back: draw the parapet with normal backface culling. If the wall vanishes, the face
+	# the camera sees is a BACK face - i.e. its winding (and so its normal) points into the wall, which
+	# is why it stayed black whatever its albedo.
+	if OS.get_environment("IBS_PARCULL") == "back":
+		mat_parapet.cull_mode = BaseMaterial3D.CULL_BACK
+	elif OS.get_environment("IBS_PARCULL") == "front":
+		mat_parapet.cull_mode = BaseMaterial3D.CULL_FRONT
 	mat_vc = _mat(Color("#ffffff"), 0.0, 0.9)
 	mat_vc.vertex_color_use_as_albedo = true
 	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -2527,12 +2534,27 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 			var lf: Vector3 = Vector3( - d.z, 0.0, d.x) * sgn
 			var e0: Vector3 = p0 + lf * hw
 			var edge_y: float = p0.y - 0.03
-			var cut_side: bool = (p0.y - WorldLayout.mountain_height(e0.x, e0.z)) < -0.20
+			# Is this the cut side or the valley side? Asking the height at the road EDGE was wrong: the
+			# road is cut into the hillside, so at many stations the height function is still above the
+			# road right at the edge on BOTH sides - the valley side then looked like cut, its fill was
+			# skipped, and the sky's dark ground showed through the gap (IBS_SKYGND proved it). Ask
+			# instead what the ground does 12 m out: if it is above the road there, it is cut; if it is
+			# below, it is the valley and the fill must be built.
+			var gt12: float = WorldLayout.mountain_height(e0.x + lf.x * 12.0, e0.z + lf.z * 12.0)
+			var cut_side: bool = gt12 > p0.y + 0.30
+			if OS.get_environment("IBS_NOSKIP") != "":
+				cut_side = false
 			var skip_side: bool = false
 			var chain: PackedVector3Array = PackedVector3Array()
 			chain.append(Vector3(e0.x, edge_y, e0.z))
+			# 12 m was too short on the valley side of a ghat: the drop needs more than 8 m of fill to
+			# reach the ground, so the skirt stopped in mid-air and the procedural sky's dark ground
+			# showed through the gap (IBS_SKYGND proved it: painting the sky's ground hemisphere green
+			# turned the "black parapet slab" green). The profile is resampled to NST points either
+			# way, so reaching further costs no extra triangles - only the chain is allowed to run
+			# until it actually meets the terrain.
 			var dstep: float = 0.0
-			while dstep < 12.0:
+			while dstep < 60.0:
 				dstep += 1.2
 				var q: Vector3 = e0 + lf * dstep
 				var gt: float = WorldLayout.mountain_height(q.x, q.z)
@@ -2551,6 +2573,15 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 				y = minf(maxf(gt + 0.02, yf), yc)
 				chain.append(Vector3(q.x, y, q.z))
 				if absf(y - (gt + 0.02)) < 0.06:
+					# BURY the toe instead of meeting it. The drawn terrain is a 12.7 m grid, so it sits
+					# several metres below the height function between its vertices; a fill that stops
+					# exactly on the function therefore leaves a slit, and through that slit the sky's
+					# dark ground shows (measured: IBS_SKYGND turned the "black slab" green). Continue
+					# outward and down past the toe so the bottom edge is under the drawn ground.
+					var qb: Vector3 = q + lf * 3.0
+					chain.append(Vector3(qb.x, y - 2.0, qb.z))
+					var qc: Vector3 = q + lf * 6.0
+					chain.append(Vector3(qc.x, y - 4.0, qc.z))
 					break
 			if skip_side:
 				prof.append(PackedVector3Array())
