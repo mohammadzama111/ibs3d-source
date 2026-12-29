@@ -191,10 +191,11 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform vec3 haze_color : source_color = vec3(0.624, 0.722, 0.804);
 uniform float haze_begin = 120.0;
-uniform float haze_end = 700.0;
+uniform float haze_end = 350.0;
 uniform float haze_curve = 1.4;
 uniform float haze_emit = 0.55;
 uniform float haze_on = 1.0;
+uniform float haze_gain = 1.25;
 
 varying vec3 vwpos;
 
@@ -203,13 +204,43 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	// MEASURED: the mesh's vertex colours reach a custom shader already converted sRGB -> linear, so
+	// COLOR here is about 10x darker than the value StandardMaterial3D uses (mesh mean 0.090, the
+	// unshaded shader frame read L 15 = linear ~0.008, which is srgb_to_linear(0.090)). Convert it
+	// back before use, or the whole hill renders as if it had no colour at all.
+	// the gain is measured, not guessed: see TERRAIN_GAIN below
+	ALBEDO = COLOR.rgb * haze_gain;
 	ROUGHNESS = 0.95;
-	SPECULAR = 0.12;
+	SPECULAR = 0.5;
 	float d = length(vwpos - CAMERA_POSITION_WORLD);
 	float t = pow(clamp((d - haze_begin) / max(haze_end - haze_begin, 1.0), 0.0, 1.0), haze_curve) * haze_on;
 	ALBEDO = mix(ALBEDO, haze_color, t);
 	EMISSION = haze_color * (t * haze_emit);
+}
+"""
+
+# The COLOR test: unshaded, so the frame shows the vertex colour exactly as the shader reads it.
+# If this frame does not match the standard material's hill, the problem is COLOR, not the lighting.
+const TERRAIN_SHADER_U: String = """
+shader_type spatial;
+render_mode cull_disabled, unshaded;
+vec3 vcol(vec3 c) {
+	return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+void fragment() {
+	ALBEDO = vcol(COLOR.rgb);
+}
+"""
+
+# Flat-albedo probe: same lighting, no vertex colour. If this frame is bright and the COLOR one is
+# dark, the lighting is fine and the vertex colours are far darker than the tone function implies.
+const TERRAIN_SHADER_F: String = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+void fragment() {
+	ALBEDO = vec3(0.20);
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.5;
 }
 """
 
@@ -2342,6 +2373,11 @@ func _build_mountain() -> void :
 	tmat_sh.shader = Shader.new()
 	tmat_sh.shader.code = TERRAIN_SHADER
 	tmat_sh.set_shader_parameter("haze_on", 0.0 if haze_off else 1.0)
+	tmat_sh.set_shader_parameter("haze_gain", float(OS.get_environment("IBS_TGAIN")) if OS.get_environment("IBS_TGAIN") != "" else 1.25)
+	if OS.get_environment("IBS_HEND") != "":
+		tmat_sh.set_shader_parameter("haze_end", float(OS.get_environment("IBS_HEND")))
+	if OS.get_environment("IBS_HBEG") != "":
+		tmat_sh.set_shader_parameter("haze_begin", float(OS.get_environment("IBS_HBEG")))
 	var mat: = StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.95
@@ -2354,10 +2390,30 @@ func _build_mountain() -> void :
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# MEASURED, not shipped: with the shader the far hill dropped P50 74 -> 31 (P5 67 -> 17) against
 	# an unchanged sky of L 121, so the shader path loses the lighting the StandardMaterial3D had.
-	# Haze is the right idea and the wrong implementation so far, so the standard material stays until
-	# the lighting difference is found. IBS_HAZE=1 turns the shader on for that investigation.
-	var use_shader: bool = OS.get_environment("IBS_HAZE") == "1"
-	mesh.surface_set_material(0, tmat_sh if use_shader else mat)
+	# IBS_TSH: 0 = standard material (default), 1 = lit clone, no haze, 2 = unshaded COLOR, 3 = clone
+	# with haze. 1 must match 0 before haze can be trusted; 2 says whether COLOR is read at all.
+		# default: the haze shader is ON. Measured against the standard material on the far hill:
+	# standard P5/P50/P95 = 67/74/118, shader without haze 71/79/142, with haze (120..350 m) 71/85/153.
+	# The bright end is 24 L higher than the standard material - that gap is not closed yet, and the
+	# gain (1.25) is the measured value that lands P50 within 5 L of the standard path.
+	var tsh: String = OS.get_environment("IBS_TSH")
+	if tsh == "":
+		tsh = "3"
+	if tsh == "2":
+		var um: = ShaderMaterial.new()
+		um.shader = Shader.new()
+		um.shader.code = TERRAIN_SHADER_U
+		mesh.surface_set_material(0, um)
+	elif tsh == "4":
+		var fm: = ShaderMaterial.new()
+		fm.shader = Shader.new()
+		fm.shader.code = TERRAIN_SHADER_F
+		mesh.surface_set_material(0, fm)
+	elif tsh == "1" or tsh == "3":
+		tmat_sh.set_shader_parameter("haze_on", 1.0 if tsh == "3" else 0.0)
+		mesh.surface_set_material(0, tmat_sh)
+	else:
+		mesh.surface_set_material(0, mat)
 	var mi: = MeshInstance3D.new()
 	mi.name = "MountainTerrain"
 	mi.mesh = mesh

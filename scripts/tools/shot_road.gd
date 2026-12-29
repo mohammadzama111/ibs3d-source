@@ -198,6 +198,17 @@ func _ready() -> void :
 			if String(_mi5.name) != _nrm or _mi5.mesh == null:
 				continue
 			var _a5: Array = _mi5.mesh.surface_get_arrays(0)
+			var _ca: PackedColorArray = _a5[Mesh.ARRAY_COLOR]
+			if _ca.size() > 0:
+				var _mn: float = 9.0
+				var _mx: float = 0.0
+				var _sum: float = 0.0
+				for _c7 in _ca:
+					var _v7: float = maxf(_c7.r, maxf(_c7.g, _c7.b))
+					_mn = minf(_mn, _v7)
+					_mx = maxf(_mx, _v7)
+					_sum += _v7
+				print("MESHCOL %s n=%d min=%.4f mean=%.4f max=%.4f" % [_nrm, _ca.size(), _mn, _sum / float(_ca.size()), _mx])
 			var _vp: PackedVector3Array = _a5[Mesh.ARRAY_VERTEX]
 			var _vn: PackedVector3Array = _a5[Mesh.ARRAY_NORMAL]
 			var _idx: PackedInt32Array = _a5[Mesh.ARRAY_INDEX]
