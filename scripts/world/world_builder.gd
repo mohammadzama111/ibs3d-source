@@ -6291,6 +6291,25 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			if cand.size() > 1:
 				_balcony(st, b, pos, half, foot, float(cand[0]), - gs, idx, conc, conc_d)
 
+	# Outside staircase on a side face, on one building in four. Steps, a landing at the first floor
+	# and a solid side wall - the shape that says "Indian house" more than any other on this list.
+	# On the SIDE, never the street face: the street face carries the shop, and a stair in front of a
+	# shutter is a wall in front of a shutter.
+	if idx % 4 == 0:
+		var sside: float = 1.0 if idx % 8 == 0 else - 1.0
+		var ssteps: int = 9
+		var srise: float = 5.4 / float(ssteps)
+		var srun: float = 0.30
+		var sxo: float = sside * (half + 0.55)
+		var sz0: float = - (half - 1.0)
+		for si in range(ssteps):
+			_box_vc(st, pos + b * Vector3(sxo, srise * (float(si) + 0.5), sz0 + srun * float(si)), Vector3(1.1, srise, srun), b, conc)
+		_box_vc(st, pos + b * Vector3(sxo, 5.4 + 0.09, sz0 + srun * float(ssteps) + 0.55), Vector3(1.1, 0.18, 1.1), b, conc)
+		# solid side wall along the flight, tall enough to read from the road
+		_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, 2.6, sz0 + srun * float(ssteps) * 0.5), Vector3(0.10, 5.2, srun * float(ssteps) + 1.2), b, conc_d)
+		# a small window opening under the flight, so the wall is not one blank panel
+		_box_vc(st, pos + b * Vector3(sxo, 1.6, sz0 - 0.9), Vector3(1.16, 0.9, 0.9), b, Color("#2a2f33"))
+
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
 		var ay: float = h * 0.75
