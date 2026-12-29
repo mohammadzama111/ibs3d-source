@@ -1500,6 +1500,28 @@ func _ghat_bench_pts_build() -> void :
 				var hl: = WorldLayout.mountain_height(p.x + lf.x * 12.0, p.z + lf.z * 12.0)
 				var hr: = WorldLayout.mountain_height(p.x - lf.x * 12.0, p.z - lf.z * 12.0)
 				_ghat_bench_sg.append(1.0 if hl >= hr else - 1.0)
+			# THE TEETH, found with numbers (IBS_JUMPS): the biggest jumps are 27-38 m between two
+			# neighbouring vertices 12.7-14.5 m apart, and one of them carries corr = -31 m. A drop
+			# that deep is the VALLEY branch, so the two vertices were handed opposite sides of the
+			# road. The side flag was decided per 8 m sample by comparing the hill 12 m either side:
+			# on a ridge that comparison is a coin toss, so the flag flips between neighbouring
+			# samples and the corridor alternates bank/drop/dank - a sawtooth of teeth. Smooth the
+			# flag over 48 m so a side is a decision about the road, not about one sample.
+			var sg_raw: PackedFloat32Array = _ghat_bench_sg
+			var sg_sm: PackedFloat32Array = PackedFloat32Array()
+			for si in range(sg_raw.size()):
+				var acc2: float = 0.0
+				var cnt2: int = 0
+				for sk in range(si - 6, si + 7):
+					if sk < 0 or sk >= sg_raw.size():
+						continue
+					acc2 += sg_raw[sk]
+					cnt2 += 1
+				if cnt2 > 0:
+					sg_sm.append(1.0 if acc2 >= 0.0 else - 1.0)
+				else:
+					sg_sm.append(sg_raw[si])
+			_ghat_bench_sg = sg_sm
 			# Every corridor query used to test all 260 road samples, and the corridor mesh asks
 			# ~24,000 times: that alone was 50 s of world build. Bucket the samples by 32 m so a
 			# query only sees the ones that can possibly be nearest (registered out to 60 m, the
@@ -1532,7 +1554,13 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	# and reads as a helipad. Shorten the blend and give the shelf a gentle unevenness so its
 	# normals vary like ground.
 	var flat_r: = 5.6
+	# The corridor's reach has to be several CELLS wide, or the cut it makes is a wall between two
+	# neighbouring vertices: the jumps probe measured 27-38 m steps across 12.7-14.5 m cells, and no
+	# fade inside an 11 m reach could ever show on that mesh. IBS_BLENDR measures the right number.
 	var blend_r: = 11.0
+	var _br: String = OS.get_environment("IBS_BLENDR")
+	if _br != "":
+		blend_r = maxf(6.0, float(_br))
 	# THE TEETH, part two (29 Dec): one bucket was queried, so a vertex whose bucket held no road
 	# sample returned the raw hill while its neighbour - one bucket over - got the corridor value.
 	# The branch probe painted exactly that region yellow and the teeth sat on its border. Now the
@@ -1617,7 +1645,16 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 	if best_side > 0.0:
 		far_t = clampf((d - blend_r) / fade_w, 0.0, 1.0)
 	elif d >= 55.0:
-		far_t = clampf((d - 55.0) / 5.0, 0.0, 1.0)
+		# THE TEETH, found with numbers (IBS_JUMPS): the biggest jumps are 27-38 m between
+		# neighbouring vertices, and the vertex that was pulled down carries corr = -31 m - that is
+		# the VALLEY drop at its 60 m cutoff, not the 11 m uphill boundary. The valley fade was only
+		# 5 m wide across 12.7-14.5 m cells, so it could not show on the mesh at all. It is wide now.
+		var vfade: float = 25.0
+		var _vf: String = OS.get_environment("IBS_FADEV")
+		if _vf != "":
+			vfade = maxf(2.0, float(_vf))
+		var vstart: float = 60.0 - vfade
+		far_t = clampf((d - vstart) / vfade, 0.0, 1.0)
 	far_t = far_t * far_t * (3.0 - 2.0 * far_t)
 	# The flat-looking pad beside the road was not really the clamp: the road follows the hill, so
 	# the hill is naturally level right where the road is, and no amount of flattening made it
@@ -1822,6 +1859,31 @@ func _build_mountain() -> void :
 			hy = _ghat_bench_height(x, z, hy)
 			row.append(Vector3(x, hy, z))
 		grid.append(row)
+	# IBS_JUMPS: the teeth have survived every theory, so stop guessing and print the numbers. The
+	# largest height jumps between neighbouring grid vertices, with their branch labels: that says
+	# how big the step is and which code produced it.
+	if OS.get_environment("IBS_JUMPS") != "":
+		var jumps: Array = []
+		for i in range(nx + 1):
+			for j in range(nz + 1):
+				var v0: Vector3 = grid[i][j]
+				if i + 1 <= nx:
+					var v1: Vector3 = grid[i + 1][j]
+					jumps.append([absf(v1.y - v0.y), v0, v1])
+				if j + 1 <= nz:
+					var v2: Vector3 = grid[i][j + 1]
+					jumps.append([absf(v2.y - v0.y), v0, v2])
+		jumps.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
+		print("JUMPS total_pairs=", jumps.size())
+		for k in range(mini(12, jumps.size())):
+			var jj: Array = jumps[k]
+			var pa: Vector3 = jj[1]
+			var pb: Vector3 = jj[2]
+			var ha: float = WorldLayout.mountain_height(pa.x, pa.z)
+			var hb: float = WorldLayout.mountain_height(pb.x, pb.z)
+			print("JUMP dy=%.2f  a=(%.1f,%.2f,%.1f) corr=%.2f  b=(%.1f,%.2f,%.1f) corr=%.2f  dist=%.1f" % [
+				float(jj[0]), pa.x, pa.y, pa.z, pa.y - ha, pb.x, pb.y, pb.z, pb.y - hb,
+				Vector2(pb.x - pa.x, pb.z - pa.z).length()])
 	# mark the cells within 42 m of the ghat road once, instead of testing every cell against every
 	# road point
 	var dxc: float = (x_max - x_min) / float(nx)
