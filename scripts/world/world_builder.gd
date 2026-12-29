@@ -188,6 +188,7 @@ void fragment() {
 """
 
 var _mtn_n1: FastNoiseLite
+var _mtn_n4: FastNoiseLite
 var _mtn_n3: FastNoiseLite
 var _mtn_n2: FastNoiseLite
 var mat_asphalt: StandardMaterial3D
@@ -2029,6 +2030,15 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# IBS_TONEFLAT: flat tone removed it, hiding the embankment / the stone fade / the shadows did
 	# not). Tuning the sines only moves the artefact, so the fields are noise now, at the scale
 	# stone actually breaks up at: ~18 m for the patch field and ~8 m for the grain.
+	if _mtn_n4 == null:
+		# The BIG field: 20-60 m patches. A hill 100 m away cannot show a 3-8 m shrub blob (it is two
+		# pixels), so the distance has to be carried by patches at the scale the eye reads as "this
+		# slope is drier than that one". Measured before this: hill P5 84 / P50 88 / P95 95 - an 11 L
+		# band, i.e. one tone.
+		_mtn_n4 = FastNoiseLite.new()
+		_mtn_n4.seed = 1517
+		_mtn_n4.frequency = 0.019
+		_mtn_n4.fractal_octaves = 3
 	if _mtn_n3 == null:
 		# shrubs, not land patches: 3-8 m blobs that sit ON TOP of the 10-50 m ground patches. Dry
 		# ground with nothing growing on it reads as a sand dune, whatever its colour.
@@ -2096,6 +2106,14 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	var dhz: float = WorldLayout.mountain_height(v.x, v.z + 1.5) - WorldLayout.mountain_height(v.x, v.z - 1.5)
 	var slope: float = clampf(sqrt(dhx * dhx + dhz * dhz) / 3.0, 0.0, 1.0)
 	c = c.darkened(slope * 0.22)
+	# big patches: a +/-18% tone swing at 20-60 m, which is what gives the slope its large-scale
+	# variation without touching the grain or adding a texture fetch
+	var n4: float = _mtn_n4.get_noise_2d(v.x, v.z) * 0.5 + 0.5
+	# 0.86..1.16 measured only 21 -> 23 L of spread across the whole hill; the target is ~40, so the
+	# swing goes to 0.72..1.24 and the patch edge gets a smoothstep so the blobs have soft edges
+	# instead of hard discs.
+	var pw: float = smoothstep(0.30, 0.70, n4)
+	c = c * (0.74 + 0.50 * pw)
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
 	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()
