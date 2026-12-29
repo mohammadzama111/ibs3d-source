@@ -2480,6 +2480,18 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# P5 moved only 82 -> 86 while P50 went 88 -> 103: the whole hill drifted up instead of the dark
 	# patches going dark. So the DARK end of the swing is what drops (0.62), the light end stays.
 	c = c * (0.54 + 0.74 * pw)
+	# The lift above IS the patch field: at 400 m a brighter stretch and a darker stretch of ghat
+	# differ by colour as much as by brightness. So hue is driven by the same pw that made the lift -
+	# no new field, no second layer. Measured: six brightness-based versions of a separate 120 m
+	# field all either flattened the hill (std 20.6 -> 17.3/14.4/12.6) or bleached it (mean 107.8 ->
+	# 135.8, sat 15.7 -> 35.4), because the visible spread already lives in this lift.
+	# It sits AFTER the desat step on purpose: desat is luminance-driven and eats a hue change made
+	# before it, so a hue applied upstream would look like "hue does nothing".
+	var warm: float = smoothstep(0.44, 0.94, pw)
+	var cool: float = smoothstep(0.44, 0.08, pw)
+	c.r *= 1.0 + 0.105 * warm - 0.045 * cool
+	c.b *= 1.0 - 0.135 * warm + 0.070 * cool
+	c.g *= 1.0 - 0.040 * warm + 0.055 * cool
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
 	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()
