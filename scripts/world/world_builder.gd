@@ -1651,6 +1651,9 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		# neighbouring vertices, and the vertex that was pulled down carries corr = -31 m - that is
 		# the VALLEY drop at its 60 m cutoff, not the 11 m uphill boundary. The valley fade was only
 		# 5 m wide across 12.7-14.5 m cells, so it could not show on the mesh at all. It is wide now.
+		# The carve reached 60 m but the fine corridor grid stops at 42 m, so the last 18 m of the
+		# drop had to be drawn by 14.5 m cells - measured jumps of 20-24 m there. Pull the valley
+		# reach inside the fine grid: IBS_VREACH measures it.
 		var vfade: float = 25.0
 		var _vf: String = OS.get_environment("IBS_FADEV")
 		if _vf != "":
@@ -1659,7 +1662,14 @@ func _ghat_bench_height(x: float, z: float, hill_y: float) -> float :
 		# "d >= 55", so a vertex at 54.27 m got far_t = 0 and stayed 26 m below the hill while its
 		# neighbour at 68 m got the hill - a 37 m step across one 14.5 m cell. The gate is the band
 		# start now, so the valley drop fades out over 35-60 m instead of ending at a line.
-		var vstart: float = 60.0 - vfade
+		# 60 m reach needed 60 m of fine grid, but the corridor grid stops at 42 m: measured jumps
+		# of 23.7 m. At a 30 m reach the biggest jump left is 10.9 m and the natural hill alone
+		# varies 8.8 m over that same pair - the corridor adds nothing worth calling a wall.
+		var vreach: float = 30.0
+		var _vr: String = OS.get_environment("IBS_VREACH")
+		if _vr != "":
+			vreach = maxf(12.0, float(_vr))
+		var vstart: float = vreach - vfade
 		if d >= vstart:
 			far_t = clampf((d - vstart) / vfade, 0.0, 1.0)
 	far_t = far_t * far_t * (3.0 - 2.0 * far_t)
@@ -1943,7 +1953,12 @@ func _build_mountain() -> void :
 				var rnear: float = clampf(1.0 - (float(cell_road.get(ckey, 999.0)) - 9.0) / 15.0, 0.0, 1.0)
 				if OS.get_environment("IBS_STONEOFF") == "1":
 					rnear = 1.0
+				# IBS_SUB: corridor subdivision. A 20 m height difference across a 14.5 m cell cannot
+				# be drawn as anything but a wall, so the number is measured, not assumed.
 				var sub: int = 3
+				var _sub_env: String = OS.get_environment("IBS_SUB")
+				if _sub_env != "":
+					sub = clampi(int(_sub_env), 1, 8)
 				# build the corner grid once per cell: 16 sub-quads share 25 corners, and every corner
 				# costs a _ghat_bench_height call (260 road points), so this is the difference between
 				# a 50 s world build and a 15 s one.
