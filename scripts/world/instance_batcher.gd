@@ -172,6 +172,35 @@ func flush(parent: Node3D, shadows: = true) -> int:
 	# keys makes the whole flush - and the node count it produces - identical every run.
 	var keys: Array = _groups.keys()
 	keys.sort()
+	# IBS_KEYDBG: how many of the batches exist only because two instances of the SAME mesh carry a
+	# different albedo colour? That is the question the merge depends on, so it gets a number instead
+	# of a reading of _batch_key().
+	if OS.has_environment("IBS_KEYDBG"):
+		var by_mesh: Dictionary = {}
+		for k2 in keys:
+			var g2: Dictionary = _groups[k2]
+			var mp2: = String((g2["mesh"] as Mesh).resource_path).get_file()
+			if not by_mesh.has(mp2):
+				by_mesh[mp2] = []
+			by_mesh[mp2].append(k2)
+		var rows: Array = []
+		for mp3 in by_mesh:
+			var ks: Array = by_mesh[mp3]
+			var cols: Dictionary = {}
+			for k3 in ks:
+				var m3 = (_groups[k3]["material"])
+				if m3 is StandardMaterial3D:
+					cols[((m3 as StandardMaterial3D).albedo_color).to_html(false)] = true
+			rows.append([mp3, ks.size(), cols.size()])
+		rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+		var tot: = 0
+		var col_only: = 0
+		for r in rows:
+			tot += int(r[1])
+			col_only += int(r[1]) - 1
+		print("KEYDBG meshes=%d batches=%d max_batches_one_mesh=%d" % [rows.size(), tot, (int(rows[0][1]) if rows.size() > 0 else 0)])
+		for i2 in range(mini(10, rows.size())):
+			print("KEYDBG %-40s batches=%3d colours=%3d" % [rows[i2][0], int(rows[i2][1]), int(rows[i2][2])])
 	for key in keys:
 		var g: Dictionary = _groups[key]
 		var xforms: Array = g["xforms"]
@@ -211,7 +240,7 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		# 783 -> 667, primitives -42%) but it has to be redone on a deterministic grid before it can
 		# ship; a reproducible world is worth more than the saving.
 		var mp: = String(g["mesh"].resource_path).to_lower()
-		if xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
+		if OS.get_environment("IBS_NOSPLIT") == "" and xforms.size() > 16 and (bool(_cull.get(key, false)) or mp.contains("grass") or mp.contains("plant") or mp.contains("tree")):
 			made += _split_cull(parent, mmi, g["mesh"], xforms, mat, shadows)
 	_groups.clear()
 	_cull.clear()
