@@ -18,6 +18,9 @@ var _lamp_i: = 0
 var circuits: Array = []
 var signals: Array = []
 var lamp_spots: Array = []
+var ghat_lamp_count: int = 0
+var ghat_max_turn: float = 0.0
+var ghat_bends_over_9: int = 0
 var lamp_pools: Array = []
 var _pool_st: SurfaceTool = null
 var pools_off: bool = false
@@ -145,8 +148,17 @@ void fragment() {
 	// The tile is masonry now: blocks, joints and bevels. Blending a second copy of it at 1.37x
 	// smeared every joint into mush, so the tile is fetched once and the fine copy is only a
 	// whisper of grit.
+	// Blocks all read the same height and the rows are dead parallel, which no hand-cut face is. The
+	// tile itself is a fixed asset, so the variety is added here: the row line drifts a few cm with
+	// world position (so rows lean and wander instead of running parallel) and each block gets a
+	// small height-independent tone shift from a cheap hash of its tile cell.
+	float row_drift = sin(wpos.x * 0.21 + wpos.z * 0.13) * 0.030 + sin(wpos.x * 0.045 - wpos.z * 0.061 + 1.3) * 0.045;
+	uv.y += row_drift;
 	vec4 ts = texture(rock, uv);
 	vec3 t = ts.rgb;
+	vec2 cell = floor(uv * vec2(1.0, 1.0));
+	float cellh = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	t *= 0.94 + 0.12 * cellh;
 	vec3 fine = texture(rock, uv * 4.0 + vec2(0.11, 0.83)).rgb;
 	// The tile's alpha is a height field: block faces proud, joints cut in, bevels sloping between
 	// them. Turning it into a normal is what makes the blocks read as stone instead of as a painted
@@ -168,6 +180,10 @@ void fragment() {
 	// the raw multiply rendered it near-black at 0.04. Between those two, 0.30 lands the wall at the
 	// rock tone this face already had (L about 105).
 	ALBEDO = t * 0.55 * (0.55 + 0.45 * cc) * (0.96 + 0.08 * fine.r);
+	// The bevel highlights clipped at 255 and read as chalk lines drawn on the stone (measured: 345
+	// px at L 250-255, all of them on this face). A real edge is a LIGHTER version of the stone, not
+	// white, so the top of the albedo is compressed instead of clipped.
+	ALBEDO = min(ALBEDO, vec3(0.26));
 	// the groove of a joint holds dirt and shade, which the light does not reach
 	AO = mix(0.58, 1.0, smoothstep(0.06, 0.72, h0));
 	AO_LIGHT_AFFECT = 0.6;
@@ -758,7 +774,10 @@ func _make_materials() -> void :
 	mat_dirt.albedo_texture = _dirt_texture()
 	# #c4c4b8 measured ~200 L in the new daylight - the brightest thing in the frame, glowing. Road
 	# paint is worn and dusty: a warm off-white that sits near the concrete, not above it.
-	mat_marking = _mat(Color("#9d9a8e"), 0.0, 0.75)
+	# MEASURED: the white edge line clipped at L 255 in 345 px (it runs high in the frame on the climb,
+	# which is why a "lower half of the frame" mask missed it). #9d9a8e still reached 255 under sun
+	# 1.60 + fill 0.70, so the paint goes darker again: road paint is a light grey, not a light source.
+	mat_marking = _mat(Color("#82806f"), 0.0, 0.75)
 	mat_marking.emission_enabled = true
 	mat_marking.emission = Color("#c4c4b8")
 	mat_marking.emission_energy_multiplier = 0.12
@@ -8389,6 +8408,9 @@ func _build_mountain_props() -> void :
 			continue
 		ld = ld.normalized()
 		var turn: = rad_to_deg(prev_dir.angle_to(ld)) if prev_dir != Vector3.ZERO else 0.0
+		ghat_max_turn = maxf(ghat_max_turn, turn)
+		if turn >= 9.0:
+			ghat_bends_over_9 += 1
 		# signed before prev_dir is overwritten: cross().y > 0 is a left turn in Godot's Y-up space
 		var turn_sign: float = 1.0
 		if prev_dir != Vector3.ZERO:
@@ -8417,6 +8439,9 @@ func _build_mountain_props() -> void :
 		# show a left arrow
 		_chevron_board(cboard, rad_to_deg(atan2( - ld.x, - ld.z)), turn_sign)
 		lamp_count += 1
+	ghat_lamp_count = lamp_count
+	if OS.get_environment("IBS_LAMPINFO") != "":
+		print("GHATLAMPS placed=%d max_turn=%.1f bends_over_9=%d spots_so_far=%d" % [lamp_count, ghat_max_turn, ghat_bends_over_9, lamp_spots.size()])
 	if lamp_count > 0:
 		# one at the viewpoint too: it is where people stop and it was the darkest spot on the road
 		_place_lamp(Vector3(last.x + 7.0, last.y, last.z), - 90.0)

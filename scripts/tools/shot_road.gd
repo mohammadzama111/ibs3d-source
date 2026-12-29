@@ -7,6 +7,8 @@ extends Node3D
 ## down the right-hand edge, so the kerb face, the kerb top, the footpath and the mitti ke dher are
 ## all in frame if they exist at all.
 
+var _lampcam_from: Vector3 = Vector3.ZERO
+var _lampcam_at: Vector3 = Vector3.ZERO
 var _wb: RefCounted
 
 
@@ -590,26 +592,45 @@ func _ready() -> void :
 	# IBS_LAMPCAM: stand 4.5 m from the nearest lamp and look up at its head. A lamp head is 2-3 px
 	# at 30 m, so the only way to say whether it reads as a lamp is to stand next to one.
 	if OS.get_environment("IBS_LAMPCAM") != "":
-		var cam_l: Camera3D = null
-		for c in get_children():
-			if c is Camera3D:
-				cam_l = c
-		if cam_l == null:
-			cam_l = Camera3D.new()
-			add_child(cam_l)
-		# lamp_spots only records CITY lamps (the nearest was 1057 m away), and scanning every vertex
-		# of the merged lamp mesh took longer than the frame itself. The ghat lamps stand on the road
-		# edge, so the camera goes to a station a few samples ahead and looks along the kerb at head
-		# height - cheap, and it puts a lamp in frame if there is one.
-		var stations: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
-		var si: int = mini(stations.size() - 6, 448)
-		var base: Vector3 = stations[si]
-		var ahead: Vector3 = stations[mini(stations.size() - 1, si + 5)]
-		var dir: Vector3 = (ahead - base).normalized()
-		var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
-		cam_l.global_position = base + side * 3.2 + Vector3(0.0, 1.65, 0.0)
-		cam_l.look_at(ahead + side * 2.4 + Vector3(0.0, 6.6, 0.0), Vector3.UP)
-		print("LAMPCAM station=%d base=%s cam=%s" % [si, base, cam_l.global_position])
+		# NOTE: this block runs BEFORE the shot camera exists (it is built further down), so it only
+		# computes the transform; the camera is moved to it once it exists. Setting a throwaway
+		# Camera3D here changed nothing and produced a frame identical to the default one - that is
+		# how the first "lamp close frame" came out looking like the normal shot.
+		pass
+		# MEASURED: ghat lamps ARE placed (17 of them, max turn 34.8 deg) and they DO register through
+		# _place_lamp - the earlier "nearest spot 1057 m" was this probe reading the camera position
+		# BEFORE IBS_AT moved it, not a missing registration. So: take the spot nearest the standard
+		# camera, stand 4 m from its pole and look up at the head.
+		var here2: Vector3 = Vector3(142.6471, 250.0406, -1904.412)
+		var bd: float = 1e18
+		var bp: Vector3 = Vector3.ZERO
+		for sp in _wb.lamp_spots:
+			var d1: float = (sp as Vector3).distance_to(here2)
+			if d1 < bd:
+				bd = d1
+				bp = sp
+		var ground: Vector3 = bp - Vector3(0.0, 6.9, 0.0)
+		var away: Vector3 = (here2 - ground)
+		away.y = 0.0
+		away = away.normalized()
+		_lampcam_from = ground + away * 4.0 + Vector3(0.0, 1.65, 0.0)
+		_lampcam_at = bp + Vector3(0.0, 0.3, 0.0)
+		print("LAMPCAM spot_dist=%.1f head=%s cam=%s" % [bd, bp, _lampcam_from])
+	# IBS_LAMPINFO: how many lamps exist at all, and where the nearest registered spot is. The ghat
+	# lamp loop registers through _place_lamp, so a count of 0 means the loop never placed one - a
+	# missing feature, not a broken probe.
+	if OS.get_environment("IBS_LAMPINFO") != "":
+		print("LAMPINFO ghat_placed=%d max_turn=%.1f bends_over_9=%d spots=%d" % [
+			_wb.ghat_lamp_count, _wb.ghat_max_turn, _wb.ghat_bends_over_9, _wb.lamp_spots.size()])
+		var here0: Vector3 = Vector3(142.6471, 250.0406, -1904.412)
+		var nd: float = 1e18
+		var np: Vector3 = Vector3.ZERO
+		for sp in _wb.lamp_spots:
+			var d0: float = (sp as Vector3).distance_to(here0)
+			if d0 < nd:
+				nd = d0
+				np = sp
+		print("LAMPINFO nearest_spot_dist=%.1f at=%s" % [nd, np])
 	var pts: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
 	var i: int = int(pts.size() * 0.35)
 	# IBS_AT=x,y,z aims the shot at a named spot on this road (the worst measured gap, for one):
@@ -645,6 +666,10 @@ func _ready() -> void :
 			add_child(cam0)
 			cam0.look_at(target + Vector3(0.0, -0.8, 0.0))
 			cam0.current = true
+			if _lampcam_from != Vector3.ZERO:
+				cam0.global_position = _lampcam_from
+				cam0.look_at(_lampcam_at, Vector3.UP)
+				print("LAMPCAM applied cam=%s at=%s" % [cam0.global_position, _lampcam_at])
 			print("SHOTROAD AT target=", target, " nearest_i=", best, " cam=", cam0.global_position,
 				" road_y=%.3f" % p0b.y, " cam_above_road=%.2f" % (cam0.global_position.y - p0b.y))
 			for i3 in range(3):
