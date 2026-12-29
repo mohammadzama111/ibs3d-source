@@ -8013,6 +8013,13 @@ func _ghat_rock_cut() -> void :
 	# stuck into a mound.
 	var _soil_paint: bool = OS.get_environment("IBS_SOILPAINT") == "1"
 	var _lip_on: bool = OS.get_environment("IBS_LIP") != "0"
+	var _malba_on: bool = OS.get_environment("IBS_MALBA") != "0"
+	# MALBA: the broken rock that collects at the foot of a cut face. Without it the wall meets the
+	# verge on a clean line and reads as a panel lowered into the ground instead of a face cut out
+	# of the hillside. Its own surface and the same rock material, so it matches the wall.
+	var rub_st: = SurfaceTool.new()
+	rub_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rub_n: int = 0
 	var lip_st: = SurfaceTool.new()
 	lip_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var lip_quads: int = 0
@@ -8130,6 +8137,16 @@ func _ghat_rock_cut() -> void :
 				_quad_out(lip_st, top0, top1, edge1, edge0, Vector3.UP, ct)
 				_quad_out(lip_st, edge0, edge1, bot1, bot0, outn, cf)
 				lip_quads += 2
+		if _malba_on and i % 2 == 0:
+			for k in range(2):
+				var rn: float = _vn2(s0 + float(k) * 3.7, 9.5, 91)
+				var rr: float = 0.26 + 0.52 * rn
+				var cpos: Vector3 = b0 + d * ((float(k) - 0.5) * 3.2 + 1.1 * (rn - 0.5))
+				cpos += outn * (0.42 + 0.62 * rn)
+				cpos.y += rr * 0.40
+				var bb: Basis = Basis(Vector3.UP, rn * 6.283) * Basis(Vector3.RIGHT, 0.28 * (rn - 0.5))
+				_box_mesh(rub_st, cpos, Vector3(rr * 1.35, rr * 0.80, rr * 1.10), bb)
+				rub_n += 1
 		var cols: int = 6
 		var rows: int = 9
 		for cj in range(cols):
@@ -8295,6 +8312,14 @@ func _ghat_rock_cut() -> void :
 		mesh.surface_set_material(0, mat)
 	else:
 		mesh.surface_set_material(0, mat_rock_sh)
+		if rub_n > 0:
+			var rmesh2: = rub_st.commit()
+			if rmesh2.get_surface_count() > 0:
+				rmesh2.surface_set_material(0, mat_rock_sh)
+				var rmi: = MeshInstance3D.new()
+				rmi.name = "GhatCutMalba"
+				rmi.mesh = rmesh2
+				root.add_child(rmi)
 	if OS.get_environment("IBS_CUTDBG") == "1":
 		print("CUTDBG mesh verts=", mesh.surface_get_array_len(0), " idx=", mesh.surface_get_array_index_len(0), " tris=", int(mesh.surface_get_array_index_len(0) / 3))
 		var ab: = mesh.get_aabb()
