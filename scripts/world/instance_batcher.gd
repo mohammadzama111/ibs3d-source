@@ -192,6 +192,9 @@ func flush(parent: Node3D, shadows: = true) -> int:
 			if sm2 and sm2.albedo_texture:
 				ts = "%dx%d" % [sm2.albedo_texture.get_width(), sm2.albedo_texture.get_height()]
 			print("FLUSHDBG ", g["mesh"].resource_path.get_file(), " n=", xforms.size(), " col=", (sm2.albedo_color.to_html(false) if sm2 else "?"), " tex=", ts)
+		if OS.has_environment("IBS_MODELLOG"):
+			var x0: Transform3D = xforms[0]
+			print("BATCH %s n=%d at=(%.0f,%.0f,%.0f)" % [g["mesh"].resource_path, xforms.size(), x0.origin.x, x0.origin.y, x0.origin.z])
 		if mat:
 			mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

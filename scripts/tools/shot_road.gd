@@ -71,6 +71,30 @@ func _ready() -> void :
 	if OS.get_environment("IBS_TREE") != "":
 		var _walk: Array = []
 		_tree_collect(self, _walk, 0)
+	# IBS_MATPROBE=<name>: a mesh can carry its material in THREE places (material_override,
+	# surface_override_material, and the mesh's own surface material). Editing one while the render
+	# uses another is a whole class of "my change did nothing" bugs, so print all three with paths.
+	var _mp: String = OS.get_environment("IBS_MATPROBE")
+	if _mp != "":
+		var _lst: Array = []
+		_gi_collect(self, _lst)
+		for _nm in _mp.split(","):
+			var _want: String = _nm.strip_edges()
+			for _g in _lst:
+				if String((_g as Node).name) != _want:
+					continue
+				var _mi2: = _g as MeshInstance3D
+				var _mo: Material = _mi2.material_override
+				var _so: Material = _mi2.get_surface_override_material(0)
+				var _mm2: Material = _mi2.mesh.surface_get_material(0) if _mi2.mesh != null else null
+				print("MATPROBE %s override=%s surf_override=%s mesh_mat=%s" % [_want,
+					(_mo.resource_path if _mo != null else "null"),
+					(_so.resource_path if _so != null else "null"),
+					(_mm2.resource_path if _mm2 != null else "null")])
+				if _mo != null and _mo is StandardMaterial3D:
+					print("  override tex=", (_mo as StandardMaterial3D).albedo_texture != null, " triplanar=", (_mo as StandardMaterial3D).uv1_triplanar)
+				if _mm2 != null and _mm2 is StandardMaterial3D:
+					print("  mesh_mat tex=", (_mm2 as StandardMaterial3D).albedo_texture != null, " triplanar=", (_mm2 as StandardMaterial3D).uv1_triplanar, " uv_scale=", (_mm2 as StandardMaterial3D).uv1_scale)
 	# IBS_PAINTALL: paint EVERY mesh with a unique colour and print the legend. Then a pixel read from
 	# the frame names the mesh at that pixel - no raycast, no physics collider, no guessing a box.
 	if OS.get_environment("IBS_PAINTALL") != "":
