@@ -469,6 +469,8 @@ func _make_materials() -> void :
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
 	_apply_asphalt_texture(mat_asphalt)
+	if OS.get_environment("IBS_BUILDERDBG") != "":
+		print("MATDBG asphalt vc_albedo=", mat_asphalt.vertex_color_use_as_albedo, " vc_srgb=", mat_asphalt.vertex_color_is_srgb, " albedo=", mat_asphalt.albedo_color, " tex=", mat_asphalt.albedo_texture != null)
 	if OS.get_environment("IBS_TRKNOCULL") != "":
 		mat_asphalt.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_concrete = _mat(Color("#8a8d90"), 0.0, 0.9)
