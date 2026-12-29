@@ -31,7 +31,9 @@ shader_type canvas_item;
 uniform vec4 tint : source_color = vec4(0.86, 0.88, 0.92, 1.0);
 uniform float alpha = 0.0;
 void fragment() {
-	float g = mix(1.0, 0.35, UV.y);
+	// near the bottom of the frame (close ground) stays clear, the top (the horizon and everything
+	// far) goes white. Distance, not height: that is what being inside mist looks like.
+	float g = mix(0.60, 0.10, UV.y);
 	COLOR = vec4(tint.rgb, alpha * g);
 }
 """
