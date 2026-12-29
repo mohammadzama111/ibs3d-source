@@ -22,8 +22,10 @@ func _ready() -> void :
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0
+	# Mirrors world_builder's default now: ambient from a COLOUR at 0.45 (see the note there).
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.45, 0.55, 0.72)
+	env.ambient_light_energy = 0.45
 	# IBS_AMB: ambient energy. With the sky ambient at full power a shadow can be there and still be
 	# invisible; dropping it proves whether the shadow exists at all.
 	# IBS_AMBC: ambient from a COLOUR instead of the sky. ambient_light_energy does nothing while
@@ -114,6 +116,18 @@ func _ready() -> void :
 		for _wg in _wa:
 			(_wg as GeometryInstance3D).material_override = _wm
 		print("WIRE on")
+	# IBS_PAINT=<node>: paint one mesh a flat colour, to name what a mystery surface belongs to.
+	var _pn: String = OS.get_environment("IBS_PAINT")
+	if _pn != "":
+		var _pa: Array = []
+		_gi_collect(self, _pa)
+		var _pm: StandardMaterial3D = StandardMaterial3D.new()
+		_pm.albedo_color = Color(1, 0, 0)
+		_pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for _pg in _pa:
+			if String((_pg as Node).name) == _pn:
+				(_pg as GeometryInstance3D).material_override = _pm
+				print("PAINT ", _pn)
 	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
 	# to the one mesh that owns it by bisection instead of by guessing.
 	var _only: String = OS.get_environment("IBS_ONLY")

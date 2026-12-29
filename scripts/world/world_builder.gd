@@ -1243,8 +1243,14 @@ func _build_environment() -> void :
 	sky.sky_material = sky_mat
 	env.sky = sky
 	sky_material = sky_mat
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.24
+	# Ambient from a COLOUR, not from the sky. Measured 29 Dec on three frames: with the source set
+	# to SKY, ambient_light_energy is inert (0.10 and 1.0 gave a byte-identical frame) AND
+	# sky_contribution 0.40 vs 0.20 differed by about 1 L on the wall, road and hill - in the
+	# Compatibility renderer neither knob controls sky ambient. AMBIENT_SOURCE_COLOR at 0.45 is the
+	# one lever that moves the fill: it took the hill from 74 L to 67 L at 0.40, predictably.
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.45, 0.55, 0.72)
+	env.ambient_light_energy = 0.45
 	# IBS_AMBIENT lets a still test another value before anything is committed
 	if OS.get_environment("IBS_AMBIENT") != "":
 		env.ambient_light_energy = float(OS.get_environment("IBS_AMBIENT"))
@@ -2150,11 +2156,32 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 		for t in tracks:
 			var dtr: = absf(float(o) - float(t))
 			if dtr < 0.5:
-				tone = minf(tone, 0.74 - 0.16 * (1.0 - dtr / 0.5))
+				tone = minf(tone, 0.68 - 0.18 * (1.0 - dtr / 0.5))
 		# the outside of a hill road is grimier and holds more grit than the middle
 		if absf(float(o)) > hw - 0.6:
 			tone = minf(tone, 0.84)
 		tones.append(tone)
+	# A road is NOT uniform along its length: it is darker where oil and tyres have polished it,
+	# lighter where a repair patch was laid, and lighter again where dust and mitti have blown in
+	# from the verge. Measured on the frame, the whole road region had std 4.7 L against 29.6 L on
+	# the wall - a flat strip of one tone, which is what made the road look painted on. This is a
+	# LOW-FREQUENCY tone per station (tens of metres, not per triangle): raising the grain texture's
+	# contrast instead would have made the surface noisy, and real asphalt grain averages out at
+	# distance anyway. Seeded on world position, so every build is identical.
+	var seg_tones: Array = []
+	for i in range(pts.size()):
+		var q: Vector3 = pts[i]
+		# Three wavelengths, not two: a 153 m wave is invisible inside the 60 m of road a rider
+		# actually sees, which is exactly why the first attempt at this moved std DOWN (4.7 -> 4.1)
+		# while only darkening the road. The 21 m component is the one the eye reads as "this
+		# stretch is a different colour from that one".
+		var w: float = sin(q.x * 0.30 + q.z * 0.13) * 0.42 + sin(q.x * 0.11 - q.z * 0.21 + 1.7) * 0.33 + sin(q.x * 0.013 - q.z * 0.029) * 0.25
+		var t_tone: float = 1.0 + w * 0.075
+		# an occasional repair patch: a 2-3 station block (14-21 m) laid a shade darker
+		var ph: int = int(absf(q.x * 3.7 + q.z * 1.9)) % 23
+		if ph == 0 or ph == 1 or ph == 2:
+			t_tone *= 0.86
+		seg_tones.append(t_tone)
 	for i in range(pts.size() - 1):
 		var a: = pts[i]
 		var b: = pts[i + 1]
@@ -2172,8 +2199,22 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			var p1: = Vector3(a.x, a.y + y, a.z) + n * o1
 			var p2: = Vector3(b.x, b.y + y, b.z) + n * o1
 			var p3: = Vector3(b.x, b.y + y, b.z) + n * o0
-			var c0: = Color(float(tones[k]), float(tones[k]), float(tones[k]))
-			var c1: = Color(float(tones[k + 1]), float(tones[k + 1]), float(tones[k + 1]))
+			var s0: float = float(seg_tones[i])
+			var s1: float = float(seg_tones[mini(i + 1, seg_tones.size() - 1)])
+			var t0: float = float(tones[k]) * s0
+			var t1b: float = float(tones[k + 1]) * s0
+			var tb2: float = float(tones[k + 1]) * s1
+			var tb3: float = float(tones[k]) * s1
+			# the outer 1.2 m of asphalt holds blown-in mitti: same tone, warmer - dust is brown,
+			# and a grey band there would read as a painted stripe instead of dirt.
+			var warm0: float = 1.0
+			var warm1: float = 1.0
+			if absf(float(cols[k])) > hw - 1.2:
+				warm0 = 1.0
+			if absf(float(cols[k + 1])) > hw - 1.2:
+				warm1 = 1.0
+			var c0: = Color(t0 * (1.10 if absf(float(cols[k])) > hw - 1.2 else 1.0), t0, t0 * (0.86 if absf(float(cols[k])) > hw - 1.2 else 1.0))
+			var c1: = Color(t1b * (1.10 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0), t1b, t1b * (0.86 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0))
 			_dbg_tracks_quads += 2
 			if OS.get_environment("IBS_BUILDERDBG") != "":
 				# green = the tyre-wear column mesh (_ribbon_tracks), the one that carries the grain
@@ -2189,7 +2230,9 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			# wound the same way as every other ground quad (_wind3), colours travelling with their
 			# vertex: without this the quads came out as back faces and the road material culled
 			# them, which is why a tone of 0.0 changed nothing on screen.
-			var tri: Array = [[p0, c0], [p1, c1], [p2, c1], [p0, c0], [p2, c1], [p3, c0]]
+			var c2: = Color(tb2 * (1.10 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0), tb2, tb2 * (0.86 if absf(float(cols[k + 1])) > hw - 1.2 else 1.0))
+			var c3: = Color(tb3 * (1.10 if absf(float(cols[k])) > hw - 1.2 else 1.0), tb3, tb3 * (0.86 if absf(float(cols[k])) > hw - 1.2 else 1.0))
+			var tri: Array = [[p0, c0], [p1, c1], [p2, c2], [p0, c0], [p2, c2], [p3, c3]]
 			var t1: Array = [tri[0], tri[1], tri[2]]
 			var t2: Array = [tri[3], tri[4], tri[5]]
 			for t in [t1, t2]:
