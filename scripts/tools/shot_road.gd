@@ -613,8 +613,19 @@ func _ready() -> void :
 		var away: Vector3 = (here2 - ground)
 		away.y = 0.0
 		away = away.normalized()
-		_lampcam_from = ground + away * 4.0 + Vector3(0.0, 1.65, 0.0)
-		_lampcam_at = bp + Vector3(0.0, 0.3, 0.0)
+		if OS.get_environment("IBS_LAMPCAM") == "2":
+			# side-on: the arm direction is the horizontal offset from the pole to the head, so the
+			# eye goes perpendicular to it at head height. Looking up from below made the head look
+			# detached even though the boxes overlap in 3D - this angle says whether that is real.
+			var armd: Vector3 = bp - ground
+			armd.y = 0.0
+			armd = armd.normalized()
+			var perp: Vector3 = Vector3(-armd.z, 0.0, armd.x)
+			_lampcam_from = ground + perp * 4.0 + Vector3(0.0, 6.6, 0.0)
+			_lampcam_at = bp + Vector3(0.0, 0.2, 0.0)
+		else:
+			_lampcam_from = ground + away * 4.0 + Vector3(0.0, 1.65, 0.0)
+			_lampcam_at = bp + Vector3(0.0, 0.3, 0.0)
 		print("LAMPCAM spot_dist=%.1f head=%s cam=%s" % [bd, bp, _lampcam_from])
 	# IBS_LAMPINFO: how many lamps exist at all, and where the nearest registered spot is. The ghat
 	# lamp loop registers through _place_lamp, so a count of 0 means the loop never placed one - a
