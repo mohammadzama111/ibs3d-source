@@ -684,7 +684,9 @@ func _make_materials() -> void :
 	mat_grime.albedo_color = Color(1, 1, 1, 1)
 	# a flat colour reads as paint at a grazing angle; this small procedural mitti grain is free
 	mat_dirt.albedo_texture = _dirt_texture()
-	mat_marking = _mat(Color("#c4c4b8"), 0.0, 0.6)
+	# #c4c4b8 measured ~200 L in the new daylight - the brightest thing in the frame, glowing. Road
+	# paint is worn and dusty: a warm off-white that sits near the concrete, not above it.
+	mat_marking = _mat(Color("#9d9a8e"), 0.0, 0.75)
 	mat_marking.emission_enabled = true
 	mat_marking.emission = Color("#c4c4b8")
 	mat_marking.emission_energy_multiplier = 0.12
