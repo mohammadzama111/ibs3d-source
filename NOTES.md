@@ -56,3 +56,12 @@ par khelte waqt koi nahi dekhta, wo feature nahi hai.
 
 Malba code git history me hai (commit 204bed01, f2e0b6e4) - wapas chahiye to
 wahan se, par default me wall ke foot par kuch nahi.
+
+## Barish poora nahi lagta jab tak sadak geeli na ho
+
+Frame me barish ki streak aa gayi (R98: 400 particles, 1 draw call, 1199 px), par
+asphalt waisa hi sookha hai - aur asli barish me sabse bada tell wahi hai: sadak
+gehri aur chamakdar ho jati hai. Iske liye road material par wetness aur reflection
+chahiye, jo step H (planar reflections) ka kaam hai. Jab H par kaam ho, ye line
+yaad rakhni hai warna barish hamesha "streak gir rahi hain par zameen sookhi hai"
+jaisi lagegi.

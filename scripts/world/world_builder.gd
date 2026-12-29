@@ -1634,6 +1634,14 @@ func _build_environment() -> void :
 	env.fog_light_color = Color("#9fb8cd")
 	env.fog_sky_affect = 0.0
 	env.fog_density = float(quality.get("fog_density", 0.0055))
+	# HEIGHT FOG: depth fog alone fills the whole frame evenly, which reads as haze or dust, not as
+	# mist. Real ghat mist sits on the ground: it is dense below the road line and thins upward, so
+	# the far hill goes soft at its base and stays clear at its top. Zero draw calls - the cheap way
+	# to do what particle billboards would do at the cost of overdraw on a 3 GB phone.
+	env.fog_height = float(OS.get_environment("IBS_FOGHH")) if OS.get_environment("IBS_FOGHH") != "" else 138.0
+	env.fog_height_density = float(OS.get_environment("IBS_FOGHD")) if OS.get_environment("IBS_FOGHD") != "" else 0.0
+	if OS.get_environment("IBS_FOGHD") != "":
+		print("FOGDBG mode=", env.fog_mode, " height=", env.fog_height, " height_density=", env.fog_height_density, " density=", env.fog_density, " depth_end=", env.fog_depth_end)
 	env.glow_enabled = false
 	we.environment = env
 	self.env = env
