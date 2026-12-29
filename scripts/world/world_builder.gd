@@ -2037,8 +2037,10 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 		# band, i.e. one tone.
 		_mtn_n4 = FastNoiseLite.new()
 		_mtn_n4.seed = 1517
-		_mtn_n4.frequency = 0.019
+		_mtn_n4.frequency = 0.035
 		_mtn_n4.fractal_octaves = 3
+		# 0.019 (a ~52 m wavelength) put one bright lobe over the whole visible stretch, so changing
+		# the dark end of the swing moved P5 by nothing. 0.035 puts 2-4 patches inside the view.
 	if _mtn_n3 == null:
 		# shrubs, not land patches: 3-8 m blobs that sit ON TOP of the 10-50 m ground patches. Dry
 		# ground with nothing growing on it reads as a sand dune, whatever its colour.
@@ -2113,7 +2115,9 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# swing goes to 0.72..1.24 and the patch edge gets a smoothstep so the blobs have soft edges
 	# instead of hard discs.
 	var pw: float = smoothstep(0.30, 0.70, n4)
-	c = c * (0.74 + 0.50 * pw)
+	# P5 moved only 82 -> 86 while P50 went 88 -> 103: the whole hill drifted up instead of the dark
+	# patches going dark. So the DARK end of the swing is what drops (0.62), the light end stays.
+	c = c * (0.54 + 0.74 * pw)
 	# vertex colours are fed to the shader as linear values, so author them linear too -
 	# otherwise the whole slope renders about twice as bright and reads as flat cream.
 	return Color(c.r, c.g, c.b, 1.0).srgb_to_linear()
