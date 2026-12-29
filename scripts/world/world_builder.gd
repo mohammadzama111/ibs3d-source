@@ -2253,93 +2253,98 @@ func _build_roads() -> void :
 
 
 func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind: String = "") -> void :
-	# A wide flat road on a hillside that drops about 1 m every 3 m hangs in the air at its downhill
-	# edge. Measured on the ghat: the road's own centre sits a constant 0.25 m above the terrain, but
-	# its edge is 2.4 to 6.3 m above the ground because the hill falls away under a flat 10-14 m
-	# ribbon. No amount of road-line work fixes that; the hill has to come up to the road. This is
-	# the fill: from the road edge, a slope at about 1:1.5 down to where it meets the terrain, built
-	# only on the side where the ground is below the edge.
-	for i in range(pts.size() - 1):
-		var p0: = pts[i]
-		var p1: = pts[i + 1]
-		var d: = p1 - p0
-		d.y = 0.0
-		if d.length() < 0.01:
-			continue
-		d = d.normalized()
-		var lf: = Vector3( - d.z, 0.0, d.x)
-		for sgn in [1.0, -1.0]:
-			var e0: Vector3 = p0 + lf * (hw * sgn)
-			var e1: Vector3 = p1 + lf * (hw * sgn)
-			var g0: float = WorldLayout.mountain_height(e0.x, e0.z)
-			var g1: float = WorldLayout.mountain_height(e1.x, e1.z)
-			var drop0: float = p0.y - g0
-			var drop1: float = p1.y - g1
-			if drop0 < -0.20 or drop1 < -0.20:
-				# ground ABOVE the edge: this side is a cut, not a fill. On the ghat the uphill side
-				# is already the rock cut face (its own wall), so a soil slope there would fight it.
-				if kind == "mountain":
-					continue
-				var edge_yc: float = p0.y + 0.02
-				var prevc: Vector3 = Vector3(e0.x, edge_yc, e0.z)
-				var dc: float = 0.0
-				while dc < 14.0:
-					dc += 1.2
-					var qc: Vector3 = p0 + lf * ((hw + dc) * sgn)
-					var gtc: float = WorldLayout.mountain_height(qc.x, qc.z)
-					# 1:2 cut: one metre up for every two metres back, never above the ground
-					var ysc: float = minf(gtc + 0.02, edge_yc + dc / 2.0)
-					var curc: Vector3 = Vector3(qc.x, ysc, qc.z)
-					for v in [prevc, curc]:
-						st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
-						st.set_color(_ground_tone_at(v.x, v.z))
-						st.add_vertex(v)
-					prevc = curc
-					if ysc >= gtc - 0.05:
-						break
-				# a short bench where the cut meets the hill, so the top is not a razor corner
-				var qb: Vector3 = p0 + lf * ((hw + dc + 1.2) * sgn)
-				var gb: float = WorldLayout.mountain_height(qb.x, qb.z)
-				var lastc: Vector3 = Vector3(qb.x, gb + 0.02, qb.z)
-				for v in [prevc, lastc]:
-					st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
-					st.set_color(_ground_tone_at(v.x, v.z))
-					st.add_vertex(v)
+	# ROOT CAUSE, 29 Dec: this function used to add TWO vertices per outward step and rely on
+	# SurfaceTool joining them into a strip. In PRIMITIVE_TRIANGLES mode two vertices per step can
+	# never make a triangle. Measured on the ghat: GhatRoadFill had 3347 triangles and 2807 of them
+	# had ZERO area - the fill was never a surface, only a dotted line. It is now built as a real
+	# grid: one outward profile per road station (resampled to the same point count), then quads
+	# stitched between consecutive stations, so every triangle has area by construction.
+	const NST: int = 11
+	var n: int = pts.size()
+	if n < 2:
+		return
+	for sgn in [1.0, -1.0]:
+		var prof: Array = []
+		for i in range(n):
+			var p0: Vector3 = pts[i]
+			var j: int = mini(i + 1, n - 1)
+			var k: int = maxi(i - 1, 0)
+			var d: Vector3 = pts[j] - pts[k]
+			d.y = 0.0
+			if d.length() < 0.01:
+				prof.append(PackedVector3Array())
 				continue
-			if maxf(drop0, drop1) < 0.25:
-				continue
-			# March outward in short steps instead of one long quad: at every station the surface is
-			# the HIGHER of the terrain and the 1:1.5 slope line, so it can never hang above the
-			# ground and never sink into it. One quad from the edge to a single far point left up to
-			# 3.3 m of air under the middle of the slope, because the hill falls faster than a
-			# straight line between the two ends.
+			d = d.normalized()
+			var lf: Vector3 = Vector3( - d.z, 0.0, d.x) * sgn
+			var e0: Vector3 = p0 + lf * hw
 			var edge_y: float = p0.y - 0.03
-			var prev: Vector3 = Vector3(e0.x, edge_y, e0.z)
+			var cut_side: bool = (p0.y - WorldLayout.mountain_height(e0.x, e0.z)) < -0.20
+			var chain: PackedVector3Array = PackedVector3Array()
+			chain.append(Vector3(e0.x, edge_y, e0.z))
 			var dstep: float = 0.0
-			var maxd: float = 12.0
-			while dstep < maxd:
+			while dstep < 12.0:
 				dstep += 1.2
-				var q: Vector3 = p0 + lf * ((hw + dstep) * sgn)
+				var q: Vector3 = e0 + lf * dstep
 				var gt: float = WorldLayout.mountain_height(q.x, q.z)
-				var ys: float = maxf(gt + 0.02, edge_y - dstep / 1.5)
-				var cur: Vector3 = Vector3(q.x, ys, q.z)
-				for v in [prev, cur]:
-					st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
-					st.set_color(_ground_tone_at(v.x, v.z))
-					st.add_vertex(v)
-				prev = cur
-				if ys <= gt + 0.05:
+				var y: float
+				if cut_side and kind == "mountain":
+					# uphill side of the ghat: the rock cut face owns this ground. Run the fill
+					# UNDER the terrain so the mesh stays closed and nothing shows.
+					y = minf(edge_y - dstep / 1.5, gt - 0.05)
+					chain.append(Vector3(q.x, y, q.z))
+					continue
+				# one rule for both cases: never above the ground, never falling steeper than
+				# 1:1.5, never climbing faster than 1:2
+				var yf: float = edge_y - dstep / 1.5
+				var yc: float = edge_y + dstep / 2.0
+				y = minf(maxf(gt + 0.02, yf), yc)
+				chain.append(Vector3(q.x, y, q.z))
+				if absf(y - (gt + 0.02)) < 0.06:
 					break
-			# close the surface on the ground: on a hillside that falls faster than 1:1.5 the slope
-			# line never reaches the terrain inside the march, and the fill would end in a cliff of
-			# its own (measured: 3.27 m of air at 12 m out). One last station sits on the terrain.
-			var qend: Vector3 = p0 + lf * ((hw + dstep + 1.2) * sgn)
-			var gend: float = WorldLayout.mountain_height(qend.x, qend.z)
-			var lastp: Vector3 = Vector3(qend.x, gend + 0.02, qend.z)
-			for v in [prev, lastp]:
-				st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
-				st.set_color(_ground_tone_at(v.x, v.z))
-				st.add_vertex(v)
+			var total: float = (chain[chain.size() - 1] - chain[0]).length()
+			var rp: PackedVector3Array = PackedVector3Array()
+			if total < 0.5:
+				for t2 in range(NST):
+					var f2: float = float(t2) / float(NST - 1)
+					var q2: Vector3 = e0 + lf * (f2 * 1.0)
+					rp.append(Vector3(q2.x, edge_y - f2 * 0.10, q2.z))
+			else:
+				for t2 in range(NST):
+					var want: float = total * float(t2) / float(NST - 1)
+					var acc: float = 0.0
+					var got: Vector3 = chain[chain.size() - 1]
+					for c2 in range(chain.size() - 1):
+						var seg: float = (chain[c2 + 1] - chain[c2]).length()
+						if acc + seg >= want or c2 == chain.size() - 2:
+							var tt: float = 0.0
+							if seg > 0.0001:
+								tt = clampf((want - acc) / seg, 0.0, 1.0)
+							got = chain[c2].lerp(chain[c2 + 1], tt)
+							break
+						acc += seg
+					rp.append(got)
+			prof.append(rp)
+		for i in range(n - 1):
+			var a: PackedVector3Array = prof[i]
+			var b: PackedVector3Array = prof[i + 1]
+			if a.is_empty() or b.is_empty():
+				continue
+			for t3 in range(NST - 1):
+				_fill_tri(st, a[t3], b[t3], b[t3 + 1])
+				_fill_tri(st, a[t3], b[t3 + 1], a[t3 + 1])
+
+
+func _fill_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void :
+	# Godot's front face is the opposite of the cross product of the vertex order, so a face that
+	# should look UP is emitted with a downward cross product.
+	if (b - a).cross(c - a).y > 0.0:
+		var tmp: Vector3 = b
+		b = c
+		c = tmp
+	for v in [a, b, c]:
+		st.set_uv(Vector2(v.x / 4.0, v.z / 4.0))
+		st.set_color(_ground_tone_at(v.x, v.z))
+		st.add_vertex(v)
 
 
 func _heap(st: SurfaceTool, c: Vector3, r: float, h: float) -> void :

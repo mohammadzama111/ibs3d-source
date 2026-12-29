@@ -56,6 +56,23 @@ func _ready() -> void :
 	_wb._build_roads()
 	if OS.get_environment("IBS_NODELIST") != "":
 		_nl_dump()
+	# IBS_STATS=<node>: triangle count, total area, degenerate count and open (boundary) edges for
+	# one mesh. A mesh that "is there but invisible" is either empty, or made of slivers, or open.
+	var _stn: String = OS.get_environment("IBS_STATS")
+	if _stn != "":
+		_stats_dump(_stn)
+	# IBS_WIRE: wireframe over everything (or just IBS_ONLY). Holes and open edges show in five
+	# seconds here, where a shaded frame hides them.
+	if OS.get_environment("IBS_WIRE") != "":
+		var _wa: Array = []
+		_gi_collect(self, _wa)
+		var _sh: Shader = Shader.new()
+		_sh.code = "shader_type spatial;\nrender_mode unshaded, cull_disabled, wireframe;\nvoid fragment() { ALBEDO = vec3(1.0); }"
+		var _wm: ShaderMaterial = ShaderMaterial.new()
+		_wm.shader = _sh
+		for _wg in _wa:
+			(_wg as GeometryInstance3D).material_override = _wm
+		print("WIRE on")
 	# IBS_ONLY=<node name>: hide every other GeometryInstance3D, so a mystery shape can be pinned
 	# to the one mesh that owns it by bisection instead of by guessing.
 	var _only: String = OS.get_environment("IBS_ONLY")
@@ -371,3 +388,54 @@ func _gi_collect(n: Node, out: Array) -> void :
 		if c is GeometryInstance3D:
 			out.append(c)
 		_gi_collect(c, out)
+
+
+func _stats_dump(node_name: String) -> void :
+	var _all: Array = []
+	_gi_collect(self, _all)
+	for _g in _all:
+		var _n: Node = _g
+		if String(_n.name) != node_name:
+			continue
+		var _mi: MeshInstance3D = _g as MeshInstance3D
+		if _mi == null or _mi.mesh == null:
+			print("STATS ", node_name, " not a MeshInstance3D mesh")
+			return
+		var tris: int = 0
+		var area: float = 0.0
+		var degen: int = 0
+		var sliver: int = 0
+		var edges: Dictionary = {}
+		for s in range(_mi.mesh.get_surface_count()):
+			var a: Array = _mi.mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = PackedInt32Array()
+			if a[Mesh.ARRAY_INDEX] != null:
+				idx = a[Mesh.ARRAY_INDEX]
+			var n: int = idx.size() if idx.size() > 0 else verts.size()
+			var t: int = 0
+			while t + 2 < n:
+				var i0: int = idx[t] if idx.size() > 0 else t
+				var i1: int = idx[t + 1] if idx.size() > 0 else t + 1
+				var i2: int = idx[t + 2] if idx.size() > 0 else t + 2
+				var v0: Vector3 = verts[i0]
+				var v1: Vector3 = verts[i1]
+				var v2: Vector3 = verts[i2]
+				var ar: float = 0.5 * (v1 - v0).cross(v2 - v0).length()
+				tris += 1
+				area += ar
+				if ar < 0.000001:
+					degen += 1
+				elif ar < 0.01:
+					sliver += 1
+				for pr in [[i0, i1], [i1, i2], [i2, i0]]:
+					var k: int = mini(pr[0], pr[1]) * 1000000 + maxi(pr[0], pr[1])
+					edges[k] = int(edges.get(k, 0)) + 1
+				t += 3
+		var open: int = 0
+		for k2 in edges.keys():
+			if int(edges[k2]) == 1:
+				open += 1
+		print("STATS ", node_name, " tris=", tris, " area_m2=%.2f" % area, " degenerate=", degen, " sliver_lt0.01=", sliver, " open_edges=", open)
+		return
+	print("STATS ", node_name, " NOT FOUND")
