@@ -103,6 +103,46 @@ var _mat_cache: Dictionary = {}
 var mat_road_wear: StandardMaterial3D
 var mat_rut: StandardMaterial3D
 var mat_asphalt: StandardMaterial3D
+var mat_asphalt_sh: ShaderMaterial
+
+# Neutral warm asphalt, not blue-grey: the old albedo #3a4048 read as wet plastic. Values are
+# linear. Wear (0.76 at the tyre tracks, 0.90 at the edges) arrives through COLOR.
+const ASPHALT_SHADER: String = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+float ahash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float avnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = ahash(i);
+	float b = ahash(i + vec2(1.0, 0.0));
+	float c = ahash(i + vec2(0.0, 1.0));
+	float d = ahash(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	// aggregate: one 0.35 m octave for the stone chips, one 1.4 m octave for the patchiness
+	float g1 = avnoise(wpos.xz * 2.9);
+	float g2 = avnoise(wpos.xz * 0.72);
+	float g = 0.90 + 0.14 * g1 + 0.06 * g2;
+	vec3 base = vec3(0.150, 0.148, 0.144);
+	ALBEDO = base * g * COLOR.rgb;
+	ROUGHNESS = 0.86;
+	SPECULAR = 0.25;
+}
+"""
 var mat_concrete: StandardMaterial3D
 var mat_slab: StandardMaterial3D
 var mat_joint_slab: StandardMaterial3D
@@ -469,6 +509,16 @@ func _make_materials() -> void :
 		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
 	_apply_asphalt_texture(mat_asphalt)
+	# The road is drawn with a tiny shader instead of the standard material. Reason, measured:
+	# the mesh carries a full COLOR array (255528 verts, first=(0,1,0) when painted green) and the
+	# material reports vertex_color_use_as_albedo=true, yet painting the vertices changed NOTHING on
+	# screen - the asphalt rendered its flat albedo. A shader reads COLOR explicitly, so the tyre
+	# wear is guaranteed to show, and the aggregate grain comes from world position (no UV array,
+	# nothing to stretch) with two smooth noise octaves so it cannot shimmer at distance.
+	var sh: = Shader.new()
+	sh.code = ASPHALT_SHADER
+	mat_asphalt_sh = ShaderMaterial.new()
+	mat_asphalt_sh.shader = sh
 	if OS.get_environment("IBS_BUILDERDBG") != "":
 		print("MATDBG asphalt vc_albedo=", mat_asphalt.vertex_color_use_as_albedo, " vc_srgb=", mat_asphalt.vertex_color_is_srgb, " albedo=", mat_asphalt.albedo_color, " tex=", mat_asphalt.albedo_texture != null)
 	if OS.get_environment("IBS_TRKNOCULL") != "":
@@ -2031,7 +2081,10 @@ func _build_roads() -> void :
 		_disc(dirt_st, nd, 9.0, 0.0062, false)
 	if OS.get_environment("IBS_BUILDERDBG") != "":
 		print("BUILDERDBG ribbon_quads=", _dbg_ribbon_quads, " tracks_quads=", _dbg_tracks_quads, " shoulder_quads=", _dbg_shoulder_quads)
-	_finish_surface(asphalt_st, mat_asphalt, "RoadsAsphalt")
+	var road_mat: Material = mat_asphalt
+	if mat_asphalt_sh != null and OS.get_environment("IBS_NOSHADER") == "":
+		road_mat = mat_asphalt_sh
+	_finish_surface(asphalt_st, road_mat, "RoadsAsphalt")
 	_wind_pair()
 	_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
@@ -2382,6 +2435,18 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 		# every vertex-colour feature (tyre wear, tones) silently does nothing.
 		var fmt: = mesh.surface_get_format(0)
 		print("SURFFMT %s verts=%d color_array=%s" % [name, mesh.surface_get_array_len(0), str((fmt & Mesh.ARRAY_FORMAT_COLOR) != 0)])
+		# are the painted vertex colours actually IN the committed mesh, or lost on the way?
+		var arr2: = mesh.surface_get_arrays(0)
+		var cols2 = arr2[Mesh.ARRAY_COLOR]
+		if cols2 != null and cols2.size() > 0:
+			var nw: int = 0
+			var nsamp: int = 0
+			for i3 in range(0, cols2.size(), 97):
+				var c3: Color = cols2[i3]
+				nsamp += 1
+				if c3.r < 0.9 or c3.g < 0.9 or c3.b < 0.9:
+					nw += 1
+			print("SURFCOL %s first=%s nonwhite=%d/%d" % [name, str(cols2[0]), nw, nsamp])
 	if OS.get_environment("IBS_DUMPMESH") != "":
 		var ab: = mesh.get_aabb()
 		var p0: = ab.position
