@@ -2350,7 +2350,13 @@ func _mountain_tone(v: Vector3, road_near: float = 0.0) -> Color :
 	# there is grass and earth, not bare rock.
 	var stone_w: float = 0.75 * (1.0 - 0.92 * clampf(road_near, 0.0, 1.0))
 	c = c.lerp(stone, smoothstep(0.74, 0.94, patch * broad * 1.5) * stone_w)
-	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75)
+	# The high-altitude stone band is what turns a tall slope grey: at h 0.75-1.0 it mixes up to 75%
+	# bare stone over everything, which is why the green gate alone only got the hue half way.
+	var stone_hi: float = 0.45
+	var she: String = OS.get_environment("IBS_STONEHI")
+	if she != "":
+		stone_hi = float(she)
+	c = c.lerp(stone, smoothstep(0.84, 1.0, h) * 0.75 * stone_hi)
 	# hollows darken after the colour mix, so the green in a dip is a dark green, not a bright one
 	c = c.darkened(conc * 0.34)
 	# the low ground sits in its own shade: a cheap height darkening, no AO pass and no extra
@@ -2539,7 +2545,12 @@ func _build_mountain() -> void :
 			na[vi] = ((acc[keys[vi]] as Vector3).normalized() + na[vi] * 0.0).normalized()
 	for ni in range(na.size()):
 		var nn: Vector3 = na[ni]
-		var lift_k: float = 0.0 if OS.get_environment("IBS_NOLIFT") != "" else 0.45
+		# Measured: the up-lift is what darkened the far hill. With it at 0.45 the hill read L 109.5
+		# against the wall's 115.1; with the lift off it reads 118.9, i.e. the 16 L gap was this and
+		# not the albedo or the haze. IBS_LIFT overrides it for the A/B.
+		var lift_k: float = 0.0 if OS.get_environment("IBS_NOLIFT") != "" else 0.18
+		if OS.get_environment("IBS_LIFT") != "":
+			lift_k = float(OS.get_environment("IBS_LIFT"))
 		var lift: float = lift_k * (1.0 - clampf(nn.y, 0.0, 1.0))
 		na[ni] = (nn + Vector3.UP * lift).normalized()
 	arr_n[Mesh.ARRAY_NORMAL] = na
