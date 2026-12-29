@@ -8386,33 +8386,46 @@ func _ghat_rock_cut() -> void :
 				lip_quads += 2
 		if _malba_on and _hash01(int(s0 * 5.0), 7701) < 0.85:
 			# Clusters, not three rocks every six metres. Even spacing is what makes rubble read as
-			# "placed"; a real fall of rock collects in heaps with clean verge between them. Same
-			# lesson the ridge clumps taught.
+			# "placed"; a real fall of rock collects in heaps with clean verge between them.
 			var cn: int = 3 + int(_hash01(int(s0 * 3.0), 7703) * 6.0)
 			for k in range(cn):
 				var hs1: float = _hash01(int(s0 * 11.0 + k * 7.0), 7709)
-				# size: squared so most are kankad and a few are slabs. One size everywhere is the
-				# pattern the eye catches first.
-				var rr: float = 0.14 + 1.30 * pow(hs1, 1.5)
+				# Size: 0.15 m kankad up to a 0.60 m block, squared bias so most are small and the
+				# big ones are the rare 2-3%. A 1.4 m chunk at a wall foot reads as a slab lying
+				# there, not as rubble.
+				var mx: float = 0.15 + 0.45 * pow(hs1, 2.2)
+				# The ghat road is 10 m wide, so its edge is 5.0 m from the centre line and the wall
+				# base is at 5.4 - there is 0.4 m of verge, no more. The old spread reached 1.9 m
+				# outward, which put chunks out on the asphalt: rubble belongs against the wall.
 				var along: float = (_hash01(int(s0 * 13.0 + k * 3.0), 7711) - 0.5) * 5.2
-				var outp: float = 0.15 + 1.75 * _hash01(int(s0 * 17.0 + k * 5.0), 7713)
+				# keep the chunk's own outer face inside the verge: 0.40 m between the asphalt edge
+				# and the wall base, so a big block sits tight against the wall and only the small
+				# kankad can lie further out. Nothing lands on the carriageway.
+				var half_max: float = mx * 0.5
+				var outp_max: float = maxf(0.04, 0.40 - half_max - 0.03)
+				var outp: float = 0.12 + maxf(0.0, outp_max - 0.12) * _hash01(int(s0 * 17.0 + k * 5.0), 7713)
 				var cpos: Vector3 = b0 + d * along + outn * outp
-				# about half sunk: a chunk resting on top of the ground reads as put there, a
-				# half-buried one reads as fallen
-				cpos.y = b0.y + rr * 0.22
+				# sunk 10% of its own size: a chunk resting on top reads as placed, a buried one
+				# reads as fallen - but too deep and it looks like it is growing out of the ground
+				cpos.y = b0.y + mx * 0.10
 				var yaw: float = _hash01(int(s0 * 19.0 + k * 11.0), 7717) * TAU
 				var tilt: float = (_hash01(int(s0 * 23.0 + k * 13.0), 7719) - 0.5) * 1.5
 				var roll: float = (_hash01(int(s0 * 29.0 + k * 17.0), 7721) - 0.5) * 1.5
 				var bb: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt) * Basis(Vector3.FORWARD, roll)
+				# Three dimensions within 62-100% of each other. A chunk with one short axis is a
+				# flat plate however it is rotated - real broken rock is roughly equal every way.
+				var dx: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 43.0 + k * 23.0), 7727))
+				var dy: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 47.0 + k * 29.0), 7729))
+				var dz: float = mx * (0.62 + 0.38 * _hash01(int(s0 * 53.0 + k * 31.0), 7731))
 				var tone: float = _hash01(int(s0 * 31.0 + k * 19.0), 7723)
 				var col: Color
 				if tone < 0.45:
-					col = Color(0.335, 0.340, 0.355).srgb_to_linear()
+					col = Color(0.320, 0.305, 0.290).srgb_to_linear()
 				elif tone < 0.80:
-					col = Color(0.420, 0.360, 0.290).srgb_to_linear()
+					col = Color(0.430, 0.345, 0.262).srgb_to_linear()
 				else:
-					col = Color(0.560, 0.556, 0.536).srgb_to_linear()
-				_hunk_mesh(rub_st, cpos, Vector3(rr * 1.25, rr * 1.00, rr * 1.15), bb, int(s0 * 7.0) + k * 13, col)
+					col = Color(0.620, 0.575, 0.500).srgb_to_linear()
+				_hunk_mesh(rub_st, cpos, Vector3(dx, dy, dz), bb, int(s0 * 7.0) + k * 13, col)
 				rub_n += 1
 		var cols: int = 6
 		var rows: int = 9
