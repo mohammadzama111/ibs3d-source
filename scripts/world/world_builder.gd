@@ -8022,13 +8022,15 @@ func _ghat_rock_cut() -> void :
 		var hb1: = h1 * (0.94 + 0.24 * _vn(s0 + 6.0, 11))
 		# the crest soil: follows the same crest line the rock now ends on, spills 0.3-1.15 m down
 		# the face, and is coloured earth with grass patches on the noisy parts
-		var lseg: int = 3
+		var lseg: int = 6
 		for lj in range(lseg):
 			var lu0: = float(lj) / float(lseg)
 			var lu1: = float(lj + 1) / float(lseg)
 			var lp: Array = []
 			var ld: Array = []
 			var lc: Array = []
+			var sl3a: float = s0
+			var sl3b: float = s0
 			for lu in [lu0, lu1]:
 				var sl3: float = s0 + lu * 6.0
 				var bx3: = lerpf(b0.x, b1.x, lu)
@@ -8046,22 +8048,49 @@ func _ghat_rock_cut() -> void :
 				var of3: = 0.03 + hh3 * 0.17 - 0.40 + _cut_disp(sl3, 1.0)
 				of3 += (_vn2(sl3 * 0.31, 9.1, 43) - 0.5) * 0.85 * _crest_amp
 				lp.append(Vector3(bx3 + outn.x * of3, yc, bz3 + outn.z * of3))
+				if lu == lu0:
+					sl3a = sl3
+				else:
+					sl3b = sl3
 				ld.append(0.50 + 1.15 * _vn2(sl3, 1.7, 47))
 				lc.append(_vn2(sl3, 5.3, 51))
-			# grass on the top, bare earth on the hanging face: one flat colour read as a painted
-			# stripe on the rock, and the two tones are what make it read as soil breaking over
-			var gt0: Color = Color(0.205, 0.330, 0.130).lerp(Color(0.265, 0.360, 0.150), lc[0])
-			var gt1: Color = Color(0.205, 0.330, 0.130).lerp(Color(0.265, 0.360, 0.150), lc[1])
-			var et0: Color = Color(0.330, 0.245, 0.165).lerp(Color(0.395, 0.300, 0.195), lc[0])
-			var et1: Color = Color(0.330, 0.245, 0.165).lerp(Color(0.395, 0.300, 0.195), lc[1])
+			# Three tones, not two, and each one picked by its own noise: a single flat colour per
+			# face read as green paper at 3x however good the shape was. Dark green, light green and
+			# bare earth, mixed along the crest and again down the hanging face.
+			var n0: float = _vn2(sl3a * 1.7, 3.1, 61)
+			var n1: float = _vn2(sl3b * 1.7, 3.1, 61)
+			var m0: float = _vn2(sl3a * 3.9, 8.3, 67)
+			var m1: float = _vn2(sl3b * 3.9, 8.3, 67)
+			var g_dark: = Color(0.135, 0.235, 0.085)
+			var g_lite: = Color(0.290, 0.400, 0.155)
+			var earth: = Color(0.430, 0.330, 0.225)
+			var ct0: Color = g_dark.lerp(g_lite, clampf(n0 * 1.6, 0.0, 1.0)).lerp(earth, clampf((m0 - 0.45) * 2.2, 0.0, 1.0) * 0.9)
+			var ct1: Color = g_dark.lerp(g_lite, clampf(n1 * 1.6, 0.0, 1.0)).lerp(earth, clampf((m1 - 0.45) * 2.2, 0.0, 1.0) * 0.9)
+			# the cap sits ON the rock, not behind it: the back edge rides 0.45 m above the crest
+			# line and the front edge only 0.10 m, so the top surface slopes toward the road and is
+			# lit and visible from it. A flat up-facing cap is invisible from a road below it.
+			# The high edge has to be the OUTER one. With the back edge high and the front edge low,
+			# the near edge is the lowest point of the soil, so from a road below the crest the soil
+			# only ever showed as a band sitting behind the rock's teeth. Standing the outer edge
+			# 0.42 m proud of the crest line makes the soil the highest thing on the silhouette and
+			# the rock's top edge sits under it, which is what "soil caps the rock" looks like from
+			# underneath.
 			var top0: Vector3 = lp[0] + Vector3(0.0, 0.10, 0.0)
 			var top1: Vector3 = lp[1] + Vector3(0.0, 0.10, 0.0)
-			var edge0: Vector3 = lp[0] + outn * 0.55 - Vector3(0.0, 0.06, 0.0)
-			var edge1: Vector3 = lp[1] + outn * 0.55 - Vector3(0.0, 0.06, 0.0)
-			var bot0: Vector3 = lp[0] + outn * 0.40 - Vector3(0.0, ld[0], 0.0)
-			var bot1: Vector3 = lp[1] + outn * 0.40 - Vector3(0.0, ld[1], 0.0)
-			var ct: Color = gt0.lerp(gt1, 0.5)
-			var cf: Color = et0.lerp(et1, 0.5)
+			# a constant 0.42 m thickness read as a green ribbon laid along the wall: both the
+			# height and how far it overhangs have to wander, or the top edge is a parallel line
+			var eh0: float = 0.42 + 0.62 * (_vn2(sl3a * 0.9, 2.3, 71) - 0.5)
+			var eh1: float = 0.42 + 0.62 * (_vn2(sl3b * 0.9, 2.3, 71) - 0.5)
+			var eo0: float = 0.50 + 0.34 * _vn2(sl3a * 0.55, 6.7, 73)
+			var eo1: float = 0.50 + 0.34 * _vn2(sl3b * 0.55, 6.7, 73)
+			var edge0: Vector3 = lp[0] + outn * eo0 + Vector3(0.0, eh0, 0.0)
+			var edge1: Vector3 = lp[1] + outn * eo1 + Vector3(0.0, eh1, 0.0)
+			# the hanging face stays plumb: leaning it back at the bottom tilted its normal down and
+			# it rendered at 43 L against the rock's 120 for no reason anyone could see in the frame
+			var bot0: Vector3 = lp[0] + outn * eo0 - Vector3(0.0, ld[0], 0.0)
+			var bot1: Vector3 = lp[1] + outn * eo1 - Vector3(0.0, ld[1], 0.0)
+			var ct: Color = ct0.lerp(ct1, 0.5)
+			var cf: Color = ct.lerp(earth, 0.30)
 			if _soil_paint:
 				ct = Color(1, 0, 1)
 				cf = Color(0, 1, 1)
