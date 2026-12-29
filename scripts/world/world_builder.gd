@@ -4978,15 +4978,29 @@ func _build_ghat_mist() -> void :
 	print("MISTDBG candidates=", pts.size())
 	if pts.size() < 4:
 		return
-	var mat: = StandardMaterial3D.new()
-	mat.albedo_texture = _cloud_texture()
-	mat.albedo_color = Color(0.87, 0.89, 0.93, 0.34)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.disable_receive_shadows = true
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	mat.vertex_color_use_as_albedo = true
+	# A shader, not a StandardMaterial3D, for one reason: the near fade has to happen on the GPU.
+	# A 45-60 m sheet centred 12 m from the road still lies over the road, so the bike does ride
+	# under it - and a sheet seen from inside is a white flash over the whole screen. Fading alpha
+	# inside 6-18 m in the fragment shader costs nothing per frame; doing it on the CPU would mean
+	# measuring every bank against the bike every frame.
+	var mat: = ShaderMaterial.new()
+	var sh: = Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
+uniform sampler2D mist_tex : filter_linear_mipmap;
+uniform vec4 mist_tint : source_color = vec4(0.87, 0.89, 0.93, 0.34);
+void fragment() {
+	float d = length(VERTEX);
+	float near_fade = smoothstep(6.0, 18.0, d);
+	vec4 c = texture(mist_tex, UV);
+	ALBEDO = mist_tint.rgb;
+	ALPHA = c.a * mist_tint.a * near_fade * COLOR.r;
+}
+"""
+	mat.shader = sh
+	mat.set_shader_parameter("mist_tex", _cloud_texture())
+	mat.set_shader_parameter("mist_tint", Color(0.87, 0.89, 0.93, 0.34))
 	var quad: = QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var mm: = MultiMesh.new()
@@ -5007,7 +5021,9 @@ func _build_ghat_mist() -> void :
 			var sx: float = rng2.randf_range(45.0, 60.0)
 			var sz: float = rng2.randf_range(45.0, 60.0)
 			var b: = Basis(Vector3.UP, rng2.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, - PI * 0.5) * Basis.from_scale(Vector3(sx, sz, 1.0))
-			var off: Vector3 = Vector3(rng2.randf_range(-12.0, 12.0), float(k) * 1.3, rng2.randf_range(-12.0, 12.0))
+			# a low band: 0.6-2.4 m off the ground, so the bike passes ABOVE the sheet rather than
+			# through it, and a sheet can never cover the whole screen from inside
+			var off: Vector3 = Vector3(rng2.randf_range(-12.0, 12.0), 0.6 + float(k) * 0.9, rng2.randf_range(-12.0, 12.0))
 			mm.set_instance_transform(bi * 3 + k, Transform3D(b, p0 + off))
 			var dist: float = p0.distance_to(Vector3(142.6471, 250.0406, -1904.412))
 			var fade: float = clampf(1.0 - (dist - 120.0) / 420.0, 0.25, 1.0)
