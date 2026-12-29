@@ -39,7 +39,12 @@ func _ready() -> void :
 		world.hud.visible = false
 	if world.get("clock"):
 		world.clock.hours = hour
-	for i in range(20):
+	# The settle loop dominates wall-clock time: llvmpipe draws this world at a few seconds per frame,
+	# so twenty of them is minutes. IBS_SETTLE lets a quick verification shot use four frames; the
+	# default stays at 20 so a full-quality proof shot is unchanged.
+	var settle_env: = OS.get_environment("IBS_SETTLE")
+	var settle: int = int(settle_env) if settle_env != "" else 20
+	for i in range(settle):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var cam: Node = world.get("cam")
