@@ -14,3 +14,14 @@ build, or someone will change one by accident and the rock will change with no r
 
 Scene-side probes that are not shader uniforms: IBS_CREST, IBS_BENCH, IBS_LIP=0, IBS_SOILPAINT,
 IBS_CUTCAM, IBS_EMISSIVE, IBS_NIGHT.
+
+## Godot trap: vertex colours block normal smoothing
+
+SurfaceTool.index() only merges vertices whose ENTIRE attribute set matches. A mesh built
+triangle by triangle where every vertex carries its own colour therefore never merges its
+corners, so generate_normals() averages inside each triangle only and every triangle keeps
+its own normal - the surface renders as flat facets however smooth its shape is. Measured on
+MountainTerrain: flat facets visible even with a flat grey albedo, which proved it was
+shading and not texture. Fix: average normals by rounded world position after commit
+(see _mountain_terrain, IBS_NOSMOOTHN=1 for the A/B). Any colour-carrying mesh in this
+project will hit the same thing.
