@@ -841,7 +841,17 @@ func _make_materials() -> void :
 	mat_red = _emissive(Color("#ff2b2b"), 1.6)
 	mat_green = _emissive(Color("#2bff62"), 1.6)
 	mat_amber = _emissive(Color("#ffb02b"), 1.4)
-	mat_lamp_head = _emissive(Color("#ffc46a"), 1.15)
+	# A lamp head is a DARK silhouette in daylight: it is a metal housing with a bulb switched off.
+	# It used to carry emissive #ffc46a at energy 1.15 all day, which made it a bright smudge against
+	# the bright hill - measured, CityLampHeads drew 8 px in the whole frame and the eye saw only the
+	# pole and the arm, so the lamp read as a bare T. Dark housing by day, emission only at night.
+	mat_lamp_head = _emissive(Color("#3a3a3a"), 0.0)
+	mat_lamp_head.emission = Color("#ffc46a").srgb_to_linear()
+	# no metal: a metallic surface reflects the sky, so a #3a3a3a head read PALE against a bright sky
+	# (measured in the frame - the head was the lightest pixel on the lamp). Rough and non-metal keeps
+	# it a dark silhouette in daylight, which is what a lamp housing is.
+	mat_lamp_head.roughness = 0.9
+	mat_lamp_head.metallic = 0.0
 	_make_facades()
 
 
@@ -1103,6 +1113,10 @@ func set_night_facades(on: bool) -> void :
 	# reads as a pale painted circle on the tarmac. Night only.
 	for pool in lamp_pools:
 		pool.visible = on and not pools_off
+	# the head itself: dark housing by day, the bulb lit at night. One material for every head, so
+	# this is one line rather than a per-lamp pass.
+	if mat_lamp_head != null:
+		mat_lamp_head.emission_energy_multiplier = 1.15 if on else 0.0
 	# swap the wall texture, not an emission map: emission_texture is ignored here and painted the
 	# whole building white. Day texture is kept in the material's meta so the swap is reversible.
 	for hn in ["CityHoardingGlow", "CityHoardingSpill"]:
@@ -2516,7 +2530,12 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 	# instead of ramping, which makes a 0.45 m wheel path crisp with a handful of columns.
 	var lane_c: Array = [ - hw * 0.5, hw * 0.5]
 	var wp: float = 0.8        # wheel path offset from the lane centre (car track ~1.6 m)
-	var wp_h: float = 0.225    # half width of a wheel path (0.45 m of rubber)
+	# Parent saw the wear as three or four wide smeared stripes running to the camera, not as tyre
+	# tracks. Measured cause: the bands themselves - 0.45 m of rubber at a flat 8% tone step, the same
+	# tone for the whole length of the road. The asphalt grain is sampled in WORLD space (wpos.xz *
+	# 0.4), so nothing here is a UV stretch; it is the pattern. So: narrower (0.30 m), lighter (4%),
+	# and the wear now FADES along the road instead of running at one tone to the horizon.
+	var wp_h: float = 0.15     # half width of a wheel path (0.30 m of rubber)
 	var offs: Array = [ - hw, - hw + 0.5]
 	for lc in lane_c:
 		offs.append(float(lc) - 0.5)
@@ -2536,29 +2555,33 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			continue
 		cols.append(float(o))
 	# tone for the slice centred on `mid`, relative to the lane base
-	var slice_tone: Callable = func(mid: float) -> float:
+	var slice_tone: Callable = func(mid: float, wk: float) -> float:
 		for lc in lane_c:
-			# 0.92, not 0.85: at the old lighting these read as wear; once the scene was brought up to
-			# real-sunlight brightness the same multipliers turned the lane into painted stripes.
-			# A tyre path is a few L darker than the lane, not twenty.
-			if absf(mid - (float(lc) - wp)) < wp_h + 0.06 or absf(mid - (float(lc) + wp)) < wp_h + 0.06:
-				return 0.92
-		if absf(mid) < 0.16:
-			return 0.86          # oil and grit collect on the centre line
+			# A tyre path is a few L darker than the lane, not twenty, and it is darker where wheels
+			# actually run: wk carries that along the road so the track is not one flat stripe.
+			if absf(mid - (float(lc) - wp)) < wp_h + 0.04 or absf(mid - (float(lc) + wp)) < wp_h + 0.04:
+				return 1.0 - 0.055 * wk
+		if absf(mid) < 0.10:
+			return 0.94          # oil and grit collect on the centre line
 		if absf(mid) > hw - 0.55:
-			return 0.92          # blown-in mitti along the kerb
+			return 0.96          # blown-in mitti along the kerb
 		for lc in lane_c:
 			if absf(mid - float(lc)) < 0.55:
-				return 1.05      # between the wheel paths traffic is lighter: aggregate stays proud
+				return 1.02      # between the wheel paths traffic is lighter: aggregate stays proud
 		return 1.0
 	# Low-frequency tone along the road: darker where oil and tyres have polished it, lighter where a
 	# repair was laid. Seeded on world position so every build is identical, and kept SMOOTH along the
 	# road (only the cross-road tone steps) so it reads as a stretch, not as banding.
 	var seg_tones: Array = []
+	var wear_k: Array = []
 	for i in range(pts.size()):
 		var q: Vector3 = pts[i]
 		var w: float = sin(q.x * 0.30 + q.z * 0.13) * 0.42 + sin(q.x * 0.11 - q.z * 0.21 + 1.7) * 0.33 + sin(q.x * 0.013 - q.z * 0.029) * 0.25
 		var t_tone: float = 1.0 + w * 0.075
+		# how much rubber this stretch has seen: a slow field along the road, so the wheel tracks
+		# appear, fade and come back instead of running at one tone from the camera to the horizon
+		var ww: float = sin(q.x * 0.021 + q.z * 0.017 + 0.9) * 0.6 + sin(q.x * 0.0055 - q.z * 0.0072) * 0.4
+		wear_k.append(clampf(0.5 + 0.5 * ww, 0.15, 1.0))
 		var ph: int = int(absf(q.x * 3.7 + q.z * 1.9)) % 23
 		if ph == 0 or ph == 1 or ph == 2:
 			t_tone *= 0.86
@@ -2579,7 +2602,8 @@ func _ribbon_tracks(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: floa
 			if o1 - o0 < 0.02:
 				continue
 			var mid: float = (o0 + o1) * 0.5
-			var tone: float = float(slice_tone.call(mid))
+			var wk: float = (float(wear_k[i]) + float(wear_k[mini(i + 1, wear_k.size() - 1)])) * 0.5
+			var tone: float = float(slice_tone.call(mid, wk))
 			# warm, dusty edge: same tone, browner - a grey band there reads as paint
 			var warm: bool = absf(mid) > hw - 0.55
 			var p0: = Vector3(a.x, a.y + y, a.z) + n * o0
@@ -8675,10 +8699,18 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# that rise and then bend down to the head - a lamp silhouette instead of a T.
 	_box_mesh(_lamp_st, pos + b * Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), b)
 	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.8, 0), Vector3(0.26, 7.6, 0.26), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.35, -0.45), Vector3(0.20, 0.20, 1.0), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.55, -1.25), Vector3(0.17, 0.17, 0.95), b)
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.42, -1.95), Vector3(0.15, 0.15, 0.75), b)
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.28, -2.30), Vector3(0.52, 0.20, 0.86), b)
+	# arm: shorter than the pole is tall, and it DROOPS - a real arm leaves the pole, runs out and
+	# then curves down to the head. The old arm was a straight horizontal bar 2.3 m out, which is why
+	# the silhouette was a bare T. Total reach 1.75 m, and each segment steps down.
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.42, -0.40), Vector3(0.19, 0.19, 0.80), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.34, -1.10), Vector3(0.16, 0.16, 0.72), b)
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 7.16, -1.62), Vector3(0.15, 0.15, 0.50), b)
+	# the dark underside plate: the mouth the light comes out of. Without it the head is a solid box
+	# and reads as a lump on the arm rather than as a lamp.
+	_box_mesh(_lamp_st, pos + b * Vector3(0, 6.92, -1.90), Vector3(0.80, 0.07, 0.95), b)
+	# 0.95 m wide, not 0.52: at 30-40 m a 0.5 m head is 2 px, and a lamp head that is 2 px is not a
+	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
+	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.02, -1.90), Vector3(0.95, 0.24, 1.10), b)
 
 
 
