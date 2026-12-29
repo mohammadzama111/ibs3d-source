@@ -2204,63 +2204,65 @@ func _build_ridge_clumps(root: Node, mat: Material) -> void :
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var placed: int = 0
+	# Distribution, not shape: at 400 m the eye reads a dark bump of a certain size, never the shape.
+	# What made the last pass look planted was even spacing - one clump every band, all the same size.
+	# Real scrub grows in groups with gaps between them, so this places CLUSTERS of 3-5 clumps 3-8 m
+	# apart, then leaves 20-60 m empty, and the sizes run 5-16 m.
 	var z: float = -2400.0
+	var next_cluster: float = -2400.0
 	while z < -1560.0:
-		var best_h: float = -1.0
-		var best_x: float = 0.0
-		var xx: float = -260.0
-		while xx < 620.0:
-			var hh: float = WorldLayout.mountain_height(xx, z)
-			if hh > best_h:
-				best_h = hh
-				best_x = xx
-			xx += 8.0
-		if best_h > 40.0:
-			var hsh: float = _hash01(int(best_x * 7.0 + z * 13.0), 5501)
-			if hsh < 0.82:
-				# some clumps sit on the crest, some 5-15 m down the slope: all on the crest reads
-				# as a crown of thorns
-				var below: float = 0.0
-				if hsh > 0.45:
-					below = 5.0 + 10.0 * _hash01(int(best_x * 31.0 + z * 37.0), 5521)
-				var cx: float = best_x + (hsh - 0.5) * 26.0
-				var cz: float = z + (_hash01(int(best_x + z * 3.0), 5523) - 0.5) * 18.0
-				var gy: float = WorldLayout.mountain_height(cx, cz) - below
-				# three overlapping domes: a clump of scrub, not a cone
-				for d in range(3):
-					# Size again set by distance: at 400-600 m a 5 m dome is one pixel. 7-16 m across and
-					# 5-11 m tall is a clump of trees on a Konkan ridge, and it reads at that range.
-					var dr: float = 3.6 + 4.4 * _hash01(int(cx * 3.0 + cz * 7.0 + d * 11.0), 5531)
-					var dh: float = 5.0 + 6.0 * _hash01(int(cx * 5.0 + cz * 3.0 + d * 17.0), 5533)
-					var ox: float = (_hash01(int(cx * 13.0 + d * 7.0), 5537) - 0.5) * dr * 1.5
-					var oz: float = (_hash01(int(cz * 13.0 + d * 5.0), 5539) - 0.5) * dr * 1.5
-					var bx: float = cx + ox
-					var bz: float = cz + oz
-					var by: float = WorldLayout.mountain_height(bx, bz) - below - 1.0
-					# Lighter than the hill's own green, not darker: at 400-600 m the haze sits in FRONT
-					# of the scrub and washes it toward the sky, so distant vegetation reads paler than
-					# the slope it stands on. The first pass had it darker and looked like black tents.
-					var cbase: Color = Color(0.262, 0.312, 0.148).srgb_to_linear()
-					var ctop: Color = Color(0.330, 0.388, 0.185).srgb_to_linear()
-					var apex: Vector3 = Vector3(bx, by + dh, bz)
-					var ring: Array = []
-					for k in range(6):
-						var ang: float = TAU * float(k) / 6.0
-						ring.append(Vector3(bx + cos(ang) * dr, by, bz + sin(ang) * dr))
-					for k in range(6):
-						var a: Vector3 = ring[k]
-						var b: Vector3 = ring[(k + 1) % 6]
-						var mid: Vector3 = (a + b) * 0.5
-						var nrm: Vector3 = ((mid - apex).cross(b - a)).normalized()
-						if nrm.dot(Vector3.UP) < 0.0:
-							nrm = -nrm
-						for v in [a, b, apex]:
-							st.set_normal(nrm)
-							st.set_color(cbase if v != apex else ctop)
-							st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
-							st.add_vertex(v)
-				placed += 1
-		z += 22.0
+		if z >= next_cluster:
+			var best_h: float = -1.0
+			var best_x: float = 0.0
+			var xx: float = -260.0
+			while xx < 620.0:
+				var hh: float = WorldLayout.mountain_height(xx, z)
+				if hh > best_h:
+					best_h = hh
+					best_x = xx
+				xx += 8.0
+			if best_h > 40.0:
+				var cn: int = 3 + int(_hash01(int(z * 11.0), 5601) * 3.0)
+				for c in range(cn):
+					var hsh: float = _hash01(int(best_x * 7.0 + z * 13.0 + c * 97.0), 5501)
+					var below: float = 0.0
+					if hsh > 0.42:
+						below = 4.0 + 13.0 * _hash01(int(best_x * 31.0 + z * 37.0 + c * 53.0), 5521)
+					var cx: float = best_x + (hsh - 0.5) * 30.0 + (float(c) - float(cn) * 0.5) * 5.5
+					var cz: float = z + (_hash01(int(best_x + z * 3.0 + c * 71.0), 5523) - 0.5) * 16.0
+					var gy: float = WorldLayout.mountain_height(cx, cz) - below
+					for d in range(3):
+						# 5 m to 16 m across: one size for everything is what makes a pattern
+						var sz: float = _hash01(int(cx * 9.0 + cz * 11.0 + d * 13.0), 5541)
+						var dr: float = 2.5 + 5.5 * sz
+						var dh: float = 2.5 + 8.5 * sz
+						var ox: float = (_hash01(int(cx * 13.0 + d * 7.0), 5537) - 0.5) * dr * 1.6
+						var oz: float = (_hash01(int(cz * 13.0 + d * 5.0), 5539) - 0.5) * dr * 1.6
+						var bx: float = cx + ox
+						var bz: float = cz + oz
+						var by: float = WorldLayout.mountain_height(bx, bz) - below - 1.0
+						var cbase: Color = Color(0.262, 0.312, 0.148).srgb_to_linear()
+						var ctop: Color = Color(0.330, 0.388, 0.185).srgb_to_linear()
+						var apex: Vector3 = Vector3(bx, by + dh, bz)
+						var ring: Array = []
+						for k in range(6):
+							var ang: float = TAU * float(k) / 6.0
+							ring.append(Vector3(bx + cos(ang) * dr, by, bz + sin(ang) * dr))
+						for k in range(6):
+							var a: Vector3 = ring[k]
+							var b: Vector3 = ring[(k + 1) % 6]
+							var mid: Vector3 = (a + b) * 0.5
+							var nrm: Vector3 = ((mid - apex).cross(b - a)).normalized()
+							if nrm.dot(Vector3.UP) < 0.0:
+								nrm = -nrm
+							for v in [a, b, apex]:
+								st.set_normal(nrm)
+								st.set_color(cbase if v != apex else ctop)
+								st.set_uv(Vector2(v.x * 0.4, v.z * 0.4))
+								st.add_vertex(v)
+					placed += 1
+			next_cluster = z + 20.0 + 40.0 * _hash01(int(z * 29.0), 5603)
+		z += 8.0
 	if placed == 0:
 		return
 	var cm: = st.commit()
