@@ -1,0 +1,114 @@
+extends Node3D
+## One frame of the REAL road code, for judging the kerb and the road surface.
+##
+## Why this scene exists: scenes/shot_wires.tscn builds its own mock road strip, so a kerb could
+## never appear in a shot taken there. This scene calls the world builder's own _build_roads() -
+## the same function the game runs - and puts the camera at a rider's eye on a city road, looking
+## down the right-hand edge, so the kerb face, the kerb top, the footpath and the mitti ke dher are
+## all in frame if they exist at all.
+
+var _wb: RefCounted
+
+
+func _ready() -> void :
+	var we: = WorldEnvironment.new()
+	var env: = Environment.new()
+	var sky: = Sky.new()
+	var sky_mat: = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.26, 0.44, 0.72)
+	sky_mat.sky_horizon_color = Color(0.63, 0.72, 0.80)
+	sky_mat.ground_bottom_color = Color(0.22, 0.20, 0.18)
+	sky_mat.ground_horizon_color = Color(0.55, 0.56, 0.54)
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 1.0
+	we.environment = env
+	add_child(we)
+	var sun: = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3( - 52.0, 38.0, 0.0)
+	sun.light_energy = 1.15
+	sun.shadow_enabled = OS.get_environment("IBS_NOSHADOW") != "1"
+	sun.shadow_bias = 0.12
+	sun.shadow_normal_bias = 1.5
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+	# WorldBuilder extends RefCounted: give it the root, never add it to the tree.
+	_wb = load("res://scripts/world/world_builder.gd").new()
+	_wb.root = self
+	_wb._make_materials()
+	var t0: int = Time.get_ticks_msec()
+	_wb._build_roads()
+	print("SHOTROAD build_roads_ms=", Time.get_ticks_msec() - t0)
+
+	if OS.get_environment("IBS_ROADVS") != "":
+		# Does the road follow the ground? For every mountain-road sample, compare the road surface
+		# with the terrain under it and report the worst gap on each side.
+		var worst_up: float = -1e9
+		var worst_dn: float = 1e9
+		var at_up: = Vector3.ZERO
+		var at_dn: = Vector3.ZERO
+		for r in WorldLayout.roads():
+			if String(r["kind"]) != "mountain":
+				continue
+			var mp: PackedVector3Array = _wb._sample_polyline(r["points"], 6.0)
+			for k in range(mp.size() - 1):
+				var dd: Vector3 = mp[k + 1] - mp[k]
+				dd.y = 0.0
+				if dd.length() < 0.01:
+					continue
+				dd = dd.normalized()
+				var lf: = Vector3( - dd.z, 0.0, dd.x)
+				for sg in [1.0, -1.0]:
+					for off in [0.0, 3.0, 5.4, 7.0]:
+						var q: Vector3 = mp[k] + lf * (sg * off)
+						var g: float = WorldLayout.mountain_height(q.x, q.z)
+						var gap: float = mp[k].y - g
+						if gap > worst_up:
+							worst_up = gap
+							at_up = q
+						if gap < worst_dn:
+							worst_dn = gap
+							at_dn = q
+		print("ROADVS mountain road vs terrain: worst road-above-ground=%.2f m at %s ; worst road-below-ground=%.2f m at %s" % [worst_up, str(at_up), worst_dn, str(at_dn)])
+		get_tree().quit()
+		return
+
+	var road: = {}
+	for r in WorldLayout.roads():
+		if String(r["kind"]) == "city":
+			road = r
+			break
+	if road.is_empty():
+		print("SHOTROAD no city road")
+		get_tree().quit()
+		return
+	var pts: PackedVector3Array = _wb._sample_polyline(road["points"], 6.0)
+	var i: int = int(pts.size() * 0.35)
+	var p0: Vector3 = pts[i]
+	var d: Vector3 = pts[i + 1] - p0
+	d.y = 0.0
+	d = d.normalized()
+	var right: = Vector3( - d.z, 0.0, d.x)
+	var hw: float = float(road["width"]) * 0.5
+	var cam: = Camera3D.new()
+	cam.fov = 68.0
+	# rider's eye, 1.70 m over the road, one metre inside the right edge, aimed down at that edge
+	cam.global_position = p0 + right * (hw - 1.0) + Vector3(0.0, 1.70, 0.0)
+	add_child(cam)
+	cam.look_at(p0 + d * 7.0 + right * (hw + 1.4) + Vector3(0.0, -0.2, 0.0))
+	cam.current = true
+	print("SHOTROAD road=", String(road["name"]), " hw=%.1f" % hw, " road_y=%.3f" % p0.y,
+		" cam=", cam.global_position, " cam_above_road=%.2f" % (cam.global_position.y - p0.y))
+
+	for i2 in range(3):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img: = get_viewport().get_texture().get_image()
+	var tag: String = OS.get_environment("IBS_TAG")
+	if tag == "":
+		tag = "road"
+	print("SHOT ", tag, " saved=", img.save_png("res://build/ab_%s.png" % tag))
+	get_tree().quit()
