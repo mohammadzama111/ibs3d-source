@@ -1350,7 +1350,7 @@ func _build_environment() -> void :
 	if _ex != "":
 		env.tonemap_exposure = float(_ex)
 		print("EXPO ", env.tonemap_exposure)
-	env.fog_enabled = bool(quality.get("fog", true))
+	env.fog_enabled = bool(quality.get("fog", true)) and OS.get_environment("IBS_NOFOG") == ""
 	# Depth fog, not exponential. Two reasons: the range can be stated in metres (clear for the
 	# first 60 m, full by 520 m, measured from the bike eye at 2.04 m above the road), and the
 	# colour can be taken from the sky's own horizon so the two join instead of meeting in a hard
