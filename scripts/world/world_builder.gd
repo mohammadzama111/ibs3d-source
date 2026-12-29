@@ -4693,6 +4693,50 @@ func _box_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) ->
 		_quad_raw(st, a, bb, c, d)
 
 
+# A broken hunk of rock, not a box. Two things do the work and both are free:
+# the eight corners are pushed in or out by hash, so no face is flat and no edge is straight, and
+# every face gets its own normal, so the hunk is a set of planes meeting at angles - which is what
+# a freshly broken piece of rock is. A box lying on the ground reads as a crate; the same box with
+# its corners pulled about reads as rubble.
+func _hunk_mesh(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, sd: int, col: Color) -> void :
+	var h: = size * 0.5
+	var corners: Array = []
+	for i in range(8):
+		var sx: float = - 1.0 if (i & 1) == 0 else 1.0
+		var sy: float = - 1.0 if (i & 2) == 0 else 1.0
+		var sz: float = - 1.0 if (i & 4) == 0 else 1.0
+		var jx: float = 1.0 + (_hash01(sd * 31 + i * 7, 7101) - 0.5) * 0.30
+		var jy: float = 1.0 + (_hash01(sd * 37 + i * 11, 7103) - 0.5) * 0.26
+		var jz: float = 1.0 + (_hash01(sd * 41 + i * 13, 7107) - 0.5) * 0.30
+		corners.append(centre + basis * Vector3(sx * h.x * jx, sy * h.y * jy, sz * h.z * jz))
+	var faces: = [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]
+	for fi in range(faces.size()):
+		var f = faces[fi]
+		var a: Vector3 = corners[f[0]]
+		var b: Vector3 = corners[f[1]]
+		var c: Vector3 = corners[f[2]]
+		var d: Vector3 = corners[f[3]]
+		var n: Vector3 = (b - a).cross(c - a).normalized()
+		# Point every face out from the centre. Jittering the corners moves them far enough to flip
+		# the winding of some faces, and a flipped face is lit from behind: on screen the hunks came
+		# out with a few near-black facets, which is what made them read as flat cards.
+		var fc0: Vector3 = (a + b + c + d) * 0.25
+		if n.dot(fc0 - centre) < 0.0:
+			var tmp: Vector3 = b
+			b = d
+			d = tmp
+			n = - n
+		# each face gets its own tone as well as its own normal: a broken piece of rock is a set of
+		# planes that weathered differently, and without this the hunk reads as one flat card.
+		var ft: float = 0.90 + 0.20 * _hash01(sd * 53 + fi * 17, 7111)
+		var fc: Color = Color(col.r * ft, col.g * ft, col.b * ft)
+		for v in [a, b, c, a, c, d]:
+			st.set_normal(n)
+			st.set_uv(Vector2(v.x * 0.55, v.z * 0.55))
+			st.set_color(fc)
+			st.add_vertex(v)
+
+
 # One continuous arm instead of three separate boxes. Three boxes at different angles each leave a
 # sharp outer corner at every joint: from below those corners catch light and read as spikes ("kaante")
 # on the arm. Sweeping one square tube along the path and mitring each joint removes the corners
@@ -8340,15 +8384,35 @@ func _ghat_rock_cut() -> void :
 				_quad_out(lip_st, top0, top1, edge1, edge0, Vector3.UP, ct)
 				_quad_out(lip_st, edge0, edge1, bot1, bot0, outn, cf)
 				lip_quads += 2
-		if _malba_on:
-			for k in range(3):
-				var rn: float = _vn2(s0 + float(k) * 2.9, 9.5, 91)
-				var rr: float = 0.16 + 0.40 * rn
-				var cpos: Vector3 = b0 + d * ((float(k) - 1.0) * 1.9 + 1.0 * (rn - 0.5))
-				cpos += outn * (0.30 + 0.70 * rn)
-				cpos.y += rr * 0.10
-				var bb: Basis = Basis(Vector3.UP, rn * 6.283) * Basis(Vector3.RIGHT, 0.28 * (rn - 0.5))
-				_box_mesh(rub_st, cpos, Vector3(rr * 1.35, rr * 0.80, rr * 1.10), bb)
+		if _malba_on and _hash01(int(s0 * 5.0), 7701) < 0.85:
+			# Clusters, not three rocks every six metres. Even spacing is what makes rubble read as
+			# "placed"; a real fall of rock collects in heaps with clean verge between them. Same
+			# lesson the ridge clumps taught.
+			var cn: int = 3 + int(_hash01(int(s0 * 3.0), 7703) * 6.0)
+			for k in range(cn):
+				var hs1: float = _hash01(int(s0 * 11.0 + k * 7.0), 7709)
+				# size: squared so most are kankad and a few are slabs. One size everywhere is the
+				# pattern the eye catches first.
+				var rr: float = 0.14 + 1.30 * pow(hs1, 1.5)
+				var along: float = (_hash01(int(s0 * 13.0 + k * 3.0), 7711) - 0.5) * 5.2
+				var outp: float = 0.15 + 1.75 * _hash01(int(s0 * 17.0 + k * 5.0), 7713)
+				var cpos: Vector3 = b0 + d * along + outn * outp
+				# about half sunk: a chunk resting on top of the ground reads as put there, a
+				# half-buried one reads as fallen
+				cpos.y = b0.y + rr * 0.22
+				var yaw: float = _hash01(int(s0 * 19.0 + k * 11.0), 7717) * TAU
+				var tilt: float = (_hash01(int(s0 * 23.0 + k * 13.0), 7719) - 0.5) * 1.5
+				var roll: float = (_hash01(int(s0 * 29.0 + k * 17.0), 7721) - 0.5) * 1.5
+				var bb: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt) * Basis(Vector3.FORWARD, roll)
+				var tone: float = _hash01(int(s0 * 31.0 + k * 19.0), 7723)
+				var col: Color
+				if tone < 0.45:
+					col = Color(0.335, 0.340, 0.355).srgb_to_linear()
+				elif tone < 0.80:
+					col = Color(0.420, 0.360, 0.290).srgb_to_linear()
+				else:
+					col = Color(0.560, 0.556, 0.536).srgb_to_linear()
+				_hunk_mesh(rub_st, cpos, Vector3(rr * 1.25, rr * 1.00, rr * 1.15), bb, int(s0 * 7.0) + k * 13, col)
 				rub_n += 1
 		var cols: int = 6
 		var rows: int = 9
@@ -8515,10 +8579,18 @@ func _ghat_rock_cut() -> void :
 		mesh.surface_set_material(0, mat)
 	else:
 		mesh.surface_set_material(0, mat_rock_sh)
+		if OS.get_environment("IBS_MALBA") == "dbg":
+			print("MALBADBG chunks=", rub_n, " verts=", rub_st.commit().surface_get_array_len(0) if rub_n > 0 else 0)
 		if rub_n > 0:
 			var rmesh2: = rub_st.commit()
 			if rmesh2.get_surface_count() > 0:
-				rmesh2.surface_set_material(0, mat_rock_sh)
+				# Its own material, not the wall's rock tile. The wall shader keeps only the HUE of
+				# COLOR (it divides by the max channel), so a deep grey and a pale chunk would come
+				# out the same brightness - and brightness is most of what tells rubble apart. Vertex
+				# colour as albedo costs nothing: the malba is already its own surface, one draw call.
+				var rmat: = _mat(Color(1, 1, 1), 0.0, 0.92)
+				rmat.vertex_color_use_as_albedo = true
+				rmesh2.surface_set_material(0, rmat)
 				var rmi: = MeshInstance3D.new()
 				rmi.name = "GhatCutMalba"
 				rmi.mesh = rmesh2
