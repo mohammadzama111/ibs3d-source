@@ -3458,6 +3458,11 @@ func _check_winding(mesh: Mesh, name: String, mat: Material = null) -> void :
 func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	st.generate_normals()
 	var mesh: = st.commit()
+	if OS.get_environment("IBS_BUILDERDBG") != "":
+		var vcount: int = 0
+		if mesh.get_surface_count() > 0:
+			vcount = (mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		print("SURFDBG ", name, " verts=", vcount, " tris=", int(vcount / 3))
 	if mesh.get_surface_count() == 0:
 		return
 	mesh.surface_set_material(0, mat)
