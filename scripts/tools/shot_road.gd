@@ -212,6 +212,17 @@ func _ready() -> void :
 			var cam0: = Camera3D.new()
 			cam0.fov = 68.0
 			cam0.global_position = p0b + Vector3(0.0, 1.70, 0.0)
+			# IBS_OFF shifts the eye sideways (metres) so the same spot can be looked at from the
+			# sun side and the shade side: if the grass is green on one and black on the other, the
+			# texture is fine and the light is the problem.
+			var off_env: String = OS.get_environment("IBS_OFF")
+			if off_env != "":
+				var fwd: Vector3 = (target - cam0.global_position)
+				fwd.y = 0.0
+				if fwd.length() > 0.01:
+					fwd = fwd.normalized()
+					var lft: = Vector3( - fwd.z, 0.0, fwd.x)
+					cam0.global_position += lft * float(off_env)
 			add_child(cam0)
 			cam0.look_at(target + Vector3(0.0, -0.8, 0.0))
 			cam0.current = true
