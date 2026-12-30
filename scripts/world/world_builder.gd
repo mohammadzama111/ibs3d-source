@@ -4936,7 +4936,7 @@ func _footpath_props_roads() -> void:
 	]
 	# MEASUREMENT ONLY (IBS_FRONTPLACE=1): clusters placed against building faces instead of the
 	# road grid. Nothing ships from here without the parent seeing the four numbers first.
-	if OS.get_environment("IBS_FRONTPLACE") == "1":
+	if OS.get_environment("IBS_FRONTOLD") != "1":
 		var faces: Array = _frontage_faces()
 		print("FRONTAGE faces=", faces.size(), " bld=", _bld_boxes.size(), " sample=", _bld_boxes[0] if _bld_boxes.size() > 0 else "none")
 		var nf: int = 0
@@ -4944,7 +4944,14 @@ func _footpath_props_roads() -> void:
 			var fp: Vector3 = f[0]
 			var tg: Vector3 = f[1]
 			var hf: int = _slot_hash(fp, 0)
+			# IBS_FRONT2=1 trims the frontage cluster to two props, so the cap cost of the rewrite can
+			# be measured against the three-prop version instead of guessed.
 			var tbl: Array = cluster_table[hf % 3]
+			# ONE prop per face is the shipped default: measured 180 props / 985,127 prim against
+			# three-per-face 302 props / 985,967. IBS_FRONT2=1 or IBS_FRONT3=1 restore the bigger
+			# clusters for an A/B.
+			if OS.get_environment("IBS_FRONT3") != "1":
+				tbl = tbl.slice(0, 1) if OS.get_environment("IBS_FRONT2") != "1" else tbl.slice(0, 2)
 			for item2 in tbl:
 				var pp2: Vector3 = fp + tg * float(item2[2])
 				if not _prop_spot_free(placed, pp2, int(item2[1])):
@@ -4953,7 +4960,7 @@ func _footpath_props_roads() -> void:
 				n_props += 1
 				nf += 1
 		print("FRONTAGE props=", nf)
-	if OS.get_environment("IBS_FRONTPLACE") != "1":
+	if OS.get_environment("IBS_FRONTOLD") == "1":
 		for a in anchors:
 			var p3: Vector3 = a[0]
 			var h: int = _slot_hash(p3, 0)
