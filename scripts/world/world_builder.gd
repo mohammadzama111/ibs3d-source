@@ -4039,6 +4039,10 @@ uniform float grime_str = 0.70;
 uniform float band_m = 2.9;
 uniform float band_str = 0.22;
 uniform float streak_str = 0.25;
+// Large-scale patchiness. A wall is not one flat tone: paint fades in patches, old repairs show, and
+// the top under the parapet is bleached while the middle keeps its colour. The plaster tile is
+// sampled a second time at a fifth of the size, so the variation is metres wide and cannot shimmer.
+uniform float patch = 0.38;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -4062,6 +4066,11 @@ void fragment() {
 	float h = fract(sin(cell * 12.9898) * 43758.5453);
 	float streak = smoothstep(0.55, 1.0, sin(wpos.y * 0.6 + h * 6.2832) * 0.5 + 0.5);
 	base *= 1.0 - streak_str * streak * (0.4 + 0.6 * h);
+	// large soft patches from the same tile at a fifth of the scale
+	vec3 big = texture(wall, uv * 0.18 + vec2(0.37, 0.61)).rgb;
+	base = mix(base, big, patch);
+	// sun-bleached top, dirtier middle: the wall above a parapet sees no run-off
+	base *= 1.0 + 0.10 * smoothstep(6.0, 18.0, wpos.y);
 	ALBEDO = base;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.35;
