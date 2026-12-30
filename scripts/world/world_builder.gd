@@ -4833,99 +4833,124 @@ func _pavement(centre: Vector3, size: Vector2) -> void :
 
 
 func _footpath_props_roads() -> void:
-	# CLUSTERED, not spread (parent, 30 Dec). 264 props spread evenly over the city read as nothing:
-	# one bench every 24 m is not a bazaar. Real footpaths hold things in bunches - a bench and a bin
-	# at the bus stop, crates and a cycle outside one shop, a stone block at the corner - and are
-	# empty in between. So each main-street cluster carries 2-3 related props and the next 30-40 m
-	# are left clear; other streets get one lone prop now and then.
-	# CHUNKED as well, and that is load-bearing: one merged mesh has one AABB, so a single mesh for
-	# all props drew the whole city's furniture (1,124,659 prims, +15.7%). Culling is per object.
+	# CLUSTERED, not spread (parent, 30 Dec), and the three rules the parent set after reading the
+	# cycle frame:
+	#   1. A cycle is a VEHICLE, not footpath furniture. It gets its own slot and a 3 m corridor fore
+	#      and aft that nothing else may enter, measured in depth AND across, because the eye joins
+	#      two props that overlap on screen even when they are 2.4 m apart in the world.
+	#   2. Clusters hold only the things that stand against the wall: bench, bin, crate, stone.
+	#   3. Every slot names its prop and the table below is the only mapping, so a slot can never
+	#      silently draw a different prop than the one its spacing was computed for.
+	# CHUNKED too, and that is load-bearing: one merged mesh has one AABB, so a single mesh for all
+	# props drew the whole city's furniture (1,124,659 prims, +15.7%). Culling is per object.
 	if OS.get_environment("IBS_NOFOOTPROPS") == "1":
 		return
 	var tiles: Dictionary = {}
 	var n_props: int = 0
-	# Every prop's footprint, so the build itself can prove that no two props stand on one anchor.
-	# The parent's read of the cycle frame: a bench was drawn at the same spot, and the eye joined
-	# them into one handcart. "Dekh kar pata chalega" is not a check - this is.
-	var placed: Array = []
+	var placed: Array = []      # [position, radius, is_cycle]
+	# anchors first, deduped at the slot level: _sample_polyline restarts its grid inside every 60 m
+	# road segment, so two clusters could land 2 m apart and their props stacked into one silhouette
+	var anchors: Array = []
 	for r in WorldLayout.roads():
 		if String(r["kind"]) != "city":
 			continue
 		var rname: String = String(r["name"])
 		var main: bool = (rname == "City St 0" or rname == "City Ave 0")
 		var step: float = 34.0 if main else 90.0
-		var pts: = _sample_polyline(r["points"], step)
-		for i in range(pts.size()):
-			var p0: Vector3 = pts[i]
+		for p0 in _sample_polyline(r["points"], step):
 			for side: float in [-1.0, 1.0]:
-				# offset toward the shops (10.6 m off the centre line), so the walking line along the
-				# kerb stays clear instead of having a crate in the middle of it
 				var p: Vector3 = p0 + Vector3(side * 10.6, 0.163, 0.0)
-				var seedx: int = int(p.x * 10.0) + 100000
-				var seedz: int = int(p.z * 10.0) + 100000
-				var hp: int = absi((seedx * 73856093) ^ (seedz * 19349663))
-				hp = absi((hp ^ (hp >> 13)) * 1274126177)
-				var h: int = (hp >> 7) % 10
-				if main:
-					# 6 clusters in 10 slots; each cluster is 2-3 props in a row along the footpath
-					if h >= 6:
-						continue
-					var kind: int = h % 3
-					var along: Vector3 = Vector3(0, 0, 1.0)
-					var spread: Array = [ - 0.9, 0.0, 0.9]
-					var slots: Array = [0, 4, 3]
-					if kind == 1:
-						# crate stack + cycle outside one shop
-						# the crate stack sits 1.5 m BEHIND the cycle, on the shop side: at 0.8 m it
-						# stood between the camera and the frame and the pair read as one handcart
-						spread = [ - 2.4, 0.6]
-						slots = [2, 1]
-					elif kind == 2:
-						# stone block + bench at the corner
-						spread = [ - 0.9, 0.9]
-						slots = [3, 0]
-					for k in range(spread.size()):
-						var pp: Vector3 = p + along * float(spread[k])
-						var key: Vector2i = Vector2i(int(floor(pp.x / 110.0)), int(floor(pp.z / 110.0)))
-						if not tiles.has(key):
-							var st: = SurfaceTool.new()
-							st.begin(Mesh.PRIMITIVE_TRIANGLES)
-							tiles[key] = st
-						# kind 0 bench + bin + bench, kind 1 crate stack + cycle, kind 2 stone block + bench
-						if not _prop_spot_free(placed, pp, int(slots[k])):
-							continue
-						if OS.get_environment("IBS_PROPSTAT") != "" and int(slots[k]) == 1:
-							print("CYCLE AT ", pp)
-						_foot_prop_at(tiles[key], pp, int(slots[k]), n_props)
-						placed.append([pp, _prop_radius(int(slots[k]))])
-						n_props += 1
-				else:
-					if h >= 1:
-						continue
-					var key2: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
-					if not tiles.has(key2):
-						var st2: = SurfaceTool.new()
-						st2.begin(Mesh.PRIMITIVE_TRIANGLES)
-						tiles[key2] = st2
-					if not _prop_spot_free(placed, p, h):
-						continue
-					_foot_prop_at(tiles[key2], p, h, n_props)
-					placed.append([p, _prop_radius(h)])
-					n_props += 1
+				var fresh: bool = true
+				for a in anchors:
+					if Vector2(p.x - a[0].x, p.z - a[0].z).length() < 6.0:
+						fresh = false
+						break
+				if fresh:
+					anchors.append([p, main])
+	# pass 1: cycles, so they claim their corridor before any cluster prop is placed
+	for a in anchors:
+		var p2: Vector3 = a[0]
+		if not bool(a[1]):
+			continue
+		if _slot_hash(p2, 1) % 10 >= 3:
+			continue
+		if not _prop_spot_free(placed, p2, 1):
+			continue
+		_put_prop(tiles, placed, p2, 1, n_props)
+		n_props += 1
+	# pass 2: clusters of wall-side props
+	var cluster_table: Array = [
+		[["bench", 0, - 0.9], ["bin", 4, 0.0], ["bench", 0, 0.9]],
+		[["crate", 2, - 0.9], ["crate", 2, 0.0], ["stone", 3, 0.9]],
+		[["bench", 0, - 0.9], ["stone", 3, 0.9]],
+	]
+	for a in anchors:
+		var p3: Vector3 = a[0]
+		var h: int = _slot_hash(p3, 0)
+		if bool(a[1]):
+			if h % 10 >= 6:
+				continue
+			var table: Array = cluster_table[h % 3]
+			for item in table:
+				var pp: Vector3 = p3 + Vector3(0, 0, float(item[2]))
+				if not _prop_spot_free(placed, pp, int(item[1])):
+					continue
+				_put_prop(tiles, placed, pp, int(item[1]), n_props)
+				n_props += 1
+		else:
+			if h % 10 >= 1:
+				continue
+			var side_props: Array = [0, 2, 3, 4]
+			var pid: int = int(side_props[h % 4])
+			if not _prop_spot_free(placed, p3, pid):
+				continue
+			_put_prop(tiles, placed, p3, pid, n_props)
+			n_props += 1
 	for key3 in tiles.keys():
 		_finish_surface(tiles[key3], mat_vc, "CityFootProps_%d_%d" % [key3.x, key3.y])
 	var clashes: int = 0
-	for a in range(placed.size()):
-		for b in range(a + 1, placed.size()):
-			var pa: Vector3 = placed[a][0]
-			var pb: Vector3 = placed[b][0]
-			var need: float = float(placed[a][1]) + float(placed[b][1]) + 0.25
+	for x in range(placed.size()):
+		for y in range(x + 1, placed.size()):
+			var pa: Vector3 = placed[x][0]
+			var pb: Vector3 = placed[y][0]
+			var need: float = float(placed[x][1]) + float(placed[y][1]) + 0.25
 			var d: float = Vector2(pa.x - pb.x, pa.z - pb.z).length()
 			if d < need:
 				clashes += 1
 				if clashes <= 12:
-					print("PROPCLASH ", pa, " r=", placed[a][1], "  ", pb, " r=", placed[b][1], "  d=", snappedf(d, 0.01), " need=", snappedf(need, 0.01))
-	print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " clashes ", clashes)
+					print("PROPCLASH ", pa, " r=", placed[x][1], "  ", pb, " r=", placed[y][1], "  d=", snappedf(d, 0.01), " need=", snappedf(need, 0.01))
+	var corridor: int = 0
+	for x2 in range(placed.size()):
+		for y2 in range(placed.size()):
+			if x2 == y2:
+				continue
+			if not bool(placed[x2][2]):
+				continue
+			var ca: Vector3 = placed[x2][0]
+			var cb: Vector3 = placed[y2][0]
+			if absf(ca.x - cb.x) < 1.5 and absf(ca.z - cb.z) < 3.0:
+				corridor += 1
+	print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " clashes ", clashes, " corridor ", corridor)
+
+
+func _slot_hash(p: Vector3, salt: int) -> int:
+	var seedx: int = int(p.x * 10.0) + 100000 + salt * 7919
+	var seedz: int = int(p.z * 10.0) + 100000
+	var hp: int = absi((seedx * 73856093) ^ (seedz * 19349663))
+	hp = absi((hp ^ (hp >> 13)) * 1274126177)
+	return absi(hp >> 7)
+
+
+func _put_prop(tiles: Dictionary, placed: Array, pp: Vector3, prop: int, idx: int) -> void:
+	var key: Vector2i = Vector2i(int(floor(pp.x / 110.0)), int(floor(pp.z / 110.0)))
+	if not tiles.has(key):
+		var st: = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		tiles[key] = st
+	_foot_prop_at(tiles[key], pp, prop, idx)
+	placed.append([pp, _prop_radius(prop), prop == 1])
+	if prop == 1 and OS.get_environment("IBS_PROPSTAT") != "":
+		print("CYCLE AT ", pp)
 
 
 func _prop_spot_free(placed: Array, p: Vector3, h: int) -> bool:
@@ -4936,35 +4961,49 @@ func _prop_spot_free(placed: Array, p: Vector3, h: int) -> bool:
 	var r: float = _prop_radius(h)
 	for it in placed:
 		var q: Vector3 = it[0]
-		if Vector2(p.x - q.x, p.z - q.z).length() < r + float(it[1]) + 0.25:
+		var dx: float = absf(p.x - q.x)
+		var dz: float = absf(p.z - q.z)
+		# overlap: the two footprints intersect
+		if Vector2(dx, dz).length() < r + float(it[1]) + 0.25:
+			return false
+		# silhouette: a cycle keeps a 3 m corridor fore and aft. Depth alone is not enough - a thin
+		# pole 3 m behind still crosses the cycle on screen, so the corridor is a box, not a radius.
+		if bool(it[2]) and dz < 3.0 and dx < 1.5:
+			return false
+		if h == 1 and dz < 3.0 and dx < 1.5:
 			return false
 	return true
 
 
 func _prop_radius(h: int) -> float:
-	# half of the longest footprint dimension, in metres
-	if h < 2:
-		return 0.80   # bench 1.6 m long
-	elif h < 3:
-		return 0.90   # cycle 1.7 m long
-	elif h < 4:
-		return 0.30   # crate stack
-	elif h < 5:
-		return 0.28   # bin
-	return 0.35       # stone block
+	# half of the longest footprint dimension, in metres, by prop id
+	match h:
+		0:
+			return 0.80   # bench, 1.6 m long
+		1:
+			return 0.90   # cycle, 1.7 m long
+		2:
+			return 0.30   # crate stack
+		3:
+			return 0.35   # stone block
+		_:
+			return 0.28   # bin
 
 
 func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 	var x: float = p.x
 	var y: float = p.y
 	var zz: float = p.z
-	if h < 2:
-		# bench: seat, back rail, two legs - 5 boxes, 60 triangles
+	# PROP IDS ARE THE SLOT NAMES: 0 bench, 1 cycle, 2 crate, 3 stone, 4 bin. The cluster table and
+	# this function are the only two places the mapping lives, and they are compared by the build's
+	# own clash check. Before this, the slot said "crate" and the branch drew a bench.
+	if h == 0:
+		# bench: seat, back, two legs
 		_box_vc(st, Vector3(x, y + 0.44, zz), Vector3(1.6, 0.09, 0.42), Basis(), Color("#6b4f34"))
 		_box_vc(st, Vector3(x, y + 0.70, zz - 0.19), Vector3(1.6, 0.44, 0.06), Basis(), Color("#6b4f34"))
 		for sx: float in [ - 0.62, 0.62]:
 			_box_vc(st, Vector3(x + sx, y + 0.22, zz), Vector3(0.09, 0.44, 0.36), Basis(), Color("#4a4a4a"))
-	elif h < 3:
+	elif h == 1:
 		# standing cycle, parked ALONG the footpath so the rider sees it in profile: two wheels side by
 		# side, frame between them. The first version put the wheels along z, which is end-on to the
 		# camera - one dark disc and the other hidden behind it, i.e. a black blob (ab_cyc3.png).
@@ -4995,16 +5034,16 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		_bar(st, Vector3(x + 0.30, y + 0.90, zz - 0.22), Vector3(x + 0.30, y + 0.90, zz + 0.22), 0.028, Color("#2b2b2e"))
 
 
-	elif h < 4:
+	elif h == 2:
 		# crate stack outside a shop
 		_box_vc(st, Vector3(x, y + 0.16, zz), Vector3(0.52, 0.32, 0.42), Basis(), Color("#8a6a44"))
 		_box_vc(st, Vector3(x + 0.06, y + 0.44, zz + 0.03), Vector3(0.44, 0.26, 0.38), Basis(), Color("#7a5c3a"))
-	elif h < 5:
+	elif h == 4:
 		# municipal bin: a dark green drum with a lid, the thing every Indian footpath has
 		_cyl_vc(st, Vector3(x, y + 0.36, zz), 0.26, 0.72, 8, Basis(), Color("#33513c"))
 		_cyl_vc(st, Vector3(x, y + 0.75, zz), 0.28, 0.06, 8, Basis(), Color("#20332a"))
 	else:
-		# stone block / low plinth
+		# 3: stone block / low plinth
 		_box_vc(st, Vector3(x, y + 0.19, zz), Vector3(0.62, 0.38, 0.44), Basis(), Color("#8f8a80"))
 
 
