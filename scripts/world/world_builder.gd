@@ -2759,6 +2759,13 @@ func _build_mountain() -> void :
 			var z: = lerpf(z_min, z_max, float(j) / float(nz))
 			var hy: = WorldLayout.mountain_height(x, z)
 			hy = _ghat_bench_height(x, z, hy)
+			# The mesh used to end on a vertical wall: at x = x_min the height was still the ridge's
+			# own, so the mountain's side was a one-column cliff and from the village it read as a cut
+			# slab, not a mountain. Taper the two x ends into the ground over 170 m. z is untouched:
+			# z_max is where the ridge meets the city and must stay joined.
+			var ex: float = smoothstep(0.0, 1.0, clampf((x - x_min) / 170.0, 0.0, 1.0))
+			var ex2: float = smoothstep(0.0, 1.0, clampf((x_max - x) / 170.0, 0.0, 1.0))
+			hy *= minf(ex, ex2)
 			row.append(Vector3(x, hy, z))
 		grid.append(row)
 	# IBS_JUMPS: the teeth have survived every theory, so stop guessing and print the numbers. The
