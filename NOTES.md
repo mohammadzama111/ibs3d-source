@@ -101,3 +101,26 @@ A/B ke liye:
 - ya drawn primitives ka number (drawaudit) - wo deterministic hai
 - ya IBS_EXTRAMAGENTA se magenta pixel count (geometry dikh rahi hai ya nahi)
 - street frame sirf dekhne ke liye theek hai, naapne ke liye nahi
+
+## Step B, 30 Dec: what actually moves the look, and what does not
+
+Material knobs are a dead end on this project, measured three ways:
+- bike paint roughness 0.20 -> 0.10 + specular 0.72 -> 1.00: 84 px >12 on the bike crop
+  against a 46 px noise floor, and no visible difference at 3x. Shipped values stay.
+- road mat_asphalt roughness 0.82 -> 0.15 -> 0.0: 0 px. The road is drawn with mat_asphalt_sh,
+  not with mat_asphalt, so that material is never on screen.
+- ghat mat_rock roughness/metallic/specular: 0-6 px. The cut face is drawn with mat_rock_sh
+  (already a full PBR shader: masonry tile, height-field normal, AO, specular_schlick_ggx).
+Conclusion: the flat look comes from geometry and surface detail, not from tuning knobs.
+
+Deterministic A/B rig: IBS_NOTRAFFIC=1 spawns the traffic manager with zero vehicles and zero
+pedestrians. Street camera and bikeshot then give the same frame twice from the same build
+(street 0 px; bikeshot 46 px, the rider's idle sway). Every before/after measurement uses it,
+and every report carries the noise floor next to the change.
+
+Windows: sills, chhajja, jambs and lintel already existed (_win_trim, five boxes per window,
+cullable) and the windows still read as stickers. Two reasons, both fixed by drawing rather
+than cutting: the glass sits 7 cm PROUD of the wall (a real recess needs a hole in the kit mesh,
+which is not allowed), and #b6ad9c trim vanished against the cream walls (#cfb98d / #ece7db).
+IBS_REVEAL=1 adds a dark ring 5 mm behind the glass (+1.14% drawn at LOW q0), IBS_SILL=1 adds
+the brighter ledge and its shadow line (+2.28% total).

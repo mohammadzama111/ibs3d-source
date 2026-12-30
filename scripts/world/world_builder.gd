@@ -412,6 +412,8 @@ var _facade_mats_sh: Array = []
 # all round, which reads as the shadowed edge of an opening.
 var _reveal_box: BoxMesh
 var _reveal_mat: StandardMaterial3D
+var _trim_sill_mat: StandardMaterial3D
+var _trim_under_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
@@ -1144,15 +1146,29 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 		_trim_shade_mat = StandardMaterial3D.new()
 		_trim_shade_mat.albedo_color = Color("#8b8476")
 		_trim_shade_mat.roughness = 0.9
+		# The sill and the shadow under it. #b6ad9c was picked against red plaster, but the street's
+		# cream walls (#cfb98d, #ece7db) are the same tone, so on half the street the sill vanished and
+		# the window read as a sticker with no ledge. A brighter warm cement stands off every wall tint,
+		# and a dark line under it is the shadow the ledge would really cast.
+		_trim_sill_mat = StandardMaterial3D.new()
+		_trim_sill_mat.albedo_color = Color("#ded8c8")
+		_trim_sill_mat.roughness = 0.85
+		_trim_under_mat = StandardMaterial3D.new()
+		_trim_under_mat.albedo_color = Color("#453f36")
+		_trim_under_mat.roughness = 1.0
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
+	var bright: bool = OS.get_environment("IBS_SILL") == "1"
 	var pieces: = [
-		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_mat],
+		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_sill_mat if bright else _trim_mat],
 		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_shade_mat],
 		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(- (win_w * 0.5 + 0.05), 0, 0.02), _trim_mat],
 		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(win_w * 0.5 + 0.05, 0, 0.02), _trim_mat],
 		[Vector3(win_w + 0.20, 0.10, 0.16), Vector3(0, win_h * 0.5 + 0.02, 0.02), _trim_mat],
 	]
+	if bright:
+		# the shadow line directly under the ledge
+		pieces.append([Vector3(win_w + 0.16, 0.035, 0.20), Vector3(0, - win_h * 0.5 - 0.11, 0.06), _trim_under_mat])
 	for pc in pieces:
 		var sz: Vector3 = pc[0]
 		var xf: = Transform3D(bb * Basis.from_scale(sz), base + bb * (pc[1] as Vector3))
@@ -3968,10 +3984,10 @@ uniform sampler2D wall : source_color, repeat_enable, filter_linear_mipmap;
 // faces to a sub-rect of a shared colormap, so anything keyed to UV lands as a stretched slice
 // (measured before: window rects painted into the wall tile came out as full-width stripes).
 uniform float grime_h = 3.4;
-uniform float grime_str = 0.42;
+uniform float grime_str = 0.70;
 uniform float band_m = 2.9;
-uniform float band_str = 0.12;
-uniform float streak_str = 0.13;
+uniform float band_str = 0.22;
+uniform float streak_str = 0.25;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -4030,7 +4046,9 @@ func _facade_for(i: int, floors: int = 0) -> Material:
 	# Pick a facade whose window rows match the building's storeys, so a tall block does not wear a
 	# three-row tile stretched over five floors. Falls back to the whole list when the count is
 	# unknown (village houses, far background blocks).
-	var use_sh: bool = OS.get_environment("IBS_FACADESH") == "1" and not _facade_mats_sh.is_empty()
+	# On by default: the parent picked the strong strength on the three-frame comparison (off / mid /
+	# strong). IBS_FACADESH=0 turns it off for an A/B.
+	var use_sh: bool = OS.get_environment("IBS_FACADESH") != "0" and not _facade_mats_sh.is_empty()
 	var rows_src: Dictionary = _facade_by_rows_sh if use_sh else _facade_by_rows
 	var flat_src: Array = _facade_mats_sh if use_sh else _facade_mats
 	if floors > 0 and not rows_src.is_empty():
