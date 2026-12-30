@@ -137,3 +137,33 @@ noise (index_array_len, iw is null, ERR_CANT_OPEN), which is the software render
 It caught a real one on its first run: the winding gate called surface_get_material(0) on the
 shop-opening QuadMesh, which reaches the scene as a mesh with no surfaces - three engine errors per
 node. Guarded with get_surface_count() == 0.
+
+## Release build: strip the IBS_* debug switches
+
+Every tuning switch in this project is an environment read (267 names across scripts/, scenes/
+and tools/). `tools/release_strip.py` rewrites them to their constant defaults:
+
+    OS.get_environment("IBS_...")  ->  ""
+    OS.has_environment("IBS_...")  ->  false
+
+so the debug branches collapse at parse time and the exported build carries no switch a player
+could set. Run it on a COPY of the project, then export from that copy:
+
+    python3 tools/release_strip.py --root /path/to/export-copy
+    python3 tools/release_strip.py --root /path/to/export-copy --check   # must print OK
+
+`--check` exits non-zero if any read survives: run it as the last step before an export. Do not
+run the strip on the working tree, which keeps the switches for A/B work.
+
+## Roofs stay white
+
+The building shells carry their own white roof slab and the parapet rings it instead of covering
+it, so from above a roof reads as a white tray. Accepted: from the street it is never visible and
+darkening every roof would cost prims nobody sees. If an aerial or drone camera is ever added,
+darken the roof surface then.
+
+## Drawn numbers, not mesh totals
+
+`scenes/drawaudit.tscn` with `IBS_AUDIT_Q=0` (LOW, the phone tier) or `2` (HIGH) prints the drawn
+primitive count, draw calls and object count from `RenderingServer.get_rendering_info`. Static
+scene counts are not evidence once culling is on: quote the drawn numbers from this audit.

@@ -7118,13 +7118,22 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		# waist-high wall that climbs with the flight, and the ground floor has a door flush in the
 		# wall behind it instead of a cube in the air.
 		var sland_z: float = sz0 + srun * float(ssteps) + 0.55
-		for sj in range(3):
-			var stop: float = srise * float(sj * 3 + 3) + 0.95
-			_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, stop * 0.5, sz0 + srun * (float(sj * 3) + 1.5)),
-				Vector3(0.10, stop, srun * 3.0 + 0.02), b, conc_d)
+		# One wall piece per step, not three pieces for nine steps: a 3-piece wall gave three flat tops
+		# with vertical jumps, and from the road the silhouette read as a blocky column instead of a
+		# rake. Nine pieces make the top edge climb 0.60 m per step, which is the shape of the flight.
+		for sj in range(ssteps):
+			var stop: float = srise * float(sj + 1) + 0.95
+			_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, stop * 0.5, sz0 + srun * (float(sj) + 0.5)),
+				Vector3(0.10, stop, srun + 0.02), b, conc_d)
 		_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, 5.4 + 0.47, sland_z), Vector3(0.10, 0.94, 1.1), b, conc_d)
 		_box_vc(st, pos + b * Vector3(sxo, 5.4 + 0.47, sland_z + 0.52), Vector3(1.1, 0.94, 0.10), b, conc_d)
-		_box_vc(st, pos + b * Vector3(sside * (half + 0.03), 1.05, sland_z), Vector3(0.06, 2.10, 0.95), b, Color("#2a2f33"))
+		# The door sits in a light surround on the wall plane, not as a bare dark panel: a dark box on
+		# its own read as a cube standing on the grass at the building corner. The surround gives it a
+		# wall around it on all four sides, and it moves 0.45 m inboard so it is under the landing
+		# instead of hanging off the corner.
+		var d_z: float = sland_z - 0.45
+		_box_vc(st, pos + b * Vector3(sside * (half + 0.02), 1.14, d_z), Vector3(0.08, 2.28, 1.16), b, conc)
+		_box_vc(st, pos + b * Vector3(sside * (half + 0.06), 1.02, d_z), Vector3(0.06, 2.04, 0.92), b, Color("#2a2f33"))
 
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
