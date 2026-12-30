@@ -462,6 +462,9 @@ var mat_board_spill: StandardMaterial3D
 var _spill_st: SurfaceTool = null
 var _board_st: SurfaceTool = null
 var mat_metal: StandardMaterial3D
+# Street furniture is painted steel, not flat diffuse. Metallic + a mid roughness is what makes a
+# pole pick up the sky along its edge; albedo alone leaves it a grey stick at any distance.
+var mat_steel: StandardMaterial3D
 var mat_white: StandardMaterial3D
 var mat_dark: StandardMaterial3D
 var mat_red: StandardMaterial3D
@@ -969,6 +972,7 @@ func _make_materials() -> void :
 	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_shop_glass = _mat(Color("#3a4a56"), 0.4, 0.18)
 	mat_metal = _mat(Color("#8d939c"), 0.85, 0.35)
+	mat_steel = _mat(Color("#3f4348"), 0.80, 0.40)
 	mat_white = _mat(Color("#e9edf2"), 0.0, 0.7)
 	if OS.get_environment("IBS_MATDBG") != "":
 		mat_kerb = _mat(Color("#00ffff"), 0.0, 1.0)
@@ -10567,7 +10571,7 @@ func finish_lamps() -> void :
 	# A neutral dark grey pole, not the bluish metal: at 30 m the blue read as a bright cross against
 	# the sky and the hill. A street lamp pole is the darkest thing on that edge, not the lightest.
 	if mat_lamp_pole == null:
-		mat_lamp_pole = _mat(Color("#3c3b38"), 0.0, 0.7)
+		mat_lamp_pole = _mat(Color("#3c3b38"), 0.55, 0.45)
 	mesh.surface_set_material(0, mat_lamp_pole)
 	var mi: = MeshInstance3D.new()
 	mi.name = "CityLampPoles"
@@ -10907,7 +10911,7 @@ func _build_signals() -> void :
 			pole.tube(Vector3(0, 0, 0), Vector3(0, 4.2, 0), 0.09, 0.09, 8)
 			pole.tube(Vector3(0, 4.1, 0), Vector3(-1.6, 4.1, 0), 0.07, 0.07, 6)
 			pole.box(Vector3(-1.6, 3.85, 0), Vector3(0.34, 0.9, 0.34))
-			var mesh: = pole.commit(mat_dark)
+			var mesh: = pole.commit(mat_steel)
 			var mi: = MeshInstance3D.new()
 			mi.mesh = mesh
 			mi.position = pos

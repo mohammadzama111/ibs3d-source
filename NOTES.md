@@ -1,4 +1,31 @@
 
+## Street furniture is painted steel, not flat diffuse (B: PBR materials, step 1)
+
+`mat_steel` (#3f4348, metallic 0.80, roughness 0.40) now carries the traffic-signal poles, and
+`mat_lamp_pole` went from metallic 0.0 / roughness 0.7 to 0.55 / 0.45. A pole with albedo only is a
+grey stick at any distance; metallic + mid roughness is what lets it pick up the sky along its edge.
+Cost is zero: same material class, same batches. Measured on the street camera (0, 2.07, 44.4),
+IBS_NOTRAFFIC=1: LOW 966,133 prim / 479 dc / 795 objs and HIGH q2 2,141,260 / 695 / 1011, both
+identical to the build before it. Pixel diff against the previous build: 1,445 px, all inside the
+pole's bbox (y 240-362, x 436-843) - nothing else in the frame moved.
+
+## Step A (per-instance tint merge) is dropped - do not retry it as written
+
+The merge itself works (LOW dc 479 -> 469, HIGH 695 -> 658) but the street frame is never
+pixel-identical: window panes render white (68,756 px). Ruled out by A/B renders, each one still
+68,756 px: merge fully off (IBS_NOTINT=1, counts back to HEAD's 972,910/382), `no_tint` on
+`_win_mat` / `_win_dark_mat` / `_win_shutter_mat`, excluding code-built meshes from the merge,
+`fix_flat_winding`/`check_all_winding` off, and the 73 `.import` churn reverted. HEAD vs HEAD is
+0 px, so the measurement is clean and the difference is real. The remaining suspect is the
+`flush()` material duplicate (white albedo + `vertex_color_use_as_albedo`) that every non-white
+batch took; making `tinted` follow the key did not change the frame, so the cause is still unpinned.
+Saved attempts: `build/stepA_ib_flag.gd`, `build/stepA_world_flag.gd`, `build/stepA_wb_flag.gd`.
+The crash that looked like a merge bug was `world.gd:134` reading `.visible` on a null `win_batch`
+(the lookup compares `material_override == _win_mat`, and a merged batch carries another material).
+The `ARRAY_FORMAT_NORMAL` / "Invalid array format" flood is PRE-EXISTING on HEAD: `_ring_face()`
+builds a SurfaceTool whose first vertex has no normal, and `batch_static_props()` buckets contain a
+non-indexed mesh (`gen|216`). It is noise, it does not stop the build, and it is not ours to fix.
+
 ## Debug-only shader uniforms (remove before release)
 
 These exist so a look can be A/B'd in one build instead of by editing shader text at load
