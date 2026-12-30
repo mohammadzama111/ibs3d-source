@@ -4672,11 +4672,15 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 		var _pad: int = rng.randi_range(0, 5)
 	if OS.get_environment("IBS_AWNPROBE") != "":
 		print("AWN idx=", idx, " style=", style, " at ", pos, " foot=", foot, " side=", side)
-		# a concrete ledge over the shop instead of cloth: common on pucca shops, and it leaves the
-		# board readable because nothing hangs in front of it
-		_box_vc(st, pos + Vector3(0, 3.62, side * (foot * 0.5 + 0.42)), Vector3(foot * 0.74, 0.14, 0.9), Basis(), Color("#b3ac9c"))
-		_box_vc(st, pos + Vector3(0, 3.50, side * (foot * 0.5 + 0.80)), Vector3(foot * 0.74, 0.12, 0.1), Basis(), Color("#9a9384"))
-		return
+	if style == 2:
+		# the concrete ledge used to sit INSIDE the IBS_AWNPROBE print block, so it only ever drew
+		# when the probe was on, and style 2 silently fell through to a cloth awning otherwise.
+		# That is why no frame of the third style existed.
+			# a concrete ledge over the shop instead of cloth: common on pucca shops, and it leaves the
+			# board readable because nothing hangs in front of it
+			_box_vc(st, pos + Vector3(0, 3.62, side * (foot * 0.5 + 0.42)), Vector3(foot * 0.74, 0.14, 0.9), Basis(), Color("#b3ac9c"))
+			_box_vc(st, pos + Vector3(0, 3.50, side * (foot * 0.5 + 0.80)), Vector3(foot * 0.74, 0.12, 0.1), Basis(), Color("#9a9384"))
+			return
 	var cols: = [Color("#a86b5a"), Color("#4f7a86"), Color("#bfa268"), Color("#6f7f5c"), 
 		Color("#9c6b78"), Color("#8f8a7a")]
 	var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
