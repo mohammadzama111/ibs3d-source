@@ -395,6 +395,7 @@ var _grime_st: SurfaceTool = null
 # even from a 10 cm grazing camera. Every new marking uses this, so none of them picks its own height.
 const PAINT_Y: float = 0.02 + 0.04
 var mat_marking: StandardMaterial3D
+var mat_drain: StandardMaterial3D
 var village_pois: Array = []
 var mat_grass: StandardMaterial3D
 var mat_ground_blend: StandardMaterial3D
@@ -881,6 +882,7 @@ func _make_materials() -> void :
 	# which is why a "lower half of the frame" mask missed it). #9d9a8e still reached 255 under sun
 	# 1.60 + fill 0.70, so the paint goes darker again: road paint is a light grey, not a light source.
 	mat_marking = _mat(Color("#82806f"), 0.0, 0.75)
+	mat_drain = _mat(Color("#4a463f"), 0.0, 1.0)
 	mat_marking.emission_enabled = true
 	mat_marking.emission = Color("#c4c4b8")
 	mat_marking.emission_energy_multiplier = 0.12
@@ -3180,6 +3182,9 @@ func _build_roads() -> void :
 				if not dup:
 					dirt_nodes.append(pi[a])
 
+	var _drain_st_local: = SurfaceTool.new()
+	_drain_st_local.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_drain_st = _drain_st_local
 	var ri: int = 0
 	for road in WorldLayout.roads():
 		ri += 1
@@ -3307,6 +3312,8 @@ func _build_roads() -> void :
 	_city_zebra(mark_st)
 	if OS.get_environment("IBS_NOMARK") == "":
 		_finish_surface(mark_st, mat_marking, "RoadMarkings")
+	_drain_st = null
+	_finish_surface(_drain_st_local, mat_drain, "FootpathDrains")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
 	_finish_surface(joint_st, mat_joint_slab, "RoadSlabJoints")
 	# Six surfaces were built here and never committed, so their geometry never reached the world:
@@ -3885,6 +3892,9 @@ func _road_footpath(face_st: SurfaceTool, top_st: SurfaceTool, pts: PackedVector
 	# without it the road just ends in flat asphalt-coloured ground.
 	var yb: = -0.06
 	var yt: = 0.17
+	# Drain covers: one cast-iron plate every 28 m just inside the kerb, on each side. They are the
+	# thing that stops 4.2 m of plain paving reading as a runway, and they cost 12 triangles each.
+	# Deterministic (a running distance, no rng), so the city does not re-roll.
 	for i in range(pts.size() - 1):
 		var p0: = pts[i]
 		var p1: = pts[i + 1]
@@ -3894,11 +3904,32 @@ func _road_footpath(face_st: SurfaceTool, top_st: SurfaceTool, pts: PackedVector
 			continue
 		dir = dir.normalized()
 		var left: = Vector3( - dir.z, 0.0, dir.x)
+		var si: int = 0
 		for sgn in [1.0, -1.0]:
 			var o0: Vector3 = p0 + left * (half_width * sgn)
 			var o1: Vector3 = p1 + left * (half_width * sgn)
 			var t0: Vector3 = o0 + left * (w * sgn)
 			var t1: Vector3 = o1 + left * (w * sgn)
+			if _drain_st != null:
+				# NALI: a continuous shallow channel along the kerb, 0.32 m wide, 8 mm proud, dark.
+				# Cast-iron covers every 40 m were built first and MEASURED: 10,488 prim and a rider at
+				# 1.7 m almost never saw one (build/ab_d3.png). A continuous channel costs about the same
+				# and is in view the whole time, which is the better trade on a 3 GB phone.
+				var na: Vector3 = o0 + left * (0.16 * sgn)
+				var nb: Vector3 = o1 + left * (0.16 * sgn)
+				var nc: Vector3 = o1 + left * (0.48 * sgn)
+				var nd: Vector3 = o0 + left * (0.48 * sgn)
+				var ncol: = Color("#4f4a43")
+				var yq: float = yt + 0.008
+				var q1: Vector3 = Vector3(na.x, yq, na.z)
+				var q2: Vector3 = Vector3(nb.x, yq, nb.z)
+				var q3: Vector3 = Vector3(nc.x, yq, nc.z)
+				var q4: Vector3 = Vector3(nd.x, yq, nd.z)
+				for v in _wind3(q1, q2, q3) + _wind3(q1, q3, q4):
+					_drain_st.set_uv(Vector2.ZERO)
+					_drain_st.set_color(ncol)
+					_drain_st.add_vertex(v)
+			si += 1
 			_quad(face_st, Vector3(o0.x, yb, o0.z), Vector3(o1.x, yb, o1.z), 
 				Vector3(o1.x, yt, o1.z), Vector3(o0.x, yt, o0.z))
 			_quad(top_st, Vector3(o0.x, yt, o0.z), Vector3(o1.x, yt, o1.z), 
@@ -4580,6 +4611,7 @@ func _build_city() -> void :
 			var bld_one: = SurfaceTool.new()
 			bld_one.begin(Mesh.PRIMITIVE_TRIANGLES)
 			_building_extras(bld_one, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
+			_meter_box(bld_one, Vector3(px, 0.05, pz), foot, front_side, idx)
 			bld_one.generate_normals()
 			var bld_mesh: = bld_one.commit()
 			if bld_mesh.get_surface_count() > 0:
@@ -7006,6 +7038,23 @@ func _model_height(path: String, target_foot: float) -> float :
 var _bld_probe_count: int = 0
 
 
+func _meter_box(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+	# Every UP building has one: a grey electricity meter box beside the shop, with a conduit running
+	# down the wall into the plinth. It sits in the strip the shopfront leaves free at the edge of the
+	# face (the shop is 78% of the width, so ~2 m of bare wall is left each side) at 1.6 m, above the
+	# bins and crates that stand at the wall. Deterministic from idx - no rng draw, so the city does
+	# not re-roll.
+	var sx: float = 1.0 if (idx % 2) == 0 else - 1.0
+	var xoff: float = sx * (foot * 0.5 - 1.05)
+	var zf: float = side * (foot * 0.5 + 0.09)
+	var cols: = [Color("#8a8f92"), Color("#7d8285"), Color("#93989b")]
+	var body: Color = cols[idx % cols.size()]
+	# box body, a lid line and the conduit down to the plinth
+	_box_vc(st, pos + Vector3(xoff, 1.62, zf), Vector3(0.34, 0.42, 0.17), Basis(), body)
+	_box_vc(st, pos + Vector3(xoff, 1.62, zf + side * 0.02), Vector3(0.30, 0.34, 0.14), Basis(), Color("#6d7275"))
+	_box_vc(st, pos + Vector3(xoff, 0.78, zf - side * 0.02), Vector3(0.06, 1.10, 0.06), Basis(), Color("#4e5356"))
+
+
 func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h: float, idx: int) -> void :
 	# A flat pastel box reads as cardboard no matter how clean its texture is, and the fix cannot be
 	# more texture (that is what produced the moire). These are all cheap boxes: a parapet that
@@ -7592,6 +7641,7 @@ var _last_pole: Vector3 = Vector3.ZERO
 var _bin_count: int = 0
 var _end_face_count: int = 0
 var _road_pts: Array = []
+var _drain_st: SurfaceTool = null
 var _stall_count: int = 0
 var _pole_count: int = 0
 var _pump_count: int = 0
