@@ -235,8 +235,14 @@ void fragment() {
 	// hill reads backwards, so every surface at distance gets one haze
 	float hz_d = length(wpos - CAMERA_POSITION_WORLD);
 	float hz_t = pow(clamp((hz_d - 120.0) / 580.0, 0.0, 1.0), 1.4);
-	ALBEDO = mix(ALBEDO, vec3(0.624, 0.722, 0.804), hz_t);
-	EMISSION = vec3(0.624, 0.722, 0.804) * (hz_t * 0.55);
+	// Haze used to saturate at 1.0, so every face past ~700 m became ONE flat blue-grey: the far
+	// mountain read as a grey wall with no tone at all (the "grey wedge" in every village screenshot).
+	// Capping the mix keeps some rock colour, and a height term darkens the base and lightens the crest
+	// so the face has a gradient even when it is fully hazed.
+	float hgt_r = clamp((wpos.y - 4.0) / 60.0, 0.0, 1.0);
+	ALBEDO *= mix(0.74, 1.10, hgt_r);
+	ALBEDO = mix(ALBEDO, vec3(0.624, 0.722, 0.804), hz_t * 0.74);
+	EMISSION = vec3(0.624, 0.722, 0.804) * (hz_t * 0.40) * mix(0.74, 1.12, hgt_r);
 }
 """
 
@@ -292,8 +298,13 @@ void fragment() {
 	// colour then got multiplied by sun 1.60 + ambient and clipped. Haze is not a surface colour, it
 	// is light scattered in front of the surface, so it must not be lit at all: fade the albedo out
 	// and put the haze in unlit emission instead.
-	ALBEDO *= (1.0 - t);
-	EMISSION = haze_color * (t * haze_emit);
+	// Fully hazed used to mean fully FLAT: albedo went to zero and the surface became one uniform haze
+	// colour, which is why the far mountain read as a grey wall with no tone (the "wedge" in every
+	// village screenshot). Keep a little albedo, and grade the haze by height so the base sits darker
+	// than the crest - a hazy hill still has a shape.
+	float hgt_t = clamp((vwpos.y - 4.0) / 60.0, 0.0, 1.0);
+	ALBEDO *= (1.0 - t * 0.60);
+	EMISSION = haze_color * (t * haze_emit) * mix(0.72, 1.12, hgt_t);
 }
 """
 
