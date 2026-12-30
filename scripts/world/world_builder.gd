@@ -9153,37 +9153,101 @@ func _prism_vc(st: SurfaceTool, c: Vector3, r: float, h: float, yaw: float, col:
 
 
 func _median_hedge() -> void :
-	# A 24 m highway has a median, and an Indian median is a jhaadi strip, not a painted line.
-	# Each clump is THREE offset boxes at different yaws and heights, not one: a single box reads as
-	# a green peanut - smooth silhouette, one tone, no leaves. Three facets give it an angular edge,
-	# a darker base and a lighter top, and the clumps are short with wide gaps so they read as
-	# separate bushes instead of a wall.
+	# A 24 m highway has a median, and an Indian median is a jhaadi strip with real trees standing
+	# out of it. The first version was one prism plus two cones per clump and from the saddle it read
+	# as pale paper pyramids: a cone has a clean pointed silhouette, which no tree has, and the
+	# colours were handed to the vertex array as sRGB values, which a vertex colour is not.
+	# So now: low clumps of two rounded blobs, and every 14-22 m a real tree - a prism trunk you can
+	# see, under a crown of three rounded lumps at different heights, wider at the bottom than the
+	# top, every facet its own colour so each one catches the light on its own.
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng2: = RandomNumberGenerator.new()
 	rng2.seed = 7717
 	var z: float = 470.0
+	var next_tree: float = 470.0 + rng2.randf_range(5.0, 12.0)
 	while z < 1400.0:
-		var run: = rng2.randf_range(1.4, 2.6)
-		var tall: = rng2.randf_range(0.55, 1.15)
-		var base: = Color(0.175, 0.215, 0.130).lerp(Color(0.245, 0.285, 0.160), rng2.randf())
-		var c0: = Vector3(rng2.randf_range( - 0.15, 0.15), 0.02, z + run * 0.5)
-		# short prism body, then two cones at different heights and yaws: pointed silhouette, no
-		# flat top, and still only ~30 triangles a clump
-		_prism_vc(st, c0, rng2.randf_range(0.45, 0.60), tall * rng2.randf_range(0.30, 0.42), 
-			rng2.randf_range(0.0, TAU), base)
-		_cone_vc(st, c0, rng2.randf_range(0.44, 0.58), tall * rng2.randf_range(0.75, 1.0), 
-			rng2.randf_range(0.0, TAU), base)
-		_cone_vc(st, c0 + Vector3(rng2.randf_range( - 0.30, 0.30), tall * 0.35, rng2.randf_range( - 0.35, 0.35)), 
-			rng2.randf_range(0.26, 0.38), tall * rng2.randf_range(0.55, 0.85), rng2.randf_range(0.0, TAU), 
-			base.darkened(0.08))
-		z += run + rng2.randf_range(2.0, 4.2)
+		var run: = rng2.randf_range(1.6, 2.8)
+		var tall: = rng2.randf_range(0.50, 0.95)
+		var base: Color = Color("#4a7a36").srgb_to_linear().lerp(Color("#5d8c42").srgb_to_linear(), rng2.randf())
+		var c0: = Vector3(rng2.randf_range( - 0.15, 0.15), 0.03, z + run * 0.5)
+		# two rounded blobs, not boxes: a box keeps four hard corners whatever you do to its yaw,
+		# and a bush has none
+		var bw: float = rng2.randf_range(0.34, 0.52)
+		var bh: float = tall * rng2.randf_range(0.90, 1.30)
+		_crown_blob(st, c0 + Vector3(0, bh * 0.34, 0), bw, bh, base, rng2, 6, 3, 0.55)
+		_crown_blob(st, c0 + Vector3(rng2.randf_range( - 0.28, 0.28), bh * 0.30, rng2.randf_range( - run * 0.30, run * 0.30)), 
+			bw * rng2.randf_range(0.60, 0.85), bh * rng2.randf_range(0.60, 0.90), base.darkened(0.10), rng2, 5, 2, 0.50)
+		z += run + rng2.randf_range(1.6, 3.4)
+		if z > next_tree:
+			_median_tree(st, Vector3(rng2.randf_range( - 0.22, 0.22), 0.03, z), rng2.randf_range(3.6, 5.2), rng2)
+			next_tree = z + rng2.randf_range(14.0, 22.0)
 	# a kerbed soil strip under the hedge, so the clumps do not float on asphalt
 	var kerb: = SurfaceTool.new()
 	kerb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_ribbon(kerb, PackedVector3Array([Vector3(0, 0.03, 450), Vector3(0, 0.03, 1400)]), 0.75, 0.012)
 	_finish_surface(kerb, mat_dirt, "HighwayMedian")
 	_finish_surface(st, mat_vc, "HighwayHedge")
+
+
+func _median_tree(st: SurfaceTool, base: Vector3, h: float, rng2: RandomNumberGenerator) -> void :
+	# A median tree from the saddle: a trunk you can see under the crown, and a crown that is a
+	# ball of three lumps, not a ball. The main lump is wider at the bottom than the top and carries
+	# two smaller ones at different heights, one high on one side and one low on the other, which is
+	# what stops the outline reading as a lollipop. 56 triangles a tree.
+	var trunk_h: float = h * rng2.randf_range(0.30, 0.38)
+	var tr: float = rng2.randf_range(0.11, 0.15)
+	_prism_vc(st, base, tr, trunk_h, rng2.randf_range(0.0, TAU), Color("#6b5a44").srgb_to_linear())
+	var leaf: Color = Color("#4b7a38").srgb_to_linear().lerp(Color("#639347").srgb_to_linear(), rng2.randf())
+	var cr: float = h * rng2.randf_range(0.20, 0.26)
+	var cy: float = trunk_h + cr * rng2.randf_range(0.70, 0.95)
+	var b0: = Vector3(base.x, cy, base.z)
+	_crown_blob(st, b0, cr, cr * 1.7 * rng2.randf_range(0.95, 1.15), leaf, rng2, 7, 4, 0.55)
+	_crown_blob(st, b0 + Vector3(rng2.randf_range( - 0.50, 0.50) * cr, cr * 0.55, rng2.randf_range( - 0.50, 0.50) * cr), 
+		cr * 0.62, cr * 1.10, leaf.lightened(0.10), rng2, 5, 2, 0.50)
+	_crown_blob(st, b0 + Vector3(rng2.randf_range( - 0.60, 0.60) * cr, - cr * 0.45, rng2.randf_range( - 0.60, 0.60) * cr), 
+		cr * 0.55, cr * 0.95, leaf.darkened(0.12), rng2, 5, 2, 0.50)
+
+
+func _crown_blob(st: SurfaceTool, c: Vector3, r: float, h: float, col: Color, rng2: RandomNumberGenerator, 
+	seg: int = 6, rings: int = 3, taper: float = 0.45) -> void :
+	# A crown is a ball that is wider at the bottom than the top, and no ball built from boxes ever
+	# reads as one. Six segments by three rings, every vertex pushed in or out by up to 12%, one
+	# colour per triangle so each facet catches the light on its own: that is what a leaf mass looks
+	# like at 20 m, and the main lump is 24 triangles.
+	var grid: = []
+	for i in range(rings + 1):
+		var v: float = float(i) / float(rings)
+		var phi: float = PI * v
+		var row: = []
+		for j in range(seg):
+			var th: float = TAU * float(j) / float(seg)
+			# egg, not cone: widest at the middle, narrower at the top than the bottom. A straight
+			# taper from wide bottom to narrow top reads as a diamond once the trunk goes into it.
+			var prof: float = (taper + (1.0 - taper) * sin(PI * v)) * (0.92 + 0.16 * v)
+			var rr: float = r * prof * rng2.randf_range(0.92, 1.08)
+			row.append(c + Vector3(sin(phi) * cos(th) * rr, cos(phi) * h * 0.5 * rng2.randf_range(0.94, 1.06), 
+				sin(phi) * sin(th) * rr))
+		grid.append(row)
+	for i in range(rings):
+		for j in range(seg):
+			var j2: int = (j + 1) % seg
+			var a: Vector3 = grid[i][j]
+			var b: Vector3 = grid[i][j2]
+			var cc: Vector3 = grid[i + 1][j2]
+			var dd: Vector3 = grid[i + 1][j]
+			var tone: Color = col.lightened(0.12) if i == 0 else (col.darkened(0.14) if i == rings - 1 else col)
+			if i > 0:
+				for vv in [a, b, cc]:
+					st.set_uv(Vector2.ZERO)
+					st.set_color(tone)
+					st.add_vertex(vv)
+			if i < rings - 1:
+				for vv in [a, cc, dd]:
+					st.set_uv(Vector2.ZERO)
+					st.set_color(tone)
+					st.add_vertex(vv)
+	_emit_tris += seg * (2 * rings - 2)
 
 
 func _km_stone_big(pos: Vector3, yaw: float, label: String) -> void :

@@ -215,3 +215,27 @@ Pixel diff against the NOPATCH frame: 18,849 pixels at the junction camera (1.7 
 
 First attempt was blotches only, one per ~15 m: it changed **310 of 921,600 pixels** at the street
 camera, which is what sent the work to strips.
+
+## Highway median: trees, not cones (R184)
+
+The median hedge was one prism plus two cones per clump. From the saddle it read as pale paper
+pyramids, for two reasons that had nothing to do with each other:
+
+1. A cone has a clean pointed silhouette, and no tree has one.
+2. The colours were sRGB values written straight into vertex colours. A vertex colour is linear, so
+   linear 0.175 displays as sRGB 0.46 - the "dark olive" came out pale sage. Every colour in this
+   pass now goes through `srgb_to_linear()`.
+
+Now: bush clumps are two rounded blobs (24 + 10 tri), and every 14-22 m a tree - a six-sided prism
+trunk (18 tri, #6b5a44, 0.22-0.30 m thick, 1.1-2.0 m) under a crown of three rounded lumps: the
+main one 7 segments x 4 rings with an egg profile (widest at the middle, 0.55r at the top, 0.63r at
+the bottom, radius jittered 8%, one colour per triangle) plus two smaller blobs at different
+heights and sides. 80 triangles a tree.
+
+Measured (LOW q0, IBS_NOTRAFFIC=1): highway camera `IBS_CAM="-3.92,1.32,636.6,0,0.9,650"`
+322,835 -> 327,571 prim, dc 156 and objs 472 unchanged (+4,736 prim). Street camera unchanged at
+966,133 / 479 / 795: the median is 400+ m away and culled from there.
+
+Frames: `IBS_CAMAT="0,0.9,650,-0.28,0.03,-0.96,14"` and `IBS_CAMAT="0,1.2,660,-0.18,0.02,-0.98,26"`.
+
+GOTCHA: `_blob()` was already taken by the ground-patch fan; the crown helper is `_crown_blob()`.
