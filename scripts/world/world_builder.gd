@@ -7936,6 +7936,34 @@ func _ridge_col(x: float, z: float, h: float) -> Color :
 	return Color(0.80 * shade, 1.0 * shade, 0.74 * shade)
 
 
+func _wire_quad(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) -> void :
+	# A wire segment is a 5.5 cm box: 12 triangles, and from the street you can only ever see two of
+	# its four faces. Two crossed quads carry the same silhouette (vertical for the side view,
+	# horizontal for looking up from the road) and are emitted with both windings so a wire never
+	# vanishes edge-on. 8 triangles instead of 12, same width, same sag.
+	var u: Vector3 = basis * Vector3(0, 0, size.z * 0.5)
+	var vy: Vector3 = basis * Vector3(0, size.y * 0.5, 0)
+	var vx: Vector3 = basis * Vector3(size.x * 0.5, 0, 0)
+	var a: Vector3 = centre - u
+	var b: Vector3 = centre + u
+	for q in [[a - vy, b - vy, b + vy, a + vy], [a - vx, b - vx, b + vx, a + vx]]:
+		for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]], [q[0], q[2], q[1]], [q[0], q[3], q[2]]]:
+			for v in tri:
+				st.add_vertex(v)
+
+
+func _wire_st(tiles: Dictionary, p: Vector3) -> SurfaceTool :
+	# Wires are one mesh for the whole city, so its AABB is the city and it is never culled: measured
+	# 73,248 drawn prims at the street camera, 7.4% of the frame. Chunked per 110 m tile the far ones
+	# fall out of the frustum and the cost drops without changing a single wire.
+	var key: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
+	if not tiles.has(key):
+		var s: = SurfaceTool.new()
+		s.begin(Mesh.PRIMITIVE_TRIANGLES)
+		tiles[key] = s
+	return tiles[key]
+
+
 func _city_wires() -> void :
 	if OS.get_environment("IBS_NOWIRES") == "1":
 		return
@@ -7951,6 +7979,8 @@ func _city_wires() -> void :
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wt: = SurfaceTool.new()
 	wt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wt_tiles: Dictionary = {}
+	var pole_tiles: Dictionary = {}
 	var pole_n: int = 0
 	# The parent's note on the frames: the wires read as "gandi", not as a street. Every span carried
 	# two cables, one hanging 0.42 m under the other, so each pole pair drew eight boxes and the sky
@@ -7978,8 +8008,11 @@ func _city_wires() -> void :
 				var lf: = Vector3( - d.z, 0, d.x)
 				var bx: = p0 + lf * (7.6 * side)
 				var by: float = p0.y
-				_box_mesh(st, Vector3(bx.x, by + 4.3, bx.z), Vector3(0.34, 8.6, 0.34), Basis.IDENTITY)
-				_box_mesh(st, Vector3(bx.x, by + 7.9, bx.z), Vector3(1.8, 0.14, 0.14), Basis.IDENTITY)
+				var st_use: SurfaceTool = st
+				if OS.get_environment("IBS_WIREOLD1") != "1":
+					st_use = _wire_st(pole_tiles, Vector3(bx.x, by, bx.z))
+				_box_mesh(st_use, Vector3(bx.x, by + 4.3, bx.z), Vector3(0.34, 8.6, 0.34), Basis.IDENTITY)
+				_box_mesh(st_use, Vector3(bx.x, by + 7.9, bx.z), Vector3(1.8, 0.14, 0.14), Basis.IDENTITY)
 				pole_n += 1
 				var top: = Vector3(bx.x, by + 7.9, bx.z)
 				# A span longer than 36 m means the road jumped (a bend sampled away, or a gap between
@@ -8002,28 +8035,62 @@ func _city_wires() -> void :
 							continue
 						var yaw: = atan2(seg.x, seg.z)
 						var basis: = Basis(Vector3.UP, yaw)
-						_box_mesh(wt, mid, Vector3(0.055, 0.055, ln), basis)
-						if two:
-							_box_mesh(wt, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
+						var wt_use: SurfaceTool = wt
+						if OS.get_environment("IBS_WIREOLD1") != "1":
+							wt_use = _wire_st(wt_tiles, mid)
+						if OS.get_environment("IBS_WIREOLD1") != "1":
+							_wire_quad(wt_use, mid, Vector3(0.055, 0.055, ln), basis)
+							if two:
+								_wire_quad(wt_use, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
+						else:
+							_box_mesh(wt_use, mid, Vector3(0.055, 0.055, ln), basis)
+							if two:
+								_box_mesh(wt_use, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
 				prev = top
 				have_prev = true
 	if pole_n == 0:
 		return
-	st.generate_normals()
-	var pm: = st.commit()
-	pm.surface_set_material(0, pole_mat)
-	var pmi: = MeshInstance3D.new()
-	pmi.name = "CityPoles"
-	pmi.mesh = pm
-	root.add_child(pmi)
-	wt.generate_normals()
-	var wm: = wt.commit()
-	wm.surface_set_material(0, wire_mat)
-	var wmi: = MeshInstance3D.new()
-	wmi.name = "CityWires"
-	wmi.mesh = wm
-	root.add_child(wmi)
-	print("CITY_WIRES poles=", pole_n, " aabb=", pm.get_aabb())
+	if OS.get_environment("IBS_WIREOLD1") != "1":
+		for pkey in pole_tiles.keys():
+			var pst: SurfaceTool = pole_tiles[pkey]
+			pst.generate_normals()
+			var pm2: = pst.commit()
+			if pm2.get_surface_count() == 0:
+				continue
+			pm2.surface_set_material(0, pole_mat)
+			var pmi2: = MeshInstance3D.new()
+			pmi2.name = "CityPoles_%d_%d" % [pkey.x, pkey.y]
+			pmi2.mesh = pm2
+			root.add_child(pmi2)
+	else:
+		st.generate_normals()
+		var pm: = st.commit()
+		pm.surface_set_material(0, pole_mat)
+		var pmi: = MeshInstance3D.new()
+		pmi.name = "CityPoles"
+		pmi.mesh = pm
+		root.add_child(pmi)
+	if OS.get_environment("IBS_WIREOLD1") != "1":
+		for key2 in wt_tiles.keys():
+			var wst: SurfaceTool = wt_tiles[key2]
+			wst.generate_normals()
+			var wm2: = wst.commit()
+			if wm2.get_surface_count() == 0:
+				continue
+			wm2.surface_set_material(0, wire_mat)
+			var wmi2: = MeshInstance3D.new()
+			wmi2.name = "CityWires_%d_%d" % [key2.x, key2.y]
+			wmi2.mesh = wm2
+			root.add_child(wmi2)
+	else:
+		wt.generate_normals()
+		var wm: = wt.commit()
+		wm.surface_set_material(0, wire_mat)
+		var wmi: = MeshInstance3D.new()
+		wmi.name = "CityWires"
+		wmi.mesh = wm
+		root.add_child(wmi)
+	print("CITY_WIRES poles=", pole_n, " chunked=", OS.get_environment("IBS_WIREOLD1") != "1")
 
 
 func _village_power() -> void :
