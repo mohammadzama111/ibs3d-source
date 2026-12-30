@@ -1387,6 +1387,12 @@ func set_night_facades(on: bool) -> void :
 	# same reason as the window quads: an unshaded pool disc ignores lighting, so in daylight it
 	# reads as a pale painted circle on the tarmac. Night only.
 	for pool in lamp_pools:
+		# lamp_pools can hold nodes the world already freed (the pool is rebuilt when the light budget
+		# changes). Writing .visible on one threw "previously freed" EVERY night, which killed the rest
+		# of this function - so the lamp heads, the lenses and the hoarding glow below never switched on
+		# and the city had no night lights at all.
+		if not is_instance_valid(pool):
+			continue
 		pool.visible = on and not pools_off
 	# the head itself: dark housing by day, the bulb lit at night. One material for every head, so
 	# this is one line rather than a per-lamp pass.

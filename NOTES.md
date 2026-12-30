@@ -1,4 +1,20 @@
 
+## The night pass was dying on a freed node (step C, part 1)
+
+`set_night_facades()` wrote `pool.visible` on every node in `lamp_pools`, and that array can hold nodes
+the world already freed when the light budget is rebuilt. The write threw "Invalid assignment ... on a
+base object of type 'previously freed'" EVERY night, which aborted the rest of the function: lamp head
+emission, lamp lens emission and the hoarding glow below it never switched on. So the city had no night
+lights at all - measured on the 21:00 street frame, a night pass that now completes adds 25,400 drawn
+primitives (lamp pools) and 6,390 changed pixels. Guarded with `is_instance_valid`; the day frame at
+13:00 is 0 px different and LOW stays 966,133 prim / 479 dc / 795 objs.
+
+Still open from C: the window panes do not glow at night even with `_win_mat.emission_enabled = true` and
+energy 3.2 on the exact material the batch draws with (probe: same instance id, em=true, use_colors=false,
+15,070 instances, visible). A material swap to a pre-built night twin did not light them either, and the
+cached `win_batch` can be a freed node by then, so the batch has to be re-found by material identity.
+That is the next C step - do not report windows as lit until a night frame shows them lit.
+
 ## Street furniture is painted steel, not flat diffuse (B: PBR materials, step 1)
 
 `mat_steel` (#3f4348, metallic 0.80, roughness 0.40) now carries the traffic-signal poles, and
