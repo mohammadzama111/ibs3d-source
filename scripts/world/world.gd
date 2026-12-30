@@ -339,8 +339,13 @@ func _spawn_traffic() -> void :
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
+	# IBS_NOTRAFFIC=1 spawns the manager with zero vehicles and zero pedestrians instead of skipping it,
+	# so nothing downstream meets a null traffic. bikeshot and the street camera place their vehicles
+	# from a random seed, so two runs of the SAME build differ where traffic sits (measured: 821 px) and
+	# an A/B on them proves nothing. With this set, a before/after frame differs only by the change.
+	var _nt: = OS.get_environment("IBS_NOTRAFFIC") == "1"
 	traffic.setup(builder.circuits, builder.signals, bike, 
-		int(quality.get("traffic", 16)), int(quality.get("peds", 20)))
+		0 if _nt else int(quality.get("traffic", 16)), 0 if _nt else int(quality.get("peds", 20)))
 
 
 func _spawn_coins() -> void :

@@ -1166,6 +1166,16 @@ func _glass() -> StandardMaterial3D:
 	return m
 
 
+func _paint_rough() -> float:
+	var e: = OS.get_environment("IBS_PAINT_ROUGH")
+	return float(e) if e != "" else 0.20
+
+
+func _paint_spec() -> float:
+	var e: = OS.get_environment("IBS_PAINT_SPEC")
+	return float(e) if e != "" else 0.72
+
+
 func _make_paint(color: Color) -> StandardMaterial3D:
 	# Step B: the bike is the hero of the frame, so it gets the same physically-shaped paint as the
 	# traffic cars - a dielectric clear coat (metallic near zero keeps the colour, low roughness and a
@@ -1173,8 +1183,11 @@ func _make_paint(color: Color) -> StandardMaterial3D:
 	var m: = StandardMaterial3D.new()
 	m.albedo_color = color
 	m.metallic = 0.12
-	m.roughness = 0.20
-	m.metallic_specular = 0.72
+	# IBS_PAINT_ROUGH / IBS_PAINT_SPEC exist so one build can render the shipped paint and a tuned one
+	# in the same command, on a traffic-free frame (IBS_NOTRAFFIC=1). Without that the two frames differ
+	# by the traffic that happened to spawn and an A/B proves nothing.
+	m.roughness = _paint_rough()
+	m.metallic_specular = _paint_spec()
 	m.rim_enabled = true
 	m.rim = 0.20
 	m.rim_tint = 0.55
@@ -1189,11 +1202,11 @@ func set_paint(color: Color) -> void :
 			# the garage repaint used to reset the finish to a different metallic/roughness, so a
 			# recoloured bike stopped matching the paint it was built with
 			m.metallic = 0.12
-			m.roughness = 0.20
+			m.roughness = _paint_rough()
 			# 0.72, the same lift _make_paint() gives the paint. This line used to set 0.72 and then
 			# overwrite it with 0.5 on the next line, so every recoloured bike silently lost the
 			# specular lift the finish was designed with (found 30 Dec while starting Step B).
-			m.metallic_specular = 0.72
+			m.metallic_specular = _paint_spec()
 
 
 func set_lights(on: bool) -> void :

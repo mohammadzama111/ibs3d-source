@@ -877,6 +877,7 @@ func _make_materials() -> void :
 	for m in [mat_lane_dirt, mat_lane_dirt2, mat_lane_mid, mat_lane_edge]:
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_rock = _mat(Color("#6f6657"), 0.0, 0.9)
+
 	# water has to read as water from a distance: a teal that is clearly not the brown-green
 	# ground, low roughness so it catches the sky, and a fine noise normal for ripple shading.
 	mat_water = _mat(Color("#1c4a55"), 0.3, 0.08)
