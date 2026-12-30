@@ -5036,8 +5036,9 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 				# rim = a RING, not a plate: a light disc, then a darker disc inside it, so only the
 				# outer 2.5 cm stays light. The first version was one light disc of r=0.252 and it
 				# covered the spokes completely - the wheel read as a grey dinner plate.
-				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face), 0.252, 0.010, wseg, whb, Color("#9aa0a8"))
-				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.006), 0.226, 0.008, wseg, whb, Color("#202124"))
+				# the inner dark disc is gone: the tyre's own cap is already black behind the spokes,
+				# so it was 64 triangles per face drawing nothing new.
+				_ring_face(st, co + yb * Vector3(wx, 0.31, face), yb, 0.226, 0.252, wseg, signf(face), Color("#9aa0a8"))
 				var spz: float = face + signf(face) * 0.012
 				for sp in range(wspokes):
 					var ang: float = TAU * float(sp) / float(wspokes)
@@ -6682,6 +6683,26 @@ func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b:
 		for v in [centre + up, p1 + up, p0 + up, centre + dn, p0 + dn, p1 + dn]:
 			st.set_uv(Vector2.ZERO)
 			st.set_color(col.darkened(0.18))
+			st.add_vertex(v)
+
+
+func _ring_face(st: SurfaceTool, centre: Vector3, basis: Basis, r_in: float, r_out: float, segs: int, facing: float, col: Color) -> void :
+	# A wheel rim is a ring, and a ring built from two discs costs 4x the triangles for the same
+	# pixels. 16 flat quads (2 tris each) give the light band between the dark tyre and the dark
+	# interior. Single-sided: winding is set per face so the ring is a front face on both sides.
+	var nrm: Vector3 = basis * Vector3(0, 0, facing)
+	for i in range(segs):
+		var a0: = TAU * float(i) / float(segs)
+		var a1: = TAU * float(i + 1) / float(segs)
+		var ia: Vector3 = centre + basis * Vector3(cos(a0) * r_in, sin(a0) * r_in, 0)
+		var ib: Vector3 = centre + basis * Vector3(cos(a1) * r_in, sin(a1) * r_in, 0)
+		var oa: Vector3 = centre + basis * Vector3(cos(a0) * r_out, sin(a0) * r_out, 0)
+		var ob: Vector3 = centre + basis * Vector3(cos(a1) * r_out, sin(a1) * r_out, 0)
+		var tris: Array = [ia, ib, ob, ia, ob, oa] if facing > 0.0 else [ia, oa, ob, ia, ob, ib]
+		for v in tris:
+			st.set_normal(nrm)
+			st.set_uv(Vector2.ZERO)
+			st.set_color(col)
 			st.add_vertex(v)
 
 
