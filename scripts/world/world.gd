@@ -173,6 +173,7 @@ func _build_world() -> void :
 	_spawn_traffic()
 	_spawn_coins()
 	_spawn_systems()
+	_spawn_fx()
 	await _step("Ready", 1.0)
 	if _loading:
 		_loading.queue_free()
@@ -374,6 +375,117 @@ func _spawn_coins() -> void :
 		coins.append(mi)
 
 
+var _dust: CPUParticles3D = null
+var _exhaust: CPUParticles3D = null
+var _exhaust_t: float = 0.0
+
+
+func _fx_soft_tex() -> ImageTexture:
+	# A hard quad reads as a cardboard square. A 32 px radial falloff makes the same quad read as a
+	# puff; it is one tiny texture shared by every particle effect.
+	var n: = 32
+	var img: = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c: = (float(n) - 1.0) * 0.5
+	for y in range(n):
+		for x in range(n):
+			var d: = Vector2(float(x) - c, float(y) - c).length() / c
+			var a: = clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	return ImageTexture.create_from_image(img)
+
+
+func _fx_material() -> StandardMaterial3D:
+	var m: = StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_color = Color(1, 1, 1, 1)
+	m.albedo_texture = _fx_soft_tex()
+	return m
+
+
+func _spawn_fx() -> void:
+	# Step E, effect 1: dust off the rear wheel on a dirt shoulder. CPU particles, because the
+	# compatibility renderer on a 3 GB phone is the target and 24 particles cost nothing there.
+	if bike == null:
+		return
+	var q: = QuadMesh.new()
+	q.size = Vector2(0.9, 0.9)
+	q.material = _fx_material()
+	_dust = CPUParticles3D.new()
+	_dust.name = "DustWake"
+	_dust.mesh = q
+	_dust.amount = 40
+	_dust.lifetime = 1.1
+	_dust.preprocess = 1.0
+	_dust.local_coords = false
+	_dust.emitting = false
+	_dust.direction = Vector3(0, 0.35, 1)
+	_dust.spread = 22.0
+	_dust.initial_velocity_min = 1.0
+	_dust.initial_velocity_max = 2.4
+	_dust.gravity = Vector3(0, 0.5, 0)
+	_dust.scale_amount_min = 0.4
+	_dust.scale_amount_max = 1.0
+	_dust.color = Color(0.68, 0.60, 0.47, 0.34)
+	_dust.position = Vector3(0, 0.34, 1.05)
+	bike.add_child(_dust)
+	# effect 2: a small exhaust puff at idle
+	var q2: = QuadMesh.new()
+	q2.size = Vector2(0.42, 0.42)
+	q2.material = _fx_material()
+	_exhaust = CPUParticles3D.new()
+	_exhaust.name = "ExhaustPuff"
+	_exhaust.mesh = q2
+	_exhaust.amount = 10
+	_exhaust.lifetime = 0.6
+	_exhaust.one_shot = true
+	_exhaust.explosiveness = 0.7
+	_exhaust.local_coords = false
+	_exhaust.emitting = false
+	_exhaust.direction = Vector3(0, 0.5, 0.6)
+	_exhaust.spread = 20.0
+	_exhaust.initial_velocity_min = 0.3
+	_exhaust.initial_velocity_max = 0.8
+	_exhaust.gravity = Vector3(0, 0.35, 0)
+	_exhaust.scale_amount_min = 0.4
+	_exhaust.scale_amount_max = 1.0
+	_exhaust.color = Color(0.62, 0.62, 0.60, 0.30)
+	_exhaust.position = Vector3(0, 0.30, 0.55)
+	bike.add_child(_exhaust)
+
+
+func _update_fx(delta: float) -> void:
+	if _dust == null or bike == null:
+		return
+	var fx: bool = bool(GameState.get_setting("effects"))
+	if OS.has_environment("IBS_FXFORCE"):
+		# proof hook for the live capture tool: emit regardless of surface and speed
+		_dust.emitting = true
+		return
+	if OS.has_environment("IBS_FXSHOW"):
+		# still-frame proof hook: the world is frozen in abstill, so the wake cannot be produced by
+		# riding. This forces the emitter on with its preprocess already warm.
+		_dust.emitting = true
+		if _exhaust != null:
+			_exhaust.emitting = true
+		return
+	# 1.6 m/s, not 3: at walking pace the player still has to see the feature is there.
+	_dust.emitting = fx and bike.surface == "dirt" and bike.speed_mps > 1.6
+	if _exhaust != null:
+		if not fx:
+			_exhaust.emitting = false
+		elif bike.speed_mps < 1.0:
+			_exhaust_t -= delta
+			if _exhaust_t <= 0.0:
+				_exhaust_t = 2.0
+				_exhaust.restart()
+		else:
+			_exhaust_t = 0.0
+
+
 func _spawn_systems() -> void :
 	missions = MissionManager.new()
 	missions.name = "Missions"
@@ -410,6 +522,7 @@ func _spawn_systems() -> void :
 
 
 func _process(delta: float) -> void :
+	_update_fx(delta)
 	if bike == null:
 		return
 	_update_street_lights(delta)

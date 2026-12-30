@@ -41,6 +41,7 @@ const DEFAULT_SETTINGS: = {
 	"camera_mode": 0, 
 	"steer_mode": 0, 
 	"show_fps": false, 
+	"effects": true, 
 }
 
 var profile: Dictionary = {}

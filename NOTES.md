@@ -1,4 +1,23 @@
 
+## Live particle capture exists now (step E, effect 1: dust)
+
+`scenes/fxshot.tscn` + `scripts/tools/fxshot.gd` run the world WITHOUT freezing it (abstill sets
+time_scale 0, and a frozen world never advances a particle - that is why the still path showed 7 px of a
+24-particle emitter). The tool holds a fixed speed, a fixed camera behind the bike, and saves a PNG after
+a fixed frame count: `godot --path . scenes/fxshot.tscn -- <tag> <frames> <speed>`, output
+`build/fx_<tag>.png`. Use it for every future effect (sparks, water, fire) instead of building a new path.
+
+Dust: one CPUParticles3D on the bike, 40 particles, lifetime 1.1 s, soft 32 px radial texture (a hard quad
+reads as a cardboard square - the first attempt covered half the frame with beige squares), colour
+(0.68,0.60,0.47,0.34), emitted at the rear wheel, gated on `bike.surface == "dirt"` and
+`bike.speed_mps > 1.6` (the parent asked for 1.6-2, not 3: at walking pace the feature must still show).
+Exhaust puff: 10 particles every 2 s at idle. Both behind the Settings "Effects" toggle (default on,
+`effects: true` in GameState), so a hot or slow phone can switch them off in one tap.
+
+Measured with the live capture, 70 frames at 8 m/s: dust frame differs from the no-dust frame by 13,161 px
+(max 26). At rest the emitters cost nothing: LOW 846,567 prim / 499 dc, HIGH 1,727,738 / 740 (before this
+work: 846,565 / 499 and 1,727,732 / 740).
+
 ## Step D, part 3: a dark roof deck per building (parent picked this over a shader term)
 
 A kit building is ONE mesh, so its roof top face takes the plaster facade and glares white from above.

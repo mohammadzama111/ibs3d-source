@@ -61,6 +61,14 @@ func _ready() -> void :
 		changed.emit())
 	add_child(cam)
 
+	var fx: = CheckButton.new()
+	fx.text = "Effects"
+	fx.button_pressed = bool(GameState.get_setting("effects"))
+	fx.toggled.connect( func(on: bool):
+		GameState.set_setting("effects", on)
+		GameState.save_all())
+	add_child(fx)
+
 	var fps: = CheckButton.new()
 	fps.text = "Show FPS"
 	fps.button_pressed = bool(GameState.get_setting("show_fps"))

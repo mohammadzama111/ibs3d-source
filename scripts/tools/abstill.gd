@@ -21,6 +21,10 @@ func _ready() -> void :
 	# freeze BEFORE the world exists: no physics tick ever runs, so the bike, traffic, pedestrians
 	# and clouds are all at their build-time pose and the camera is at its spawn transform.
 	Engine.time_scale = 0.0
+	# particles need time to advance: a frozen world cannot show a dust wake. Only the still-proof hook
+	# unfreezes, and it is opt-in through the same env var the emitter uses.
+	if OS.has_environment("IBS_FXSHOW"):
+		Engine.time_scale = 1.0
 	GameState.set_setting("quality", q)
 	var world: Node = load("res://scenes/world.tscn").instantiate()
 	add_child(world)
