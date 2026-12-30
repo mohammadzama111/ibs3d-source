@@ -4654,7 +4654,21 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 	# from the building index, so a building keeps its awning between runs.
 	#   0 striped canvas (as before)  1 plain tin sheet on a frame  2 no awning, a concrete chhajja
 	var style: int = 0 if OS.get_environment("IBS_AWNOLD") == "1" else idx % 2
+	# IBS_AWN3=1 switches on the concrete-chhajja third style. It is READY but not yet shipped: no
+	# frame of it has been looked at yet, and nothing goes live unrendered.
+	if OS.get_environment("IBS_AWN3") == "1":
+		style = idx % 3
+	# THE +9.9% MYSTERY, SOLVED. The concrete chhajja once measured 961,033 -> 1,057,380 drawn and was
+	# blamed on the chhajja itself. It was not the chhajja. This function draws one random colour from
+	# the SHARED city rng, and the style-2 branch returned BEFORE that draw, so every building after a
+	# chhajja skipped one draw and the whole city re-rolled - window kinds, shop kinds, tree counts -
+	# and that re-roll happened to pick more expensive geometry. Proof: same build, style 2 with one
+	# padding draw added -> 976,249 / 432, i.e. back under the old baseline. The concrete ledge is in
+	# fact CHEAPER than the cloth awning it replaces (2 boxes vs 5 stripes x 2 quads + valance).
 	if style == 2:
+		var _pad: int = rng.randi_range(0, 5)
+	if OS.get_environment("IBS_AWNPROBE") != "":
+		print("AWN idx=", idx, " style=", style, " at ", pos, " foot=", foot, " side=", side)
 		# a concrete ledge over the shop instead of cloth: common on pucca shops, and it leaves the
 		# board readable because nothing hangs in front of it
 		_box_vc(st, pos + Vector3(0, 3.62, side * (foot * 0.5 + 0.42)), Vector3(foot * 0.74, 0.14, 0.9), Basis(), Color("#b3ac9c"))
@@ -6250,6 +6264,28 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		_box_vc(shop_st, pos + Vector3(0, bottom + 0.05, zf - side * 0.06), Vector3(w + 0.06, 0.1, 0.1), Basis(), Color("#5b6165"))
 		_box_vc(shop_st, pos + Vector3(0, bottom + 0.16, zf - side * 0.02), Vector3(0.1, 0.16, 0.06), Basis(), Color("#4a4f52"))
 		_box_vc(shop_st, pos + Vector3(0, bottom + 0.18, zf - side * 0.07), Vector3(w * 0.34, 0.05, 0.04), Basis(), Color("#7a5a3a"))
+		# THE LIGHT UNDER THE SHUTTER (parent, 30 Dec). A shut steel shop at midday is not a dead
+		# panel: light escapes where the last lath meets the floor, and that one line is what says
+		# "there is a room behind this" instead of "this is a wall with ribs on it". Two pieces: the
+		# bright sliver at the shutter's bottom edge, and a darker gap line under it so the sliver has
+		# something to sit against. Only on a fully closed shutter - a half-pulled one is already open.
+		if drop >= 0.9 and OS.get_environment("IBS_SHGAP") == "1":
+			var glow: Color = Color("#d9c88f")
+			# depth matters: the shutter strips sit at zf - side*0.09 with 0.07 depth, so their street
+			# face is at zf - side*0.055. The first attempt put the sliver 2 cm BEHIND that face and
+			# measured 0 changed pixels - drawn, and completely hidden. Both pieces now sit proud of it.
+			var off: float = 0.10
+			if OS.get_environment("IBS_SHOFF") != "":
+				off = float(OS.get_environment("IBS_SHOFF"))
+			# 3 cm measured 0 changed pixels at 18 m: with a 9-degree lens one metre is ~26 px, so a
+			# 3 cm sliver is under one pixel and vanishes. 8 cm is the smallest that still reads as a
+			# line at street distance, and a shutter stopping 8 cm above the floor is ordinary.
+			var gh: float = 0.08
+			_box_vc(shop_st, pos + Vector3(0, bottom - 0.005, zf - side * off), Vector3(w * 0.94, gh, 0.02), Basis(), glow)
+			_box_vc(shop_st, pos + Vector3(0, bottom - 0.045, zf - side * (off - 0.002)), Vector3(w * 0.94, 0.06, 0.03), Basis(), Color("#15161a"))
+			# and the seam at one end of the shutter, where the lath never quite meets the jamb
+			if idx % 3 == 0:
+				_box_vc(shop_st, pos + Vector3(w * 0.5 - 0.03, (bottom + top) * 0.5, zf - side * 0.04), Vector3(0.02, top - bottom - 0.1, 0.02), Basis(), Color("#b9a877"))
 		if drop < 0.9:
 			# half-pulled shutter: the shop is open behind it, so the interior is dark and there is
 			# stock visible on a shelf
