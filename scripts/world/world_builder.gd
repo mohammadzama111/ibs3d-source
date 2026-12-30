@@ -423,6 +423,7 @@ var _bar_box: BoxMesh
 var _shop_open_mat: ShaderMaterial
 var _shop_shadow_mat: ShaderMaterial
 var _shop_quad: QuadMesh
+var _shop_back_mat: ShaderMaterial
 var _bar_mat: StandardMaterial3D
 var _trim_under_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
@@ -1140,9 +1141,23 @@ func _shop_open_panel(pos: Vector3, z: float, w: float, side: float, y: float, h
 		_shop_shadow_mat = ShaderMaterial.new()
 		_shop_shadow_mat.shader = sh
 		_shop_shadow_mat.set_shader_parameter("shadow", 1.0)
+		# the room's back wall: a touch lighter and cooler than the opening, so the eye reads a surface
+		# standing behind the frame instead of one flat sheet of dark
+		_shop_back_mat = ShaderMaterial.new()
+		_shop_back_mat.shader = sh
+		_shop_back_mat.set_shader_parameter("deep", Color(0.055, 0.056, 0.052))
+		_shop_back_mat.set_shader_parameter("lit", Color(0.255, 0.250, 0.225))
 	var rot: = Basis(Vector3.UP, 0.0 if side > 0.0 else PI)
 	var xf: = Transform3D(rot * Basis.from_scale(Vector3(w, h, 1.0)), pos + Vector3(0, y, z))
 	_batcher.add(_shop_quad, _shop_open_mat, xf, true)
+
+
+func _shop_back_panel(pos: Vector3, z: float, w: float, side: float, y: float, h: float) -> void:
+	if _shop_back_mat == null:
+		_shop_open_panel(pos, z, w, side, y, h)
+	var rot: = Basis(Vector3.UP, 0.0 if side > 0.0 else PI)
+	var xf: = Transform3D(rot * Basis.from_scale(Vector3(w, h, 1.0)), pos + Vector3(0, y, z))
+	_batcher.add(_shop_quad, _shop_back_mat, xf, true)
 
 
 func _shop_contact_shadow(pos: Vector3, z: float, w: float, side: float, y: float, h: float) -> void:
@@ -6088,6 +6103,22 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		# has to be drawn on the wall plane itself (there is no hole in the kit mesh), with the counter
 		# and the stock standing in FRONT of it.
 		_shop_open_panel(pos, zf - side * 0.03, w, side, 1.42, 2.2)
+		# The opening used to be one flat panel. A shopper looks INTO a shop, so there is a back wall
+		# inset behind the frame and three racks in front of it, each with stock of a different height.
+		# All of it lives in the 3 cm between the wall and the shop frame, so nothing pokes into the
+		# street; the depth is drawn, not cut (the kit mesh has no hole).
+		_shop_back_panel(pos, zf - side * 0.021, w * 0.88, side, 1.44, 2.06)
+		for ri in range(3):
+			var ry: float = 1.16 + 0.40 * float(ri)
+			_box_vc(shop_st, pos + Vector3(0, ry, zf - side * 0.012), Vector3(w * 0.86, 0.05, 0.14), Basis(), Color("#2b241c"))
+			for gi in range(4):
+				var h2: int = (idx * 5 + ri * 7 + gi * 3) % 6
+				var iw: float = 0.16 + 0.05 * float(h2 % 3)
+				var ih: float = 0.12 + 0.045 * float(h2)
+				var ix: float = - w * 0.30 + w * 0.20 * float(gi) + 0.02 * float(h2 - 3)
+				var it: float = 0.10 + 0.03 * float((h2 + 1) % 4)
+				var icol: Color = Color("#3a332a").lerp(Color("#4a4136"), 0.35 * float(h2 % 3))
+				_box_vc(shop_st, pos + Vector3(ix, ry + 0.03 + ih * 0.5, zf - side * 0.012), Vector3(iw, ih, it), Basis(), icol)
 		_box_vc(shop_st, pos + Vector3(0, 1.04, zf - side * 0.12), Vector3(w, 0.14, 0.36), Basis(), Color("#8f8069"))
 		_shop_contact_shadow(pos, zf - side * 0.02, w, side, 0.86, 0.42)
 		for gy: float in [1.6, 2.02]:
@@ -6141,7 +6172,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		# shop fronts looked empty. A shop window at midday shows a dark room with the goods as shapes:
 		# tinted glass, a near-black interior behind it, and the stock as silhouettes, not colour.
 		_box_vc(glass_st, pos + Vector3(0, 1.42, zf - side * 0.09), Vector3(w, 2.2, 0.06), Basis(), Color("#2b3436"))
-		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.66), Vector3(w, 2.24, 0.1), Basis(), Color("#15140f"))
+		_shop_open_panel(pos, zf - side * 0.16, w, side, 1.42, 2.24)
 		for gy: float in [1.24, 1.70]:
 			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.56), Vector3(w * 0.9, 0.07, 0.16), Basis(), Color("#241f19"))
 			for gi in range(4):
@@ -6156,7 +6187,8 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	else:
 		# small kiosk: a narrow opening, a table and crates out on the pavement
 		var kw: float = w * 0.52
-		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.03), Vector3(kw, 2.2, 0.06), Basis(), Color("#191814"))
+		_shop_open_panel(pos, zf - side * 0.03, kw, side, 1.42, 2.2)
+		_shop_contact_shadow(pos, zf - side * 0.02, kw, side, 0.86, 0.42)
 		_box_vc(shop_st, pos + Vector3(0, 1.0, zf - side * 0.1), Vector3(kw + 0.2, 0.12, 0.4), Basis(), Color("#b7a68c"))
 		for gi in range(3):
 			_box_vc(shop_st, pos + Vector3( - kw * 0.3 + kw * 0.3 * float(gi), 1.18, zf - side * 0.16), Vector3(0.3, 0.26, 0.3), Basis(), Color("#c9a227"))
