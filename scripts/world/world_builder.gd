@@ -6970,6 +6970,14 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
 			Vector3(bw, 0.17, bd), b, conc)
+		# The slab and its parapet were both the same light concrete, so from the street the balcony
+		# read as a white shelf stuck on the wall: no thickness, no shadow, nothing under it. A 7 cm
+		# dark rim under the slab edge gives it the soffit shadow a real cantilever throws, and a dark
+		# coping on the parapet gives the waist-high wall a top edge instead of a soft cut.
+		_box_vc(st, pos + b * Vector3(bx, slab_y - 0.12, face_sgn * (half + bd * 0.5)),
+			Vector3(bw + 0.01, 0.07, bd + 0.01), b, Color("#5f5a52"))
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.99, face_sgn * (half + bd - 0.06)),
+			Vector3(bw + 0.06, 0.06, 0.20), b, Color("#5f5a52"))
 		# solid parapet, waist high, plaster - the thing that replaces the railing
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.52, face_sgn * (half + bd - 0.06)), 
 			Vector3(bw, 0.88, 0.12), b, conc.darkened(0.10))
