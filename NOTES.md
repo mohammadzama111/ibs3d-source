@@ -1,4 +1,24 @@
 
+## Dust reads as puffs now: world-space particles + light colour (step E)
+
+Two things made it a smear, and both were mine:
+1. `local_coords = true` made every puff ride along with the bike, so they piled up at the rear wheel and
+   smeared into one blur in front of the camera. World space (`local_coords = false`) with the direction
+   updated from `bike.global_transform.basis.z` each frame makes each puff stay where the wheel threw it.
+2. The dust was the ground's own colour. Airborne dust lifts off and catches the sky, so it is always
+   LIGHTER than the soil it came from: colour is now (0.88, 0.87, 0.84, 0.52) with an alpha ramp 0.70 -> 0,
+   against a tan lane that is about (0.55, 0.52, 0.36).
+
+Shape: 14 particles (down from 48), lifetime 1.6 s, size 0.7-2.8, spread 30, velocity 0.6-1.6, gravity
+0.9. Fewer and bigger reads as separate puffs; many small ones read as fog.
+
+Measured (fxshot, 34 frames at 8 m/s, village lane at -600/280, 800x450): dust frame differs from the
+no-dust frame by 7,485 px (max 72). LOW at rest is unchanged: 846,567 prim / 499 dc.
+
+Seen in the same frames, NOT ours to fix yet: a grey triangular wedge standing from the horizon down to
+the ground, left of the trees. It is not a building and it looks like a render artifact. Recorded here so
+it is not mistaken for a feature in a later screenshot.
+
 ## Dust, second pass: real dirt only, and why it still reads as a haze
 
 The fxshot tool was forcing `bike.surface = "dirt"` to get a proof frame, which is why the first dust

@@ -32,7 +32,7 @@ func _ready() -> void :
 	cam.fov = 70.0
 	cam.current = true
 	world.add_child(cam)
-	cam.global_position = bike.global_position + Vector3(0.0, 1.9, 5.4)
+	cam.global_position = bike.global_position + Vector3(0.0, 2.7, 8.5)
 	cam.look_at(bike.global_position + Vector3(0.0, 0.7, -6.0))
 	# Find real dirt instead of pretending: the game decides dust from bike.surface, and forcing that to
 	# "dirt" on a tarmac road proved nothing (the parent caught exactly that). Raycast down from a grid of
@@ -56,6 +56,7 @@ func _ready() -> void :
 				break
 		get_tree().quit()
 		return
+	var no_dirt: bool = OS.get_cmdline_user_args().size() > 3 and String(OS.get_cmdline_user_args()[3]) == "nodirt"
 	var spot: = Vector3.ZERO
 	var found: = false
 	# the village lanes are the dirt roads (probed with IBS_DIRTFIND: Road_Village_Lanes at -600, 280)
@@ -73,6 +74,9 @@ func _ready() -> void :
 				break
 		if found:
 			break
+	if no_dirt:
+		found = false
+		print("FXSHOT nodirt: staying on the spawn surface (", bike.surface, ")")
 	if found:
 		bike.global_position = spot
 		print("FXSHOT dirt spot ", spot)
@@ -82,7 +86,7 @@ func _ready() -> void :
 	for i in range(frames_left):
 		bike.velocity = Vector3(0.0, bike.velocity.y, - want_speed)
 		bike.speed_mps = want_speed
-		cam.global_position = bike.global_position + Vector3(0.0, 1.9, 5.4)
+		cam.global_position = bike.global_position + Vector3(0.0, 2.7, 8.5)
 		cam.look_at(bike.global_position + Vector3(0.0, 0.7, -6.0))
 		await get_tree().process_frame
 	var img: = get_viewport().get_texture().get_image()

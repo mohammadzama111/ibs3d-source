@@ -412,29 +412,29 @@ func _spawn_fx() -> void:
 	if bike == null:
 		return
 	var q: = QuadMesh.new()
-	q.size = Vector2(0.9, 0.9)
+	q.size = Vector2(1.0, 1.0)
 	q.material = _fx_material()
 	_dust = CPUParticles3D.new()
 	_dust.name = "DustWake"
 	_dust.mesh = q
-	_dust.amount = 48
-	_dust.lifetime = 1.2
+	_dust.amount = 14
+	_dust.lifetime = 1.6
 	_dust.preprocess = 1.0
-	_dust.local_coords = true
+	_dust.local_coords = false
 	_dust.emitting = false
 	_dust.direction = Vector3(0, 0.35, 1)
-	_dust.spread = 26.0
-	_dust.initial_velocity_min = 1.4
-	_dust.initial_velocity_max = 3.4
-	_dust.gravity = Vector3(0, 0.5, 0)
-	_dust.scale_amount_min = 0.22
-	_dust.scale_amount_max = 2.1
-	_dust.color = Color(0.68, 0.60, 0.47, 0.34)
+	_dust.spread = 30.0
+	_dust.initial_velocity_min = 0.6
+	_dust.initial_velocity_max = 1.6
+	_dust.gravity = Vector3(0, 0.9, 0)
+	_dust.scale_amount_min = 0.7
+	_dust.scale_amount_max = 2.8
+	_dust.color = Color(0.88, 0.87, 0.84, 0.52)
 	# One flat alpha for every particle read as a single smudge. A ramp fades each puff as it ages and
 	# the size range above (0.22 to 2.1) makes some puffs small and sharp, some big and faint - which is
 	# what lets an eye count them instead of seeing one blurred blob.
 	var ramp: = Gradient.new()
-	ramp.set_color(0, Color(1, 1, 1, 0.55))
+	ramp.set_color(0, Color(1, 1, 1, 0.70))
 	ramp.set_color(1, Color(1, 1, 1, 0.0))
 	_dust.color_ramp = ramp
 	_dust.hue_variation_min = - 0.03
@@ -482,6 +482,10 @@ func _update_fx(delta: float) -> void:
 			_exhaust.emitting = true
 		return
 	# 1.6 m/s, not 3: at walking pace the player still has to see the feature is there.
+	# direction is world space (local_coords false), so it has to follow the bike's heading each frame:
+	# the puffs then stream out behind and STAY there, instead of hanging around the rear wheel and
+	# smearing into one blur in front of the camera.
+	_dust.direction = bike.global_transform.basis.z
 	_dust.emitting = fx and bike.surface == "dirt" and bike.speed_mps > 1.6
 	if _exhaust != null:
 		if not fx:
