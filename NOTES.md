@@ -184,3 +184,27 @@ GOTCHA: a copy of the project without the `.godot` folder fails the gate with
 unknown. An unstripped copy fails the same way, so it is not the strip's doing. Run
 `godot --headless --path DIR --import` once (or export normally, which imports) before gating a fresh
 checkout.
+
+## City asphalt wear: a separate late pass, own RNG (R181)
+
+Adding draws to the road pass re-rolled the whole city (+33,532 prim, cap +14,405 over) because
+`_road_patches` takes from the shared `rng`. So city wear is now its own pass, `_city_road_patches()`,
+called at the very end of the city build (after `_build_hoardings()`), drawing only from
+`RandomNumberGenerator` with `pr.seed = 20261230`. The shared stream gains and loses nothing.
+
+Proof it moved nothing else: `IBS_NOPATCH=1` renders the pre-pass build. Diffed against the frame
+from HEAD `3819729` at the street camera (`9.1,0.2,30,0,0.06,1,10`): **0 differing pixels**.
+
+Measured at the standard street camera (LOW, `IBS_AUDIT_Q=0`, `IBS_NOTRAFFIC=1`):
+prim 962,741 -> 970,947, dc 478 -> 479, objs 794 -> 795. Patches get their own mesh on the
+existing `mat_drain` material (no new material), which is the +1 dc.
+
+What is in the pass (2,276 blobs + trench runs + tar seams, `CITYPATCH 4103`):
+- 1.6-4.2 m x 0.36-0.68 m darker blotches, 7 in 10 lying along the road.
+- a repaired utility trench 0.44 m wide running with the road in one lane, broken into runs.
+- a tar seam 0.34 m wide across the full road width every 35-45 m.
+
+First attempt was blotches only, one per ~15 m: it changed **310 of 921,600 pixels** at the street
+camera. Invisible, so the trench and seams were added. Now: 12,394 pixels changed at the junction
+camera, 8,199 at 1.2 m eye height on the same road. `IBS_PATCHDBG=1` draws the pass white and
+unshaded, for checking placement.

@@ -4644,6 +4644,7 @@ func _build_city() -> void :
 		# was a plain grey box 2.8 m in front of a shop front that blocked every shop shot.
 
 	_build_hoardings()
+	_city_road_patches()
 	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count, "  end faces: ", _end_face_count)
 	_finish_surface(shop_st, mat_vc, "CityShopFronts")
 	var shop_node: = root.get_node_or_null("CityShopFronts") as MeshInstance3D
@@ -10618,6 +10619,121 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
 	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.00, -1.60), Vector3(0.52, 0.26, 0.80), b)
 
+
+
+func _city_road_patches() -> void :
+	# City asphalt is never one tone: patched trenches, damp blotches, oil where the buses stop.
+	# This runs LAST, after every building, prop and cycle is already placed, and it draws from its OWN
+	# generator with a fixed seed. That is the whole point: the shared rng stream must not gain or lose
+	# a single draw. Measured on 30 Dec - moving this function's draws into the road pass re-rolled the
+	# city (+33,532 prim, cap +14,405 over). IBS_NOPATCH=1 skips it, so the same camera can be rendered
+	# with and without and the two frames diffed to prove nothing else moved.
+	if OS.get_environment("IBS_NOPATCH") == "1":
+		return
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pr: = RandomNumberGenerator.new()
+	pr.seed = 20261230
+	var col: = Color("#413d36")
+	if OS.get_environment("IBS_PATCHDBG") != "":
+		col = Color(1, 0, 1)
+	var n: int = 0
+	for road in WorldLayout.roads():
+		var k: = String(road["kind"])
+		if k != "city" and k != "ring" and k != "industrial":
+			continue
+		var pts: = _sample_polyline(road["points"], 7.0)
+		var hw: float = float(road["width"]) * 0.5
+		for i in range(pts.size() - 1):
+			var p0: = pts[i]
+			var p1: = pts[i + 1]
+			var d: = p1 - p0
+			d.y = 0.0
+			var seg: = d.length()
+			if seg < 0.5:
+				continue
+			var dir: = d / seg
+			var nrm: = Vector3( - dir.z, 0.0, dir.x)
+			var t: float = pr.randf_range(0.0, 5.0)
+			while t < seg:
+				if pr.randf() < 0.5:
+					var c: Vector3 = p0 + dir * t + nrm * pr.randf_range( - hw * 0.82, hw * 0.82) + Vector3(0, 0.044, 0)
+					# a repaired trench, not a dot: 1.2-3.6 m long and 0.5-0.9 m wide, the shape a
+					# dug-up line leaves behind. The first pass used 1-2.6 x 0.8-2 m blobs at one
+					# per ~15 m and it changed 310 pixels of the 1280x720 street frame - invisible.
+					var l: float = pr.randf_range(0.8, 2.1)
+					var wd: float = pr.randf_range(0.18, 0.34)
+					# 7 in 10 run along the road (a cable or water line), the rest cut across it
+					var ang: float = pr.randf_range(- 0.16, 0.16) if pr.randf() < 0.7 else pr.randf_range(1.41, 1.73)
+					var ux: = dir * cos(ang) + nrm * sin(ang)
+					var uy: = nrm * cos(ang) - dir * sin(ang)
+					var a: Vector3 = c - ux * l - uy * wd
+					var b: Vector3 = c + ux * l - uy * wd
+					var e: Vector3 = c + ux * l + uy * wd
+					var f: Vector3 = c - ux * l + uy * wd
+					for v in _wind3(a, b, e) + _wind3(a, e, f):
+						st.set_uv(Vector2.ZERO)
+						st.set_color(col)
+						st.add_vertex(v)
+					n += 1
+				t += pr.randf_range(2.0, 5.0)
+		# Scattered blobs alone are invisible from a bike: at 1.2 m eye height a flat 2 m patch
+		# 20 m down the road is a few pixels tall. The two things that DO read at eye level are the
+		# long repaired utility trench that runs with the road and the tar seam that crosses it.
+		# Both are strips, so they stay on screen across the whole width instead of a few pixels.
+		var lane: float = pr.randf_range( - hw * 0.62, hw * 0.62)
+		var on: bool = true
+		for i in range(pts.size() - 1):
+			var q0: = pts[i]
+			var q1: = pts[i + 1]
+			var dd: = q1 - q0
+			dd.y = 0.0
+			if dd.length() < 0.4:
+				continue
+			var dr: = dd.normalized()
+			var nr: = Vector3( - dr.z, 0.0, dr.x)
+			if pr.randf() < 0.12:
+				on = not on
+			if not on:
+				continue
+			# trench 0.44 m wide, sitting in the wheel-polished middle of a lane
+			var tw: float = 0.22
+			var c0: Vector3 = q0 + nr * lane + Vector3(0, 0.045, 0)
+			var c1: Vector3 = q1 + nr * lane + Vector3(0, 0.045, 0)
+			for v in _wind3(c0 - nr * tw, c0 + nr * tw, c1 + nr * tw) + _wind3(c0 - nr * tw, c1 + nr * tw, c1 - nr * tw):
+				st.set_uv(Vector2.ZERO)
+				st.set_color(col)
+				st.add_vertex(v)
+			n += 1
+		# tar seam across the road every ~35-45 m: the join between two poured stretches
+		var ts: float = pr.randf_range(10.0, 45.0)
+		while ts < (pts.size() - 1) * 7.0:
+			var si: int = int(ts / 7.0)
+			if si >= 0 and si < pts.size() - 1:
+				var qa: = pts[si]
+				var qb: = pts[si + 1]
+				var sd: = qb - qa
+				sd.y = 0.0
+				if sd.length() > 0.4:
+					sd = sd.normalized()
+					var sn: = Vector3( - sd.z, 0.0, sd.x)
+					var sw: float = 0.17
+					var sm: Vector3 = qa + Vector3(0, 0.045, 0)
+					for v in _wind3(sm - sn * hw - sd * sw, sm + sn * hw - sd * sw, sm + sn * hw + sd * sw) + _wind3(sm - sn * hw - sd * sw, sm + sn * hw + sd * sw, sm - sn * hw + sd * sw):
+						st.set_uv(Vector2.ZERO)
+						st.set_color(col)
+						st.add_vertex(v)
+					n += 1
+			ts += pr.randf_range(35.0, 45.0)
+	if OS.get_environment("IBS_PATCHDBG") != "":
+		var dm: = StandardMaterial3D.new()
+		dm.albedo_color = Color(1, 1, 1)
+		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_finish_surface(st, dm, "CityRoadPatches")
+	else:
+		_finish_surface(st, mat_drain, "CityRoadPatches")
+	if OS.get_environment("IBS_PATCHPROBE") != "":
+		print("CITYPATCH ", n)
 
 
 func _build_hoardings() -> void :
