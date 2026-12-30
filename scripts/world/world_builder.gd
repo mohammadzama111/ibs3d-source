@@ -4833,66 +4833,75 @@ func _pavement(centre: Vector3, size: Vector2) -> void :
 
 
 func _footpath_props_roads() -> void:
-	# Placed along the ROADS, not around the blocks: the block-edge version put 40k triangles on
-	# footpaths the player never stands on - the street frame did not change at all, so that cost
-	# bought nothing visible.
-	# CHUNKED, and that is the load-bearing part. The first merged pass built all 1192 props into one
-	# mesh and drawn primitives went 972,083 -> 1,124,659 (+15.7%): a single mesh has one AABB, so the
-	# whole city's footpath furniture was drawn whenever any of it was in view. Culling only works per
-	# object, so props are committed in ~36 m tiles and each tile culls on its own.
+	# CLUSTERED, not spread (parent, 30 Dec). 264 props spread evenly over the city read as nothing:
+	# one bench every 24 m is not a bazaar. Real footpaths hold things in bunches - a bench and a bin
+	# at the bus stop, crates and a cycle outside one shop, a stone block at the corner - and are
+	# empty in between. So each main-street cluster carries 2-3 related props and the next 30-40 m
+	# are left clear; other streets get one lone prop now and then.
+	# CHUNKED as well, and that is load-bearing: one merged mesh has one AABB, so a single mesh for
+	# all props drew the whole city's furniture (1,124,659 prims, +15.7%). Culling is per object.
 	if OS.get_environment("IBS_NOFOOTPROPS") == "1":
 		return
 	var tiles: Dictionary = {}
 	var n_props: int = 0
-	var hist: Dictionary = {}
-	var slots: int = 0
 	for r in WorldLayout.roads():
 		if String(r["kind"]) != "city":
 			continue
-		# Where the props go matters more than how many. The first pass spread 394 props evenly over
-		# the whole 7x7 grid: the street frame at the spawn showed almost none of them, because the
-		# nearest stood 56 m ahead. The two main streets through the spawn (City St 0 / City Ave 0)
-		# get 4 slots in 10, every other city road 1 in 10 - same total cost, concentrated where the
-		# player actually rides.
 		var rname: String = String(r["name"])
-		var keep_lim: int = 4 if (rname == "City St 0" or rname == "City Ave 0") else 1
-		var pts: = _sample_polyline(r["points"], 12.0)
+		var main: bool = (rname == "City St 0" or rname == "City Ave 0")
+		var step: float = 34.0 if main else 90.0
+		var pts: = _sample_polyline(r["points"], step)
 		for i in range(pts.size()):
 			var p0: Vector3 = pts[i]
 			for side: float in [-1.0, 1.0]:
-				var p: Vector3 = p0 + Vector3(side * 9.4, 0.163, 0.0)
-				# A REAL hash, taken from the prop's OWN position. Two bad versions before this one:
-				# (1) absi(int(x*7)+int(z*11)+int(side*3))%10 produced only ODD values over 1988 slots
-				# (hist {1,3,5,7,9}), so "4 of 10" and "5 of 10" were the same set; (2) hashing the
-				# road centre plus a side term gave both sides of a street the same value, so props
-				# came in mirrored pairs and the street at x=0 got none at all.
-				# Seeds are shifted positive on purpose: absi(-x) == x, so hashing a negative coordinate
-				# made both sides of a street hash to the SAME value and every prop came in a mirrored
-				# pair - four checks in a row returned h=0/h=0, h=2/h=2 across x = -9.4 and +9.4.
+				# offset toward the shops (10.6 m off the centre line), so the walking line along the
+				# kerb stays clear instead of having a crate in the middle of it
+				var p: Vector3 = p0 + Vector3(side * 10.6, 0.163, 0.0)
 				var seedx: int = int(p.x * 10.0) + 100000
 				var seedz: int = int(p.z * 10.0) + 100000
 				var hp: int = absi((seedx * 73856093) ^ (seedz * 19349663))
 				hp = absi((hp ^ (hp >> 13)) * 1274126177)
 				var h: int = (hp >> 7) % 10
-				# 2 of 10 slots filled: "har cheez har jagah nahi" - a prop in every slot reads as a
-				# repeated pattern, which is the same fake the street had.
-				slots += 1
-				hist[h] = int(hist.get(h, 0)) + 1
-				if h >= keep_lim:
-					continue
-				var key: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
-				if not tiles.has(key):
-					var st: = SurfaceTool.new()
-					st.begin(Mesh.PRIMITIVE_TRIANGLES)
-					tiles[key] = st
-				if OS.get_environment("IBS_PROPSTAT") != "" and absf(p.z - 44.0) < 70.0:
-					print("PROPAT ", p, " h=", h)
-				_foot_prop_at(tiles[key], p, h, n_props)
-				n_props += 1
-	for key2 in tiles.keys():
-		_finish_surface(tiles[key2], mat_vc, "CityFootProps_%d_%d" % [key2.x, key2.y])
+				if main:
+					# 4 clusters in 10 slots; each cluster is 2-3 props in a row along the footpath
+					if h >= 4:
+						continue
+					var kind: int = h % 3
+					var along: Vector3 = Vector3(0, 0, 1.0)
+					var spread: Array = [ - 0.9, 0.0, 0.9]
+					var slots: Array = [0, 4, 3]
+					if kind == 1:
+						# crate stack + cycle outside one shop
+						spread = [ - 0.8, 0.8]
+						slots = [2, 1]
+					elif kind == 2:
+						# stone block + bench at the corner
+						spread = [ - 0.9, 0.9]
+						slots = [3, 0]
+					for k in range(spread.size()):
+						var pp: Vector3 = p + along * float(spread[k])
+						var key: Vector2i = Vector2i(int(floor(pp.x / 110.0)), int(floor(pp.z / 110.0)))
+						if not tiles.has(key):
+							var st: = SurfaceTool.new()
+							st.begin(Mesh.PRIMITIVE_TRIANGLES)
+							tiles[key] = st
+						# kind 0 bench + bin + bench, kind 1 crate stack + cycle, kind 2 stone block + bench
+						_foot_prop_at(tiles[key], pp, int(slots[k]), n_props)
+						n_props += 1
+				else:
+					if h >= 1:
+						continue
+					var key2: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
+					if not tiles.has(key2):
+						var st2: = SurfaceTool.new()
+						st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+						tiles[key2] = st2
+					_foot_prop_at(tiles[key2], p, h, n_props)
+					n_props += 1
+	for key3 in tiles.keys():
+		_finish_surface(tiles[key3], mat_vc, "CityFootProps_%d_%d" % [key3.x, key3.y])
 	if OS.get_environment("IBS_PROPSTAT") != "":
-		print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " slots ", slots, " hist ", hist)
+		print("FOOTPROPS ", n_props, " tiles ", tiles.size())
 
 
 func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
@@ -4908,7 +4917,11 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 	elif h < 3:
 		# standing cycle: two 8-sided wheels, frame, handlebar, saddle
 		for wz: float in [ - 0.52, 0.52]:
-			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.33, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#26262a"))
+			# two wheels that READ as wheels: dark tyre, then a light rim ring just outside it, then a
+			# bright hub. At close range the old 6-sided dark drum was a black blob (parent, 30 Dec).
+			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.33, 0.05, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1d1d21"))
+			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz + signf(wz) * 0.035), 0.30, 0.015, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#9aa0a8"))
+			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.07, 0.06, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#b8bcc2"))
 		_bar(st, Vector3(x, y + 0.34, zz - 0.5), Vector3(x, y + 0.62, zz + 0.4), 0.045, Color("#2f5f8a"))
 		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.34, zz + 0.5), 0.045, Color("#2f5f8a"))
 		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.90, zz - 0.42), 0.04, Color("#2b2b2e"))
@@ -4917,6 +4930,10 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		# crate stack outside a shop
 		_box_vc(st, Vector3(x, y + 0.16, zz), Vector3(0.52, 0.32, 0.42), Basis(), Color("#8a6a44"))
 		_box_vc(st, Vector3(x + 0.06, y + 0.44, zz + 0.03), Vector3(0.44, 0.26, 0.38), Basis(), Color("#7a5c3a"))
+	elif h < 5:
+		# municipal bin: a dark green drum with a lid, the thing every Indian footpath has
+		_cyl_vc(st, Vector3(x, y + 0.36, zz), 0.26, 0.72, 8, Basis(), Color("#33513c"))
+		_cyl_vc(st, Vector3(x, y + 0.75, zz), 0.28, 0.06, 8, Basis(), Color("#20332a"))
 	else:
 		# stone block / low plinth
 		_box_vc(st, Vector3(x, y + 0.19, zz), Vector3(0.62, 0.38, 0.44), Basis(), Color("#8f8a80"))
@@ -6269,20 +6286,19 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		# "there is a room behind this" instead of "this is a wall with ribs on it". Two pieces: the
 		# bright sliver at the shutter's bottom edge, and a darker gap line under it so the sliver has
 		# something to sit against. Only on a fully closed shutter - a half-pulled one is already open.
-		if drop >= 0.9 and OS.get_environment("IBS_SHGAP") == "1":
-			var glow: Color = Color("#d9c88f")
+		if drop >= 0.9 and OS.get_environment("IBS_SHGAP") != "0":
+			var glow: Color = Color("#f0dfa2")
 			# depth matters: the shutter strips sit at zf - side*0.09 with 0.07 depth, so their street
 			# face is at zf - side*0.055. The first attempt put the sliver 2 cm BEHIND that face and
 			# measured 0 changed pixels - drawn, and completely hidden. Both pieces now sit proud of it.
-			var off: float = 0.10
-			if OS.get_environment("IBS_SHOFF") != "":
-				off = float(OS.get_environment("IBS_SHOFF"))
 			# 3 cm measured 0 changed pixels at 18 m: with a 9-degree lens one metre is ~26 px, so a
-			# 3 cm sliver is under one pixel and vanishes. 8 cm is the smallest that still reads as a
-			# line at street distance, and a shutter stopping 8 cm above the floor is ordinary.
-			var gh: float = 0.08
-			_box_vc(shop_st, pos + Vector3(0, bottom - 0.005, zf - side * off), Vector3(w * 0.94, gh, 0.02), Basis(), glow)
-			_box_vc(shop_st, pos + Vector3(0, bottom - 0.045, zf - side * (off - 0.002)), Vector3(w * 0.94, 0.06, 0.03), Basis(), Color("#15161a"))
+			# 3 cm sliver is under one pixel and vanishes. 8 cm at 10 cm depth also measured 0 - the
+			# shutter's own bottom rail sits at zf - side*0.06 with 0.1 depth, so its street face is
+			# 1 cm proud of the wall and anything shallower than that is inside it. The line therefore
+			# goes UNDER the rail and 1 cm in front of it: y below bottom, depth 2 cm.
+			var gh: float = 0.09
+			_box_vc(shop_st, pos + Vector3(0, bottom - 0.045, zf - side * 0.16), Vector3(w * 0.94, gh, 0.02), Basis(), glow)
+			_box_vc(shop_st, pos + Vector3(0, bottom - 0.155, zf - side * 0.155), Vector3(w * 0.94, 0.09, 0.03), Basis(), Color("#15161a"))
 			# and the seam at one end of the shutter, where the lath never quite meets the jamb
 			if idx % 3 == 0:
 				_box_vc(shop_st, pos + Vector3(w * 0.5 - 0.03, (bottom + top) * 0.5, zf - side * 0.04), Vector3(0.02, top - bottom - 0.1, 0.02), Basis(), Color("#b9a877"))
