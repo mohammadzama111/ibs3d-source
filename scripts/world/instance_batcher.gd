@@ -224,6 +224,21 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		if OS.has_environment("IBS_MODELLOG"):
 			var x0: Transform3D = xforms[0]
 			print("BATCH %s n=%d at=(%.0f,%.0f,%.0f)" % [g["mesh"].resource_path, xforms.size(), x0.origin.x, x0.origin.y, x0.origin.z])
+		# Far vegetation: a tree past the view distance is drawn and never seen. A visibility range on
+		# the batch costs no extra draw call (unlike splitting it into cells) and drops the instances
+		# the camera cannot reach. IBS_TREERANGE=0 turns it off for an A/B.
+		var _mpl: = String(g["mesh"].resource_path).to_lower()
+		if _mpl.contains("tree") or _mpl.contains("grass") or _mpl.contains("plant") or _mpl.contains("bush"):
+			# Per quality tier, because the view distance is per tier too. Measured 30 Dec at LOW:
+			# 170 m saved 1.8% (under the 3% bar), 140 m 3.4%, 120 m 13.6% of the drawn primitives.
+			var _tier: int = clampi(int(GameState.get_setting("quality")), 0, 3)
+			var _tr: float = [120.0, 220.0, 340.0, 420.0][_tier]
+			if OS.get_environment("IBS_TREERANGE") != "":
+				_tr = float(OS.get_environment("IBS_TREERANGE"))
+			if _tr > 0.0:
+				mmi.visibility_range_end = _tr
+				mmi.visibility_range_end_margin = 25.0
+				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		if mat:
 			mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
