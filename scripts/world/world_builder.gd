@@ -4921,21 +4921,54 @@ func _footpath_props_roads() -> void:
 						break
 				if fresh:
 					anchors.append([p, main, p0, side])
-	# pass 1: cycles, so they claim their corridor before any cluster prop is placed
-	for a in ([] if OS.get_environment("IBS_NOCYCLES") == "1" else anchors):
-		if not bool(a[1]):
-			continue
-		# Cycles stand 8.8 m off the centre line, i.e. just inside the kerb and 1.8 m nearer the road
-		# than the clusters. At 10.6 they stood on the shop frontage, where the city's own carts and
-		# stalls are, so a cart stacked straight above the cycle on screen - the slot was wrong, not
-		# the prop. The clearance rule can only police props; the slot has to be clear of the scene.
-		var p2: Vector3 = Vector3(a[2].x + float(a[3]) * 8.8, 0.163, a[2].z)
-		if _slot_hash(p2, 1) % 10 >= 3:
-			continue
-		if not _prop_spot_free(placed, p2, 1):
-			continue
-		_put_prop(tiles, placed, p2, 1, n_props)
-		n_props += 1
+	# pass 1: cycles, so they claim their corridor before any cluster prop is placed. The old slots
+	# offset in X only, so cycles only ever appeared on Z-running streets. A parked cycle belongs on
+	# the kerb of ANY road, so the slot now offsets along each road's own normal. Main roads only, as
+	# the parent set: measured 38 cycles / +2,212 prim on this build, well inside the cap.
+	var cyc_n: int = 0
+	if OS.get_environment("IBS_CYCLEOLD") == "1":
+		# pass 1: cycles, so they claim their corridor before any cluster prop is placed
+		for a in ([] if OS.get_environment("IBS_NOCYCLES") == "1" else anchors):
+			if not bool(a[1]):
+				continue
+			# Cycles stand 8.8 m off the centre line, i.e. just inside the kerb and 1.8 m nearer the road
+			# than the clusters. At 10.6 they stood on the shop frontage, where the city's own carts and
+			# stalls are, so a cart stacked straight above the cycle on screen - the slot was wrong, not
+			# the prop. The clearance rule can only police props; the slot has to be clear of the scene.
+			var p2: Vector3 = Vector3(a[2].x + float(a[3]) * 8.8, 0.163, a[2].z)
+			if _slot_hash(p2, 1) % 10 >= 3:
+				continue
+			if not _prop_spot_free(placed, p2, 1):
+				continue
+			_put_prop(tiles, placed, p2, 1, n_props)
+			n_props += 1
+	else:
+		for r2 in WorldLayout.roads():
+			if String(r2["kind"]) != "city":
+				continue
+			var rn2: String = String(r2["name"])
+			if not (rn2 == "City St 0" or rn2 == "City Ave 0"):
+				continue
+			var pts2: PackedVector3Array = _sample_polyline(r2["points"], 34.0)
+			for i2 in range(pts2.size()):
+				var p0b: Vector3 = pts2[i2]
+				var t2: Vector3 = Vector3(0, 0, 1)
+				if pts2.size() > 1:
+					var d2: Vector3 = pts2[mini(i2 + 1, pts2.size() - 1)] - pts2[maxi(i2 - 1, 0)]
+					if d2.length() > 0.01:
+						t2 = d2.normalized()
+				var n2: Vector3 = Vector3( - t2.z, 0.0, t2.x).normalized()
+				for side2: float in [ - 1.0, 1.0]:
+					var p2: Vector3 = p0b + n2 * side2 * 8.8
+					p2.y = 0.163
+					if _slot_hash(p2, 1) % 10 >= 3:
+						continue
+					if not _prop_spot_free(placed, p2, 1):
+						continue
+					_put_prop(tiles, placed, p2, 1, n_props)
+					n_props += 1
+					cyc_n += 1
+	print("CYCLES ", cyc_n)
 	# pass 2: clusters of wall-side props
 	var cluster_table: Array = [
 		[["bench", 0, - 0.9], ["bin", 4, 0.0], ["bench", 0, 0.9]],
