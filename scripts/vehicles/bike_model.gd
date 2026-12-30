@@ -1190,8 +1190,10 @@ func set_paint(color: Color) -> void :
 			# recoloured bike stopped matching the paint it was built with
 			m.metallic = 0.12
 			m.roughness = 0.20
+			# 0.72, the same lift _make_paint() gives the paint. This line used to set 0.72 and then
+			# overwrite it with 0.5 on the next line, so every recoloured bike silently lost the
+			# specular lift the finish was designed with (found 30 Dec while starting Step B).
 			m.metallic_specular = 0.72
-			m.metallic_specular = 0.5
 
 
 func set_lights(on: bool) -> void :
