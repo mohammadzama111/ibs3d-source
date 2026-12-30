@@ -6523,7 +6523,7 @@ func _end_face_ground(shop_st: SurfaceTool, pos: Vector3, foot: float, idx: int)
 		if OS.get_environment("IBS_ENDFACE") != "":
 			print("ENDFACE p=(%.1f,%.1f) face_x=%.1f s=%.0f foot=%.1f" % [pos.x, pos.z, face, s2, foot])
 		var zf: float = s2 * (half + 0.03)
-		var bw: float = minf(5.4, foot * 0.55)
+		var bw: float = minf(4.4, foot * 0.45)
 		# concrete plinth: the shop does not start at the paving line
 		_box_vc(shop_st, pos + Vector3(zf, 0.18, 0.0), Vector3(0.26, 0.34, bw + 0.3), Basis(), conc)
 		for sz: float in [ - 1.0, 1.0]:
