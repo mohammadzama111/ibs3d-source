@@ -3919,12 +3919,22 @@ func _road_footpath(face_st: SurfaceTool, top_st: SurfaceTool, pts: PackedVector
 				var nb: Vector3 = o1 + left * (0.16 * sgn)
 				var nc: Vector3 = o1 + left * (0.48 * sgn)
 				var nd: Vector3 = o0 + left * (0.48 * sgn)
-				var ncol: = Color("#4f4a43")
-				var yq: float = yt + 0.008
-				var q1: Vector3 = Vector3(na.x, yq, na.z)
-				var q2: Vector3 = Vector3(nb.x, yq, nb.z)
-				var q3: Vector3 = Vector3(nc.x, yq, nc.z)
-				var q4: Vector3 = Vector3(nd.x, yq, nd.z)
+				# Recessed: the floor sits 5 cm BELOW the footpath, with a wall up the far side. A
+				# channel painted on the surface reads as a dark stripe; the 5 cm step is what makes
+				# it read as a drain you could put a hand into. The near side needs no wall - the
+				# kerb face is right behind it - and the far side does, or you would see through the
+				# slit into nothing.
+				# Recessed, and at no extra triangles: the strip SLOPES. Its kerb-side edge is 5 cm
+				# below the footpath and its inner edge meets the footpath flush, so the channel is
+				# lowest at the kerb - which is where a nali actually drains - and the 5 cm step
+				# shows as the channel's outer wall, with the kerb face behind it. A second wall quad
+				# up the inner side was built and measured first: +10,476 prim for a face you cannot
+				# see from the road, so it went.
+				var ncol: = Color("#3f3b36")
+				var q1: Vector3 = Vector3(na.x, yt - 0.050, na.z)
+				var q2: Vector3 = Vector3(nb.x, yt - 0.050, nb.z)
+				var q3: Vector3 = Vector3(nc.x, yt + 0.002, nc.z)
+				var q4: Vector3 = Vector3(nd.x, yt + 0.002, nd.z)
 				for v in _wind3(q1, q2, q3) + _wind3(q1, q3, q4):
 					_drain_st.set_uv(Vector2.ZERO)
 					_drain_st.set_color(ncol)

@@ -244,3 +244,17 @@ Follow-up (same day, parent's two notes): the crown now uses the bush clump's ow
 higher and catches more sun, so a brighter green read as a different plant standing in the hedge -
 and the trunk starts 0.25 m under the soil, so a median that is not perfectly level never shows a
 gap under a tree. Tri counts unchanged: 80 a tree, 34 a bush clump.
+
+## Kerb nali, recessed at no cost (R186)
+
+The nali was a flat strip 8 mm above the footpath: a dark stripe, not a channel. It is now sloped -
+its kerb-side edge 5 cm below the footpath, its inner edge flush - so the channel is lowest at the
+kerb, where a nali actually drains, and the 5 cm step reads as the channel's outer wall with the
+kerb face behind it.
+
+The first version added a second wall quad up the inner side: measured at **+10,476 prim** (966,133
+-> 976,609, dc unchanged) for a face you cannot see from the road. Dropped. The sloped strip uses the
+same two triangles as the flat one, so the recess is free: prim stays 966,133 / dc 479 / objs 795.
+
+Honest note: at 10 m the change is 1-2 px. It reads as a groove line from close range and as nothing
+from the saddle. Kept because it costs nothing.
