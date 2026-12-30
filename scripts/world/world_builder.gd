@@ -3298,6 +3298,7 @@ func _build_roads() -> void :
 		road_mat = mat_asphalt_sh
 	_finish_surface(asphalt_st, road_mat, "RoadsAsphalt")
 	_wind_pair()
+	_city_zebra(mark_st)
 	if OS.get_environment("IBS_NOMARK") == "":
 		_finish_surface(mark_st, mat_marking, "RoadMarkings")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
@@ -3951,6 +3952,63 @@ func _ribbon_mesh(pts: PackedVector3Array, half_width: float) -> ArrayMesh:
 	if mesh.get_surface_count() == 0:
 		return null
 	return mesh
+
+
+func _city_zebra(st: SurfaceTool) -> void :
+	# A signalised junction was bare asphalt: the lane paint stops short of the disc and the crossing
+	# itself carried nothing. Every city junction sits on the same nine grid points the junction boards
+	# use, so the crossing can be laid from the road data instead of guessed.
+	# A bar is 0.45 m with a 0.45 m gap and the band is 2.8 m deep, which is what a UP crossing looks
+	# like under a bike; 14 bars per approach is 28 triangles. All of it goes into the existing
+	# RoadMarkings surface, so no new draw call, and it keeps the same 35 mm lift as the lane dashes.
+	var bar: float = 0.45
+	var gap: float = 0.45
+	var deep: float = 2.8
+	var off: float = 11.5
+	for jx in [ - 240.0, 0.0, 240.0]:
+		for jz in [ - 240.0, 0.0, 240.0]:
+			var hwx: float = 0.0
+			var hwz: float = 0.0
+			for road in WorldLayout.roads():
+				var k2: = String(road["kind"])
+				if k2 != "city" and k2 != "ring" and k2 != "industrial":
+					continue
+				var pts2: = _sample_polyline(road["points"], 7.0)
+				var near: = false
+				for p2 in pts2:
+					if absf(p2.x - jx) < 8.0 and absf(p2.z - jz) < 8.0:
+						near = true
+						break
+				if not near:
+					continue
+				var dirx: = 0.0
+				for i2 in range(pts2.size() - 1):
+					if absf(pts2[i2].x - jx) < 9.0 and absf(pts2[i2].z - jz) < 9.0:
+						var d2: Vector3 = pts2[i2 + 1] - pts2[i2]
+						dirx = absf(d2.x) - absf(d2.z)
+						break
+				var hw2: float = float(road["width"]) * 0.5
+				if dirx >= 0.0:
+					hwx = maxf(hwx, hw2)
+				else:
+					hwz = maxf(hwz, hw2)
+			for s2: float in [ - 1.0, 1.0]:
+				if hwx > 1.0:
+					_zebra_band(st, Vector3(jx + s2 * off, 0.06, jz), Vector3(1, 0, 0), hwx, deep, bar, gap)
+				if hwz > 1.0:
+					_zebra_band(st, Vector3(jx, 0.06, jz + s2 * off), Vector3(0, 0, 1), hwz, deep, bar, gap)
+
+
+func _zebra_band(st: SurfaceTool, c: Vector3, dir: Vector3, hw: float, deep: float, bar: float, gap: float) -> void :
+	var across: = Vector3( - dir.z, 0.0, dir.x)
+	var z0: float = - hw + 0.6
+	while z0 + bar <= hw - 0.6:
+		var a: Vector3 = c + across * z0 + dir * ( - deep * 0.5)
+		var b: Vector3 = c + across * z0 + dir * (deep * 0.5)
+		var e: Vector3 = c + across * (z0 + bar) + dir * (deep * 0.5)
+		var f: Vector3 = c + across * (z0 + bar) + dir * ( - deep * 0.5)
+		_quad(st, a, b, e, f)
+		z0 += bar + gap
 
 
 func _markings(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
