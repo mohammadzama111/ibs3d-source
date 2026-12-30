@@ -4587,7 +4587,8 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 	var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
 	# Cloth fades in the sun. The canvas was reading brighter and more saturated than the tin sheet
 	# beside it, which is backwards for a street under a hard sky: 22% of the colour comes out.
-	c = c.desaturated(0.22)
+	var lum: float = c.get_luminance()
+	c = c.lerp(Color(lum, lum, lum), 0.22)
 	if style == 1:
 		# tin: one flat sheet, dull galvanised grey, no stripes at all
 		c = Color("#8e9195")
