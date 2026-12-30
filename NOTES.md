@@ -1,4 +1,23 @@
 
+## A window's visible surface is the reveal box, not the glass quad (step C, part 2)
+
+`_win_reveal()` places a `_reveal_box` at `half + 0.065` with a 0.02 thickness, so it spans
+half+0.055..half+0.075, and `_win_glass()` puts the glass quad at `half + 0.07` - INSIDE that box. The
+glass is therefore buried: a magenta probe on `_win_mat` at 21:00 in a 1,280x720 street frame finds only
+444 px of it, and `_win_dark_mat` another 202 px, while the panes fill a large part of the frame. That is
+why no window ever glowed at night, however the glass material was set (emission_enabled true + energy
+3.2 on the very material the batch draws with, and the frame stayed dark).
+
+The fix that works is to light what the eye actually sees: `_reveal_mat` now carries a warm emission
+(#ffb877, energy 0.95) that `set_night_facades()` switches on at night and off by day. Measured: night
+21:00 frame changes 30,463 px and the panes read as warm lit rooms; the 13:00 day frame is 0 px
+different; LOW stays 966,133 prim / 479 dc / 795 objs and HIGH 2,141,260 / 695 / 1011. Energy 2.6 was
+tried first and blew the panes to flat white (6,000+ px clipped) - with project-wide glow off there is
+no bloom to soften it, so the energy has to stay near 1.
+
+Follow-up worth doing properly: pull the glass quad out to half+0.09 so the pane is real glass in front
+of the reveal. That changes the day look, so it needs a before/after frame from the parent's side.
+
 ## The night pass was dying on a freed node (step C, part 1)
 
 `set_night_facades()` wrote `pool.visible` on every node in `lamp_pools`, and that array can hold nodes

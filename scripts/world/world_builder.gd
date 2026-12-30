@@ -1235,6 +1235,14 @@ func _win_reveal(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float,
 		_reveal_mat = StandardMaterial3D.new()
 		_reveal_mat.albedo_color = Color("#3b342c")
 		_reveal_mat.roughness = 1.0
+		# This is the surface a window actually shows. The glass quad sits 5 mm INSIDE this box, so it
+		# is buried and only 444 px of it is ever visible in the street frame (magenta probe on _win_mat,
+		# 21:00, 1,280x720) - which is why no window has ever glowed at night however the glass material
+		# was set. The reveal is what the eye sees, so the reveal is what gets the night light: a lit
+		# room behind the opening. emission stays off by day, so the day frame is untouched.
+		_reveal_mat.emission = Color("#ffb877")
+		_reveal_mat.emission_energy_multiplier = 0.95
+		_reveal_mat.emission_enabled = false
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.065) + Vector3(0.0, y, 0.0))
 	var xf: = Transform3D(bb * Basis.from_scale(Vector3(win_w + 0.12, win_h + 0.12, 0.02)), base)
@@ -1378,6 +1386,8 @@ func set_night_facades(on: bool) -> void :
 		mat_marking.emission_energy_multiplier = 0.0 if on else 0.12
 	if _win_mat:
 		_win_mat.emission_enabled = on
+	if _reveal_mat != null:
+		_reveal_mat.emission_enabled = on
 	# the wall texture no longer carries painted windows, so the real window quads are the windows
 	# and they stay visible day and night; only their emission switches on at night.
 	if win_batch != null:
