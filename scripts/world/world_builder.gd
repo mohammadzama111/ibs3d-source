@@ -835,6 +835,10 @@ func _make_materials() -> void :
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	# The footpath is the largest surface under the camera and it was one flat grey: at 12 m a plain
+	# colour reads as paper. A grain tile at ~0.55 m scale gives it tooth without a single extra
+	# triangle or draw call.
+	_apply_grain(mat_footpath, 1.8)
 	mat_footpath.albedo_texture = _worn_texture()
 	mat_footpath.set("texture_repeat", 2)  # mirrored: a tiled texture never shows a seam
 	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
@@ -1655,6 +1659,45 @@ func fix_flat_winding() -> void :
 		print("WIND fixed ", mi.name, " flipped=", flipped)
 	print("WIND total flipped=", total)
 
+
+var _grain_tex: ImageTexture = null
+
+
+func _grain_get() -> ImageTexture:
+	# One 128 px grain tile for every surface that needs "tooth". Shared, so the cost is one small
+	# texture on the phone no matter how many materials use it.
+	if _grain_tex != null:
+		return _grain_tex
+	var n: = 128
+	var img: = Image.create(n, n, false, Image.FORMAT_RGB8)
+	var nz: = FastNoiseLite.new()
+	nz.seed = 91
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	nz.frequency = 0.11
+	var rng: = RandomNumberGenerator.new()
+	rng.seed = 4711
+	for y in range(n):
+		for x in range(n):
+			var v: = nz.get_noise_2d(float(x), float(y))
+			var g: = 0.78 + 0.20 * clampf(0.5 + v * 0.5, 0.0, 1.0)
+			if rng.randf() < 0.02:
+				g -= 0.07
+			img.set_pixel(x, y, Color(g, g, g))
+	img.generate_mipmaps()
+	_grain_tex = ImageTexture.create_from_image(img)
+	return _grain_tex
+
+
+func _apply_grain(m: StandardMaterial3D, scale: float) -> void:
+	# Triplanar, because these meshes carry UV (0,0) everywhere: a UV-mapped tile would be one flat
+	# colour. The grain averages 0.93, so the albedo is divided by that to keep the surface's own tone.
+	if m == null:
+		return
+	m.albedo_texture = _grain_get()
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(scale, scale, scale)
+	var c: = m.albedo_color
+	m.albedo_color = Color(minf(c.r / 0.88, 1.0), minf(c.g / 0.88, 1.0), minf(c.b / 0.88, 1.0), c.a)
 
 func _mat(c: Color, metallic: float, roughness: float) -> StandardMaterial3D:
 	var m: = StandardMaterial3D.new()

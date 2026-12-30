@@ -1,4 +1,17 @@
 
+## Step D, part 1: the footpath gets tooth (one shared 128 px grain tile)
+
+The footpath is the largest surface under the camera and it was one flat grey. `_apply_grain()` gives it a
+128 px FastNoiseLite grain tile (0.78-0.98 grey, mean 0.88, albedo divided by that mean so the surface
+keeps its tone), applied TRIPLANAR because these meshes carry UV (0,0) everywhere - a UV-mapped tile would
+come out as a single flat colour. The tile is built once and shared, so the phone cost is one small
+texture however many materials use it.
+
+Measured on the street camera: LOW prim 845,269 / dc 498 (before: 847,357 / 502), HIGH 1,726,436 / 739,
+day frame 47,026 px changed but max delta only 13 - a fine mottle across the footpath band, which is what
+it should be. A first pass at 0.88-0.98 grain was invisible (0 px over the threshold), so the contrast
+went to 0.78-0.98.
+
 ## A hoarding's printed face is the brand block, and the palette is dark (step C, part 4)
 
 With the glow quad night-only, hoardings read as near-black slabs at noon. Hide tests located the board
