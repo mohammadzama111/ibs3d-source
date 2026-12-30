@@ -5022,7 +5022,10 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		# wheel detail is split by quality tier, not thrown away: the parent wants the full wheel on
 		# High and a cheap one on Low. Low = 4 spokes + 12 sides, High/Ultra = 6 spokes + 16 sides.
 		var hiw: bool = float(quality.get("detail", 1.0)) >= 0.5
-		var wseg: int = 16 if hiw else 12
+		# 12 sides was measured at 2 m and still reads as a 12-gon (build/cycO_lowwheel.png), which is
+		# exactly the "aath-kona pahiye" the parent rejected - and the phone runs Low (3 GB -> preset 0),
+		# so the sides stay at 16 on every tier. The tier only takes spokes: 4 on Low, 6 on High.
+		var wseg: int = 16
 		var wspokes: int = 6 if hiw else 4
 		for wx: float in [ - 0.56, 0.56]:
 			# A wheel is three parts, not one plate: a thin dark tyre, a light rim inside it, and thin
