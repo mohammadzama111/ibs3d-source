@@ -3965,6 +3965,12 @@ func _city_zebra(st: SurfaceTool) -> void :
 	var gap: float = 0.45
 	var deep: float = 2.8
 	var off: float = 11.5
+	# HEIGHT, and why it is not the lane dashes' 0.035: the asphalt ribbon is laid at y = 0.02
+	# (_ribbon(target, samples, hw, 0.02) further up), so a dash sits 15 mm over it. At the 10-30 m a
+	# rider reads a crossing from, 15 mm loses the depth test and the bars vanish - which is exactly
+	# what the first attempt did (geometry present, +1008 prim, nothing on screen). 40 mm over the
+	# ribbon holds at every junction because that ribbon offset is the same for every road.
+	var y: float = 0.02 + 0.04
 	for jx in [ - 240.0, 0.0, 240.0]:
 		for jz in [ - 240.0, 0.0, 240.0]:
 			var hwx: float = 0.0
@@ -3994,9 +4000,9 @@ func _city_zebra(st: SurfaceTool) -> void :
 					hwz = maxf(hwz, hw2)
 			for s2: float in [ - 1.0, 1.0]:
 				if hwx > 1.0:
-					_zebra_band(st, Vector3(jx + s2 * off, 0.06, jz), Vector3(1, 0, 0), hwx, deep, bar, gap)
+					_zebra_band(st, Vector3(jx + s2 * off, y, jz), Vector3(1, 0, 0), hwx, deep, bar, gap)
 				if hwz > 1.0:
-					_zebra_band(st, Vector3(jx, 0.06, jz + s2 * off), Vector3(0, 0, 1), hwz, deep, bar, gap)
+					_zebra_band(st, Vector3(jx, y, jz + s2 * off), Vector3(0, 0, 1), hwz, deep, bar, gap)
 
 
 func _zebra_band(st: SurfaceTool, c: Vector3, dir: Vector3, hw: float, deep: float, bar: float, gap: float) -> void :
