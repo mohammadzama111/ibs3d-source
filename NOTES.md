@@ -1,4 +1,14 @@
 
+## The night pass never ran on a daytime start (step C, part 3)
+
+`_update_facade_emission()` only calls `set_night_facades()` when the clock FLIPS. The game starts at
+13:00, so on a fresh load the pass had never run and every night-only layer stayed at its default
+visible state: shop-board glow and spill, hoarding glow, lamp pools. The bazaar's signs were lit at
+noon. Hiding the shop-board glow alone at 13:00 changed 969 px, and the whole pass applied once changes
+25,928 px of the street frame - with 2,088 fewer primitives and 4 fewer draw calls, because those layers
+now stop drawing by day. The 21:00 night frame is 0 px different, i.e. nothing that was right got
+touched. Fix: `builder.set_night_facades(false)` once at the end of the build.
+
 ## Shop fronts are per 60 m cell, so the far ones can stop drawing (reserve, 30 Dec)
 
 `CityShopFronts` was one mesh for the whole city: 183,756 of the 966,133 triangles in a single street

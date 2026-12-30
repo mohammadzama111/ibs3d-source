@@ -134,6 +134,11 @@ func _build_world() -> void :
 	builder.win_batch.visible = builder.win_batch != null
 	builder.fix_flat_winding()
 	builder.check_all_winding()
+	# The night pass only runs when the clock FLIPS, so on a daytime start it had never run: every
+	# night-only layer (shop-board glow and spill, hoarding glow, lamp pools) sat visible in daylight.
+	# Measured at 13:00: hiding the shop-board glow alone changed 969 px of the street frame, i.e. the
+	# bazaar's signs were lit at noon. Apply the day state once, right after the build.
+	builder.set_night_facades(false)
 	if OS.get_environment("IBS_ROADDBG") != "":
 		for c in get_children():
 			var mi: = c as MeshInstance3D
