@@ -4524,6 +4524,7 @@ func _build_city() -> void :
 			if rng.randf() < 0.62:
 				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			# A frontage carries either a market cart or parked two-wheelers, never both: they were
 			# landing in the same 2 m and the moped read as part of the thela. The cart decides first.
@@ -4541,7 +4542,7 @@ func _build_city() -> void :
 		# was a plain grey box 2.8 m in front of a shop front that blocked every shop shot.
 
 	_build_hoardings()
-	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count)
+	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count, "  end faces: ", _end_face_count)
 	_finish_surface(shop_st, mat_vc, "CityShopFronts")
 	var shop_node: = root.get_node_or_null("CityShopFronts") as MeshInstance3D
 	if shop_node:
@@ -6478,6 +6479,64 @@ func _shop_kind(idx: int) -> int :
 	return 2
 
 
+func _road_sample_pts() -> Array:
+	# City road centre-line samples every 6 m, computed ONCE for the whole pass. Used to test whether
+	# a building's SIDE face also opens onto a road (see _end_face_ground).
+	if _road_pts.size() > 0:
+		return _road_pts
+	for r in WorldLayout.roads():
+		if String(r["kind"]) != "city":
+			continue
+		for q in _sample_polyline(r["points"], 6.0):
+			_road_pts.append(q)
+	return _road_pts
+
+
+func _end_face_ground(shop_st: SurfaceTool, pos: Vector3, foot: float, idx: int) -> void :
+	# Row-end buildings: the shopfront pass only ever dresses the +/-z face (one front_side per
+	# building), so the SIDE of a row-end building that opens onto the cross street was bare wall from
+	# the paving line to the first floor. In build/ab_next1.png that is the nearest building on the left
+	# - a blank orange slab across ~8% of the frame - while every building behind it has a shutter and
+	# a plinth. A UP corner plot has a shop on the cross-street face too.
+	# Only faces a CITY ROAD actually looks at get dressed, with a plain rolling shutter: no board, no
+	# text, so this adds no signage. Deterministic from idx, never from rng - a new rng draw here would
+	# re-roll every building placed after it.
+	var pts: Array = _road_sample_pts()
+	var half: float = foot * 0.5
+	var frame_col: = Color("#7f7b71")
+	var conc: = Color("#cfc9bb")
+	var shutter_col: = Color("#5f6a68")
+	var rib_col: = Color("#4a5250")
+	for s2: float in [ - 1.0, 1.0]:
+		var face: float = pos.x + s2 * half
+		var ok: bool = false
+		for q in pts:
+			if absf(float(q.z) - pos.z) > half + 1.0:
+				continue
+			var d: float = (float(q.x) - face) * s2
+			if d > 0.5 and d < 18.0:
+				ok = true
+				break
+		if not ok:
+			continue
+		_end_face_count += 1
+		if OS.get_environment("IBS_ENDFACE") != "":
+			print("ENDFACE p=(%.1f,%.1f) face_x=%.1f s=%.0f foot=%.1f" % [pos.x, pos.z, face, s2, foot])
+		var zf: float = s2 * (half + 0.03)
+		var bw: float = minf(5.4, foot * 0.55)
+		# concrete plinth: the shop does not start at the paving line
+		_box_vc(shop_st, pos + Vector3(zf, 0.18, 0.0), Vector3(0.26, 0.34, bw + 0.3), Basis(), conc)
+		for sz: float in [ - 1.0, 1.0]:
+			_box_vc(shop_st, pos + Vector3(zf, 1.45, sz * bw * 0.5), Vector3(0.22, 2.9, 0.26), Basis(), frame_col)
+		_box_vc(shop_st, pos + Vector3(zf, 2.62, 0.0), Vector3(0.22, 0.28, bw + 0.26), Basis(), frame_col)
+		# shutter: a thin panel on the wall plane with five ribs standing proud of it, so at speed it
+		# reads as a pulled-down rolling shutter and not as a flat dark rectangle
+		_box_vc(shop_st, pos + Vector3(zf, 1.42, 0.0), Vector3(0.05, 2.16, bw - 0.05), Basis(), shutter_col)
+		for ri in range(5):
+			var ry: float = 0.56 + 0.44 * float(ri)
+			_box_vc(shop_st, pos + Vector3(zf + s2 * 0.035, ry, 0.0), Vector3(0.05, 0.06, bw - 0.05), Basis(), rib_col)
+
+
 func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
 	# The ground floor is what makes a block a bazaar. A whitewashed frame with glass or a rolling
 	# shutter, a painted board over it, and the shop's name where a rider can read it at speed.
@@ -7461,6 +7520,8 @@ func _market_stall(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx:
 
 var _last_pole: Vector3 = Vector3.ZERO
 var _bin_count: int = 0
+var _end_face_count: int = 0
+var _road_pts: Array = []
 var _stall_count: int = 0
 var _pole_count: int = 0
 var _pump_count: int = 0
