@@ -3196,7 +3196,11 @@ func _road_fill_skirt(st: SurfaceTool, pts: PackedVector3Array, hw: float, kind:
 	# stitched between consecutive stations, so every triangle has area by construction.
 	# IBS_FILLNST: point count along the outward profile. 11 is smooth but expensive; the slope is
 	# a straight line on flat ground, so the number is measured, never assumed.
-	var NST: int = 11
+	# Measured 30 Dec with drawaudit: 11 -> 5 points along the outward profile costs 55 px on the
+	# ghat frame (0.06% of the frame) and 1284 px on the city street frame, and saves 16% of the
+	# drawn primitives at the ghat camera and 5.7% on LOW at the street camera. 11 was never
+	# measured, it was just "smooth".
+	var NST: int = 5
 	var _nst_env: String = OS.get_environment("IBS_FILLNST")
 	if _nst_env != "":
 		NST = maxi(3, int(_nst_env))
