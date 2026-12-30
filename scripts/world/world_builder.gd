@@ -388,6 +388,12 @@ var mat_dirt: StandardMaterial3D
 var mat_pave_wear: StandardMaterial3D
 var mat_grime: StandardMaterial3D
 var _grime_st: SurfaceTool = null
+# ONE height for every painted marking on the ground. The asphalt ribbon is laid at y = 0.02 and the
+# lane dashes used to sit 15 mm over it: at the 10-30 m a rider reads a line from, 15 mm loses the
+# depth test and the paint disappears (that is exactly how the first zebra attempt failed - geometry
+# present, +1008 prim, nothing on screen). 40 mm over the ribbon holds at any distance and reads flat
+# even from a 10 cm grazing camera. Every new marking uses this, so none of them picks its own height.
+const PAINT_Y: float = 0.02 + 0.04
 var mat_marking: StandardMaterial3D
 var village_pois: Array = []
 var mat_grass: StandardMaterial3D
@@ -3970,7 +3976,7 @@ func _city_zebra(st: SurfaceTool) -> void :
 	# rider reads a crossing from, 15 mm loses the depth test and the bars vanish - which is exactly
 	# what the first attempt did (geometry present, +1008 prim, nothing on screen). 40 mm over the
 	# ribbon holds at every junction because that ribbon offset is the same for every road.
-	var y: float = 0.02 + 0.04
+	var y: float = PAINT_Y
 	for jx in [ - 240.0, 0.0, 240.0]:
 		for jz in [ - 240.0, 0.0, 240.0]:
 			var hwx: float = 0.0
@@ -4033,15 +4039,15 @@ func _markings(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
 		var left: = Vector3( - dir.z, 0.0, dir.x)
 		if acc > 6.0:
 			acc = 0.0
-			var a: = p0 + Vector3(0, 0.035, 0) - dir * 1.2
-			var b: = p0 + Vector3(0, 0.035, 0) + dir * 1.2
+			var a: = p0 + Vector3(0, PAINT_Y, 0) - dir * 1.2
+			var b: = p0 + Vector3(0, PAINT_Y, 0) + dir * 1.2
 			var w: = 0.12
 			_quad(st, a - left * w, b - left * w, b + left * w, a + left * w)
 
 		# the edge line sits at the road's own edge now. It used to be a hard 6.5 m, so on a 24 m
 		# highway it floated a lane and a half in from the shoulder.
-		_quad(st, p0 + left * (hw - 0.35) + Vector3(0, 0.035, 0), p1 + left * (hw - 0.35) + Vector3(0, 0.035, 0), 
-			p1 + left * (hw - 0.15) + Vector3(0, 0.035, 0), p0 + left * (hw - 0.15) + Vector3(0, 0.035, 0))
+		_quad(st, p0 + left * (hw - 0.35) + Vector3(0, PAINT_Y, 0), p1 + left * (hw - 0.35) + Vector3(0, PAINT_Y, 0), 
+			p1 + left * (hw - 0.15) + Vector3(0, PAINT_Y, 0), p0 + left * (hw - 0.15) + Vector3(0, PAINT_Y, 0))
 
 
 func _edge_lines(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
@@ -4058,10 +4064,10 @@ func _edge_lines(st: SurfaceTool, pts: PackedVector3Array, hw: float) -> void :
 		dir = dir.normalized()
 		var left: = Vector3( - dir.z, 0.0, dir.x)
 		for sgn: float in [-1.0, 1.0]:
-			var a0: = p0 + left * sgn * (hw - 0.30) + Vector3(0, 0.035, 0)
-			var b0: = p1 + left * sgn * (hw - 0.30) + Vector3(0, 0.035, 0)
-			var a1: = p0 + left * sgn * (hw - 0.30 - w) + Vector3(0, 0.035, 0)
-			var b1: = p1 + left * sgn * (hw - 0.30 - w) + Vector3(0, 0.035, 0)
+			var a0: = p0 + left * sgn * (hw - 0.30) + Vector3(0, PAINT_Y, 0)
+			var b0: = p1 + left * sgn * (hw - 0.30) + Vector3(0, PAINT_Y, 0)
+			var a1: = p0 + left * sgn * (hw - 0.30 - w) + Vector3(0, PAINT_Y, 0)
+			var b1: = p1 + left * sgn * (hw - 0.30 - w) + Vector3(0, PAINT_Y, 0)
 			_quad(st, a0, b0, b1, a1)
 
 
