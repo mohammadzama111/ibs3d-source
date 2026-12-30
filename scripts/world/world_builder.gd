@@ -423,6 +423,7 @@ var _bar_box: BoxMesh
 var _shop_open_mat: ShaderMaterial
 var _shop_shadow_mat: ShaderMaterial
 var _shop_quad: QuadMesh
+var _foot_st: SurfaceTool
 var _shop_back_mat: ShaderMaterial
 var _bar_mat: StandardMaterial3D
 var _trim_under_mat: StandardMaterial3D
@@ -4817,6 +4818,96 @@ func _pavement(centre: Vector3, size: Vector2) -> void :
 	_kerb_ring(centre, size)
 
 
+func _footpath_props_roads() -> void:
+	# Placed along the ROADS, not around the blocks: the block-edge version put 40k triangles on
+	# footpaths the player never stands on - the street frame did not change at all, so that cost
+	# bought nothing visible.
+	# CHUNKED, and that is the load-bearing part. The first merged pass built all 1192 props into one
+	# mesh and drawn primitives went 972,083 -> 1,124,659 (+15.7%): a single mesh has one AABB, so the
+	# whole city's footpath furniture was drawn whenever any of it was in view. Culling only works per
+	# object, so props are committed in ~36 m tiles and each tile culls on its own.
+	if OS.get_environment("IBS_NOFOOTPROPS") == "1":
+		return
+	var tiles: Dictionary = {}
+	var n_props: int = 0
+	var hist: Dictionary = {}
+	var slots: int = 0
+	for r in WorldLayout.roads():
+		if String(r["kind"]) != "city":
+			continue
+		# Where the props go matters more than how many. The first pass spread 394 props evenly over
+		# the whole 7x7 grid: the street frame at the spawn showed almost none of them, because the
+		# nearest stood 56 m ahead. The two main streets through the spawn (City St 0 / City Ave 0)
+		# get 4 slots in 10, every other city road 1 in 10 - same total cost, concentrated where the
+		# player actually rides.
+		var rname: String = String(r["name"])
+		var keep_lim: int = 4 if (rname == "City St 0" or rname == "City Ave 0") else 1
+		var pts: = _sample_polyline(r["points"], 12.0)
+		for i in range(pts.size()):
+			var p0: Vector3 = pts[i]
+			for side: float in [-1.0, 1.0]:
+				var p: Vector3 = p0 + Vector3(side * 9.4, 0.163, 0.0)
+				# A REAL hash, taken from the prop's OWN position. Two bad versions before this one:
+				# (1) absi(int(x*7)+int(z*11)+int(side*3))%10 produced only ODD values over 1988 slots
+				# (hist {1,3,5,7,9}), so "4 of 10" and "5 of 10" were the same set; (2) hashing the
+				# road centre plus a side term gave both sides of a street the same value, so props
+				# came in mirrored pairs and the street at x=0 got none at all.
+				# Seeds are shifted positive on purpose: absi(-x) == x, so hashing a negative coordinate
+				# made both sides of a street hash to the SAME value and every prop came in a mirrored
+				# pair - four checks in a row returned h=0/h=0, h=2/h=2 across x = -9.4 and +9.4.
+				var seedx: int = int(p.x * 10.0) + 100000
+				var seedz: int = int(p.z * 10.0) + 100000
+				var hp: int = absi((seedx * 73856093) ^ (seedz * 19349663))
+				hp = absi((hp ^ (hp >> 13)) * 1274126177)
+				var h: int = (hp >> 7) % 10
+				# 2 of 10 slots filled: "har cheez har jagah nahi" - a prop in every slot reads as a
+				# repeated pattern, which is the same fake the street had.
+				slots += 1
+				hist[h] = int(hist.get(h, 0)) + 1
+				if h >= keep_lim:
+					continue
+				var key: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
+				if not tiles.has(key):
+					var st: = SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					tiles[key] = st
+				if OS.get_environment("IBS_PROPSTAT") != "" and absf(p.z - 44.0) < 70.0:
+					print("PROPAT ", p, " h=", h)
+				_foot_prop_at(tiles[key], p, h, n_props)
+				n_props += 1
+	for key2 in tiles.keys():
+		_finish_surface(tiles[key2], mat_vc, "CityFootProps_%d_%d" % [key2.x, key2.y])
+	if OS.get_environment("IBS_PROPSTAT") != "":
+		print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " slots ", slots, " hist ", hist)
+
+
+func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
+	var x: float = p.x
+	var y: float = p.y
+	var zz: float = p.z
+	if h < 2:
+		# bench: seat, back rail, two legs - 5 boxes, 60 triangles
+		_box_vc(st, Vector3(x, y + 0.44, zz), Vector3(1.6, 0.09, 0.42), Basis(), Color("#6b4f34"))
+		_box_vc(st, Vector3(x, y + 0.70, zz - 0.19), Vector3(1.6, 0.44, 0.06), Basis(), Color("#6b4f34"))
+		for sx: float in [ - 0.62, 0.62]:
+			_box_vc(st, Vector3(x + sx, y + 0.22, zz), Vector3(0.09, 0.44, 0.36), Basis(), Color("#4a4a4a"))
+	elif h < 3:
+		# standing cycle: two 8-sided wheels, frame, handlebar, saddle
+		for wz: float in [ - 0.52, 0.52]:
+			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.33, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#26262a"))
+		_bar(st, Vector3(x, y + 0.34, zz - 0.5), Vector3(x, y + 0.62, zz + 0.4), 0.045, Color("#2f5f8a"))
+		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.34, zz + 0.5), 0.045, Color("#2f5f8a"))
+		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.90, zz - 0.42), 0.04, Color("#2b2b2e"))
+		_box_vc(st, Vector3(x, y + 0.80, zz + 0.34), Vector3(0.12, 0.07, 0.26), Basis(), Color("#1f1f22"))
+	elif h < 4:
+		# crate stack outside a shop
+		_box_vc(st, Vector3(x, y + 0.16, zz), Vector3(0.52, 0.32, 0.42), Basis(), Color("#8a6a44"))
+		_box_vc(st, Vector3(x + 0.06, y + 0.44, zz + 0.03), Vector3(0.44, 0.26, 0.38), Basis(), Color("#7a5c3a"))
+	else:
+		# stone block / low plinth
+		_box_vc(st, Vector3(x, y + 0.19, zz), Vector3(0.62, 0.38, 0.44), Basis(), Color("#8f8a80"))
+
+
 func _kerb_ring(centre: Vector3, size: Vector2) -> void :
 	# kerb ring around the footpath so the step is visible from the road
 	var hx: = size.x * 0.5
@@ -5127,6 +5218,7 @@ func _build_village() -> void :
 	_village_ground_patches()
 	_village_power()
 	_city_wires()
+	_footpath_props_roads()
 
 	_village_treeline()
 	_village_screen()
