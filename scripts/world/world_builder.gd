@@ -5144,7 +5144,9 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		# The whole bike is built in its own local frame and then yawed 18 deg, so it is not perfectly
 		# side-on: a dead-flat profile reads as a 2D cutout from the street camera (parent, 30 Dec).
 		var yb: Basis = Basis(Vector3.UP, deg_to_rad(18.0))
-		var co: Vector3 = Vector3(x, y, zz)
+		# the tyre is a 0.30 m disc centred at 0.31, so its bottom sat 1 cm above the pavement: the
+		# cycle was very slightly floating. Dropping the whole bike 1 cm puts the tyre on the surface.
+		var co: Vector3 = Vector3(x, y - 0.01, zz)
 		var whb: Basis = yb * Basis(Vector3.RIGHT, PI * 0.5)
 		# wheel detail is split by quality tier, not thrown away: the parent wants the full wheel on
 		# High and a cheap one on Low. Low = 4 spokes + 12 sides, High/Ultra = 6 spokes + 16 sides.
