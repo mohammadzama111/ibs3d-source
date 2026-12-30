@@ -416,6 +416,13 @@ var _trim_sill_mat: StandardMaterial3D
 var _win_dark_mat: StandardMaterial3D
 var _win_shutter_mat: StandardMaterial3D
 var _bar_box: BoxMesh
+# Shop opening: a shader panel instead of a dark box. A box has a hard edge, and the parent's crop
+# showed it as a seam and as a black cut-out under the counter. The panel feathers its top edge,
+# runs a vertical gradient (light at the opening, deep behind), and the same shader draws the
+# contact shadow under the counter as a soft dark band instead of a rectangle.
+var _shop_open_mat: ShaderMaterial
+var _shop_shadow_mat: ShaderMaterial
+var _shop_quad: QuadMesh
 var _bar_mat: StandardMaterial3D
 var _trim_under_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
@@ -1120,6 +1127,30 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				faces_n[fi] += 1
 	_last_face_counts = faces_n
 	return placed
+
+
+func _shop_open_panel(pos: Vector3, z: float, w: float, side: float, y: float, h: float) -> void:
+	if _shop_open_mat == null:
+		_shop_quad = QuadMesh.new()
+		_shop_quad.size = Vector2.ONE
+		var sh: = Shader.new()
+		sh.code = SHOP_OPEN_SHADER
+		_shop_open_mat = ShaderMaterial.new()
+		_shop_open_mat.shader = sh
+		_shop_shadow_mat = ShaderMaterial.new()
+		_shop_shadow_mat.shader = sh
+		_shop_shadow_mat.set_shader_parameter("shadow", 1.0)
+	var rot: = Basis(Vector3.UP, 0.0 if side > 0.0 else PI)
+	var xf: = Transform3D(rot * Basis.from_scale(Vector3(w, h, 1.0)), pos + Vector3(0, y, z))
+	_batcher.add(_shop_quad, _shop_open_mat, xf, true)
+
+
+func _shop_contact_shadow(pos: Vector3, z: float, w: float, side: float, y: float, h: float) -> void:
+	if _shop_shadow_mat == null:
+		_shop_open_panel(pos, z, w, side, y, h)
+	var rot: = Basis(Vector3.UP, 0.0 if side > 0.0 else PI)
+	var xf: = Transform3D(rot * Basis.from_scale(Vector3(w, h, 1.0)), pos + Vector3(0, y, z))
+	_batcher.add(_shop_quad, _shop_shadow_mat, xf, true)
 
 
 func bb_rot(b: Basis, n: Vector3) -> Basis:
@@ -3668,6 +3699,11 @@ func check_all_winding() -> void :
 		var mi: = c as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
+		# A mesh with no surfaces (the shop-opening QuadMesh arrives through the batcher as an empty
+		# surface array) made this advisory check throw three engine errors per node. Guard it: the
+		# winding gate is a safety net, not a source of noise that hides real errors.
+		if mi.mesh.get_surface_count() == 0:
+			continue
 		var mm: Material = mi.get_surface_override_material(0)
 		if mm == null:
 			mm = mi.mesh.surface_get_material(0)
@@ -4024,6 +4060,32 @@ func window_failures() -> Array :
 		if int(e["quads"]) <= 0 or empty_face or int(e.get("violations", 0)) > 0:
 			bad.append(e)
 	return bad
+
+
+const SHOP_OPEN_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_opaque;
+// The inside of a shop at midday: deep, but not flat. Light comes in at the opening, so the tone is
+// lighter at the bottom of the opening and deepens upwards, and the top edge fades into the wall
+// over ~12 cm instead of ending in a straight line.
+uniform vec3 deep : source_color = vec3(0.045, 0.042, 0.036);
+uniform vec3 lit : source_color = vec3(0.215, 0.200, 0.168);
+uniform float feather = 0.12;
+// shadow mode: a soft dark band under the counter, so the counter does not float
+uniform float shadow = 0.0;
+uniform vec3 shadow_col : source_color = vec3(0.030, 0.028, 0.024);
+
+void fragment() {
+	float y = UV.y; // 0 at the top of the quad, 1 at the bottom
+	if (shadow > 0.5) {
+		ALBEDO = shadow_col;
+		ALPHA = 1.0 - smoothstep(0.0, 1.0, y);
+	} else {
+		ALBEDO = mix(deep, lit, pow(clamp(y, 0.0, 1.0), 1.5));
+		ALPHA = smoothstep(0.0, feather, y);
+	}
+}
+"""
 
 
 const FACADE_SHADER: String = """
@@ -6025,14 +6087,21 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		# brightest thing on the shopfront, and every open shop read as a closed pale box. The opening
 		# has to be drawn on the wall plane itself (there is no hole in the kit mesh), with the counter
 		# and the stock standing in FRONT of it.
-		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.03), Vector3(w, 2.2, 0.06), Basis(), Color("#191814"))
+		_shop_open_panel(pos, zf - side * 0.03, w, side, 1.42, 2.2)
 		_box_vc(shop_st, pos + Vector3(0, 1.04, zf - side * 0.12), Vector3(w, 0.14, 0.36), Basis(), Color("#8f8069"))
+		_shop_contact_shadow(pos, zf - side * 0.02, w, side, 0.86, 0.42)
 		for gy: float in [1.6, 2.02]:
 			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.08), Vector3(w * 0.92, 0.08, 0.12), Basis(), Color("#3a332b"))
 		var goods: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52"), Color("#8a5a8f")]
 		for gi in range(5):
-			var gx: float = - w * 0.36 + w * 0.18 * float(gi)
-			_box_vc(shop_st, pos + Vector3(gx, 1.22, zf - side * 0.10), Vector3(0.34, 0.3, 0.3), Basis(), (goods[(idx + gi) % goods.size()] as Color).darkened(0.55))
+			# spacing and size vary, so the stock is not five identical boxes on one straight line
+			var jitter: float = 0.045 * float(((idx * 7 + gi * 13) % 5) - 2)
+			var gx: float = - w * 0.36 + w * 0.18 * float(gi) + jitter
+			var gcol: Color = (goods[(idx + gi) % goods.size()] as Color).darkened(0.45)
+			var gl: float = gcol.get_luminance()
+			gcol = gcol.lerp(Color(gl, gl, gl), 0.30)
+			var gs: float = 0.24 + 0.10 * float((idx + gi * 3) % 3)
+			_box_vc(shop_st, pos + Vector3(gx, 1.22, zf - side * 0.10), Vector3(gs, gs * 0.9, 0.3), Basis(), gcol)
 	elif kind == 1:
 		# rolling shutter. The ribs run ACROSS the shutter, not up it: vertical ribs made the panel
 		# read as a glass showroom with mullions, which is exactly what a steel shop must not be.

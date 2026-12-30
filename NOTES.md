@@ -124,3 +124,16 @@ than cutting: the glass sits 7 cm PROUD of the wall (a real recess needs a hole 
 which is not allowed), and #b6ad9c trim vanished against the cream walls (#cfb98d / #ece7db).
 IBS_REVEAL=1 adds a dark ring 5 mm behind the glass (+1.14% drawn at LOW q0), IBS_SILL=1 adds
 the brighter ledge and its shadow line (+2.28% total).
+
+## Gate: run it BEFORE the push, and let it see runtime errors
+
+`--check-only --script FILE | grep "Parse Error"` passed a file that called Color.desaturated(),
+which does not exist in Godot 4, and a broken commit was pushed. Two holes: the compiler printed
+"Function not found" (a string the grep did not match) and per-file checks cannot resolve autoloads
+at all (world.gd alone reports "Identifier not found: GameState", which is not a bug).
+tools/parsegate.sh now loads the real project headless and fails on SCRIPT ERROR, Parse Error,
+Invalid call, Invalid get index, null instance, out of bounds - while filtering the llvmpipe/ALSA
+noise (index_array_len, iw is null, ERR_CANT_OPEN), which is the software renderer, not the game.
+It caught a real one on its first run: the winding gate called surface_get_material(0) on the
+shop-opening QuadMesh, which reaches the scene as a mesh with no surfaces - three engine errors per
+node. Guarded with get_surface_count() == 0.
