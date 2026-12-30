@@ -6969,25 +6969,25 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var slab_y: float = fy2
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
-			Vector3(bw, 0.17, bd), b, conc)
+			Vector3(bw, 0.24, bd), b, conc)
 		# The slab and its parapet were both the same light concrete, so from the street the balcony
 		# read as a white shelf stuck on the wall: no thickness, no shadow, nothing under it. A 7 cm
 		# dark rim under the slab edge gives it the soffit shadow a real cantilever throws, and a dark
 		# coping on the parapet gives the waist-high wall a top edge instead of a soft cut.
-		_box_vc(st, pos + b * Vector3(bx, slab_y - 0.12, face_sgn * (half + bd * 0.5)),
+		_box_vc(st, pos + b * Vector3(bx, slab_y - 0.155, face_sgn * (half + bd * 0.5)),
 			Vector3(bw + 0.01, 0.07, bd + 0.01), b, Color("#5f5a52"))
-		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.99, face_sgn * (half + bd - 0.06)),
-			Vector3(bw + 0.06, 0.06, 0.20), b, Color("#5f5a52"))
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 1.13, face_sgn * (half + bd - 0.055)),
+			Vector3(bw + 0.06, 0.06, 0.19), b, Color("#5f5a52"))
 		if OS.has_environment("IBS_BALCONY"):
 			var _pw: Vector3 = pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5))
 			var _nn: Vector3 = b * Vector3(0, 0, face_sgn)
 			print("BALCX %.2f %.2f %.2f %.3f %.3f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z])
 		# solid parapet, waist high, plaster - the thing that replaces the railing
-		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.52, face_sgn * (half + bd - 0.06)), 
-			Vector3(bw, 0.88, 0.12), b, conc.darkened(0.10))
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.61, face_sgn * (half + bd - 0.055)), 
+			Vector3(bw, 0.98, 0.11), b, conc.darkened(0.10))
 		for sxe: float in [ - 1.0, 1.0]:
-			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.06), slab_y + 0.52, face_sgn * (half + bd * 0.5)), 
-				Vector3(0.12, 0.88, bd), b, conc.darkened(0.10))
+			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.055), slab_y + 0.61, face_sgn * (half + bd * 0.5)), 
+				Vector3(0.11, 0.98, bd), b, conc.darkened(0.10))
 		# a chhajja over the balcony: a thin concrete eyebrow that throws a shadow line
 		if OS.get_environment("IBS_NOCHHAJJA") == "":
 			# The eyebrow used to be a 12 cm slab reaching bd * 1.15 (over a metre) out of the wall with
