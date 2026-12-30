@@ -228,11 +228,16 @@ func flush(parent: Node3D, shadows: = true) -> int:
 		# the batch costs no extra draw call (unlike splitting it into cells) and drops the instances
 		# the camera cannot reach. IBS_TREERANGE=0 turns it off for an A/B.
 		var _mpl: = String(g["mesh"].resource_path).to_lower()
-		if _mpl.contains("tree") or _mpl.contains("grass") or _mpl.contains("plant") or _mpl.contains("bush"):
+		var _is_rock: bool = _mpl.contains("rock")
+		if _mpl.contains("tree") or _mpl.contains("grass") or _mpl.contains("plant") or _mpl.contains("bush") or _is_rock:
 			# Per quality tier, because the view distance is per tier too. Measured 30 Dec at LOW:
 			# 170 m saved 1.8% (under the 3% bar), 140 m 3.4%, 120 m 13.6% of the drawn primitives.
 			var _tier: int = clampi(int(GameState.get_setting("quality")), 0, 3)
+			# A rock is smaller than a tree, so it stops being resolvable sooner: measured at LOW the
+			# rock group costs 96k drawn primitives and a 1 m rock is about one pixel past 90 m.
 			var _tr: float = [120.0, 220.0, 340.0, 420.0][_tier]
+			if _is_rock:
+				_tr *= 0.75
 			if OS.get_environment("IBS_TREERANGE") != "":
 				_tr = float(OS.get_environment("IBS_TREERANGE"))
 			if _tr > 0.0:
