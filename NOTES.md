@@ -167,3 +167,20 @@ darken the roof surface then.
 `scenes/drawaudit.tscn` with `IBS_AUDIT_Q=0` (LOW, the phone tier) or `2` (HIGH) prints the drawn
 primitive count, draw calls and object count from `RenderingServer.get_rendering_info`. Static
 scene counts are not evidence once culling is on: quote the drawn numbers from this audit.
+
+## release_strip.py — tested end to end (R172)
+`python3 tools/release_strip.py --root DIR` rewrites every `OS.get_environment("IBS_*")` /
+`OS.has_environment(...)` read into a literal (346 reads in 22 files), keeping the expression valid
+(`var _nt: = "" == "1"`). Then `--check` prints `RELEASE CHECK OK`.
+
+Test on a copy (`/tmp/rel` = scripts + scenes + tools + project.godot, assets symlinked):
+- `bash tools/parsegate.sh` in the stripped copy: **PARSE GATE OK**.
+- drawaudit on the stripped copy, with the two stripped switches forced back on in a scratch copy
+  (`_nt = true`, `q = 0`): **prim=941537 dc=477 objs=793** — identical to the real build at
+  IBS_AUDIT_Q=0 IBS_NOTRAFFIC=1. The strip changes no geometry.
+
+GOTCHA: a copy of the project without the `.godot` folder fails the gate with
+`Identifier "BikeDB" not declared` — Godot has no global class cache yet, so `class_name` globals are
+unknown. An unstripped copy fails the same way, so it is not the strip's doing. Run
+`godot --headless --path DIR --import` once (or export normally, which imports) before gating a fresh
+checkout.
