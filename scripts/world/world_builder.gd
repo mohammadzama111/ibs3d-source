@@ -4844,6 +4844,10 @@ func _footpath_props_roads() -> void:
 		return
 	var tiles: Dictionary = {}
 	var n_props: int = 0
+	# Every prop's footprint, so the build itself can prove that no two props stand on one anchor.
+	# The parent's read of the cycle frame: a bench was drawn at the same spot, and the eye joined
+	# them into one handcart. "Dekh kar pata chalega" is not a check - this is.
+	var placed: Array = []
 	for r in WorldLayout.roads():
 		if String(r["kind"]) != "city":
 			continue
@@ -4863,8 +4867,8 @@ func _footpath_props_roads() -> void:
 				hp = absi((hp ^ (hp >> 13)) * 1274126177)
 				var h: int = (hp >> 7) % 10
 				if main:
-					# 4 clusters in 10 slots; each cluster is 2-3 props in a row along the footpath
-					if h >= 4:
+					# 6 clusters in 10 slots; each cluster is 2-3 props in a row along the footpath
+					if h >= 6:
 						continue
 					var kind: int = h % 3
 					var along: Vector3 = Vector3(0, 0, 1.0)
@@ -4888,9 +4892,12 @@ func _footpath_props_roads() -> void:
 							st.begin(Mesh.PRIMITIVE_TRIANGLES)
 							tiles[key] = st
 						# kind 0 bench + bin + bench, kind 1 crate stack + cycle, kind 2 stone block + bench
+						if not _prop_spot_free(placed, pp, int(slots[k])):
+							continue
 						if OS.get_environment("IBS_PROPSTAT") != "" and int(slots[k]) == 1:
 							print("CYCLE AT ", pp)
 						_foot_prop_at(tiles[key], pp, int(slots[k]), n_props)
+						placed.append([pp, _prop_radius(int(slots[k]))])
 						n_props += 1
 				else:
 					if h >= 1:
@@ -4900,12 +4907,51 @@ func _footpath_props_roads() -> void:
 						var st2: = SurfaceTool.new()
 						st2.begin(Mesh.PRIMITIVE_TRIANGLES)
 						tiles[key2] = st2
+					if not _prop_spot_free(placed, p, h):
+						continue
 					_foot_prop_at(tiles[key2], p, h, n_props)
+					placed.append([p, _prop_radius(h)])
 					n_props += 1
 	for key3 in tiles.keys():
 		_finish_surface(tiles[key3], mat_vc, "CityFootProps_%d_%d" % [key3.x, key3.y])
-	if OS.get_environment("IBS_PROPSTAT") != "":
-		print("FOOTPROPS ", n_props, " tiles ", tiles.size())
+	var clashes: int = 0
+	for a in range(placed.size()):
+		for b in range(a + 1, placed.size()):
+			var pa: Vector3 = placed[a][0]
+			var pb: Vector3 = placed[b][0]
+			var need: float = float(placed[a][1]) + float(placed[b][1]) + 0.25
+			var d: float = Vector2(pa.x - pb.x, pa.z - pb.z).length()
+			if d < need:
+				clashes += 1
+				if clashes <= 12:
+					print("PROPCLASH ", pa, " r=", placed[a][1], "  ", pb, " r=", placed[b][1], "  d=", snappedf(d, 0.01), " need=", snappedf(need, 0.01))
+	print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " clashes ", clashes)
+
+
+func _prop_spot_free(placed: Array, p: Vector3, h: int) -> bool:
+	# One slot, one prop. Two roads can land on the same point (a street's own sampled slots and the
+	# avenue that crosses it), and the build was quietly stacking a bench and a cycle on one anchor.
+	# The eye joins two overlapping props into one wrong object, so the overlap is refused here and
+	# counted, not left to be noticed in a screenshot.
+	var r: float = _prop_radius(h)
+	for it in placed:
+		var q: Vector3 = it[0]
+		if Vector2(p.x - q.x, p.z - q.z).length() < r + float(it[1]) + 0.25:
+			return false
+	return true
+
+
+func _prop_radius(h: int) -> float:
+	# half of the longest footprint dimension, in metres
+	if h < 2:
+		return 0.80   # bench 1.6 m long
+	elif h < 3:
+		return 0.90   # cycle 1.7 m long
+	elif h < 4:
+		return 0.30   # crate stack
+	elif h < 5:
+		return 0.28   # bin
+	return 0.35       # stone block
 
 
 func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
