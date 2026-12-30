@@ -413,6 +413,10 @@ var _facade_mats_sh: Array = []
 var _reveal_box: BoxMesh
 var _reveal_mat: StandardMaterial3D
 var _trim_sill_mat: StandardMaterial3D
+var _win_dark_mat: StandardMaterial3D
+var _win_shutter_mat: StandardMaterial3D
+var _bar_box: BoxMesh
+var _bar_mat: StandardMaterial3D
 var _trim_under_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
@@ -1093,9 +1097,14 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				if n.dot(p_local) <= 0.0:
 					_face_violations += 1
 				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
-				if OS.get_environment("IBS_REVEAL") == "1":
+				# Window variety. The 3-in-10 skip above already leaves blank cells; the cells that do
+				# get a window used to be identical glass, so a street of identical dark rectangles read
+				# as a texture rather than as other people's rooms. Kinds: 3-4 glass, 5 shutter pulled
+				# down, 6-7 grilled, 8-9 open with the room dark behind it. IBS_NOVARIETY=1 for an A/B.
+				var kind: int = seed_i % 10 if OS.get_environment("IBS_NOVARIETY") == "" else 4
+				if OS.get_environment("IBS_REVEAL") != "0":
 					_win_reveal(centre, b, n, u, half, off, y, win_w, win_h)
-				_batcher.add(_win_mesh, _win_mat, xf)
+				_win_glass(xf, bb_rot(b, n), kind, win_w, win_h)
 				if trim_on:
 					_win_trim(centre, b, n, u, half, off, y, win_w, win_h)
 				placed += 1
@@ -1111,6 +1120,48 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				faces_n[fi] += 1
 	_last_face_counts = faces_n
 	return placed
+
+
+func bb_rot(b: Basis, n: Vector3) -> Basis:
+	return b * Basis(Vector3.UP, atan2(n.x, n.z))
+
+
+func _win_glass(xf: Transform3D, rot: Basis, kind: int, win_w: float, win_h: float) -> void:
+	if _win_mesh == null or _win_mat == null:
+		return
+	if kind >= 8:
+		# open: no glass, the room behind it is dark
+		if _win_dark_mat == null:
+			_win_dark_mat = StandardMaterial3D.new()
+			_win_dark_mat.albedo_color = Color("#171310")
+			_win_dark_mat.roughness = 1.0
+		_batcher.add(_win_mesh, _win_dark_mat, xf)
+		return
+	_batcher.add(_win_mesh, _win_mat, xf)
+	if kind == 5:
+		# shutter pulled two thirds down: a flat painted panel, not glass
+		if _win_shutter_mat == null:
+			_win_shutter_mat = StandardMaterial3D.new()
+			_win_shutter_mat.albedo_color = Color("#6f7d78")
+			_win_shutter_mat.roughness = 0.8
+		var sh: = Transform3D(rot * Basis.from_scale(Vector3(1.0, 0.62, 1.0)), xf.origin - rot.y * (win_h * 0.19) + rot.z * 0.02)
+		_batcher.add(_win_mesh, _win_shutter_mat, sh)
+	elif kind == 6 or kind == 7:
+		# grille: four uprights and two rails, 3 cm proud of the glass
+		if _bar_box == null:
+			_bar_box = BoxMesh.new()
+			_bar_box.size = Vector3.ONE
+			_bar_mat = StandardMaterial3D.new()
+			_bar_mat.albedo_color = Color("#2b2b2e")
+			_bar_mat.roughness = 0.7
+		for i in range(4):
+			var fx: float = (float(i) - 1.5) * (win_w / 4.0)
+			var bx: = Transform3D(rot * Basis.from_scale(Vector3(0.035, win_h, 0.035)), xf.origin + rot.x * fx + rot.z * 0.03)
+			_batcher.add(_bar_box, _bar_mat, bx, true)
+		for j in range(2):
+			var fy: float = (float(j) - 0.5) * (win_h * 0.5)
+			var by: = Transform3D(rot * Basis.from_scale(Vector3(win_w, 0.035, 0.035)), xf.origin + rot.y * fy + rot.z * 0.03)
+			_batcher.add(_bar_box, _bar_mat, by, true)
 
 
 func _win_reveal(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, off: float, y: float, win_w: float, win_h: float) -> void:
@@ -1158,7 +1209,7 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 		_trim_under_mat.roughness = 1.0
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
-	var bright: bool = OS.get_environment("IBS_SILL") == "1"
+	var bright: bool = OS.get_environment("IBS_SILL") != "0"
 	var pieces: = [
 		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_sill_mat if bright else _trim_mat],
 		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_shade_mat],
@@ -7327,6 +7378,12 @@ func _city_wires() -> void :
 	var wt: = SurfaceTool.new()
 	wt.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pole_n: int = 0
+	# The parent's note on the frames: the wires read as "gandi", not as a street. Every span carried
+	# two cables, one hanging 0.42 m under the other, so each pole pair drew eight boxes and the sky
+	# was striped at twice the density a real street has. Now every span keeps the main cable and only
+	# every other span carries the second one, thinner. IBS_WIREOLD=1 restores the old pair for an A/B.
+	var wire_old: bool = OS.get_environment("IBS_WIREOLD") == "1"
+	var span_n: int = 0
 	for r in WorldLayout.roads():
 		if String(r["kind"]) != "city":
 			continue
@@ -7357,6 +7414,8 @@ func _city_wires() -> void :
 				if have_prev and top.distance_to(prev) > 36.0:
 					have_prev = false
 				if have_prev:
+					span_n += 1
+					var two: bool = wire_old or (span_n % 2 == 0)
 					for k in range(4):
 						var a: = prev.lerp(top, float(k) / 4.0)
 						var b: = prev.lerp(top, float(k + 1) / 4.0)
@@ -7369,8 +7428,9 @@ func _city_wires() -> void :
 							continue
 						var yaw: = atan2(seg.x, seg.z)
 						var basis: = Basis(Vector3.UP, yaw)
-						_box_mesh(wt, mid, Vector3(0.07, 0.07, ln), basis)
-						_box_mesh(wt, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.055, 0.055, ln), basis)
+						_box_mesh(wt, mid, Vector3(0.055, 0.055, ln), basis)
+						if two:
+							_box_mesh(wt, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
 				prev = top
 				have_prev = true
 	if pole_n == 0:
