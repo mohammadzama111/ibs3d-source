@@ -4872,7 +4872,9 @@ func _footpath_props_roads() -> void:
 					var slots: Array = [0, 4, 3]
 					if kind == 1:
 						# crate stack + cycle outside one shop
-						spread = [ - 0.8, 0.8]
+						# the crate stack sits 1.5 m BEHIND the cycle, on the shop side: at 0.8 m it
+						# stood between the camera and the frame and the pair read as one handcart
+						spread = [ - 2.4, 0.6]
 						slots = [2, 1]
 					elif kind == 2:
 						# stone block + bench at the corner
@@ -4920,22 +4922,33 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		# standing cycle, parked ALONG the footpath so the rider sees it in profile: two wheels side by
 		# side, frame between them. The first version put the wheels along z, which is end-on to the
 		# camera - one dark disc and the other hidden behind it, i.e. a black blob (ab_cyc3.png).
-		for wx: float in [ - 0.52, 0.52]:
-			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz), 0.33, 0.05, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1b1b1f"))
-			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz - 0.03), 0.26, 0.012, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#3a3e45"))
+		for wx: float in [ - 0.56, 0.56]:
+			# a 0.30 m radius wheel (0.6 m diameter, the small Indian roadster size) with a thin tyre.
+			# At 0.33 the wheel was as tall as the frame tubes and the whole thing read as a handcart.
+			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz), 0.30, 0.04, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1b1b1f"))
+			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz - 0.025), 0.24, 0.010, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#3a3e45"))
 			for sp in range(3):
 				var ang: float = PI * float(sp) / 3.0
 				var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
-				_bar(st, Vector3(x + wx, y + 0.34, zz - 0.04) - dirv * 0.25, Vector3(x + wx, y + 0.34, zz - 0.04) + dirv * 0.25, 0.028, Color("#8b9096"))
-			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz - 0.05), 0.05, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
-		# frame: down tube, top tube, seat tube, fork
-		_bar(st, Vector3(x - 0.52, y + 0.34, zz), Vector3(x - 0.10, y + 0.62, zz), 0.045, Color("#2f5f8a"))
-		_bar(st, Vector3(x - 0.10, y + 0.62, zz), Vector3(x + 0.40, y + 0.60, zz), 0.045, Color("#2f5f8a"))
-		_bar(st, Vector3(x + 0.40, y + 0.60, zz), Vector3(x + 0.52, y + 0.34, zz), 0.045, Color("#2f5f8a"))
-		_bar(st, Vector3(x - 0.10, y + 0.62, zz), Vector3(x - 0.14, y + 0.84, zz), 0.04, Color("#2b2b2e"))
-		_box_vc(st, Vector3(x - 0.20, y + 0.86, zz), Vector3(0.24, 0.06, 0.10), Basis(), Color("#1f1f22"))
-		_bar(st, Vector3(x + 0.40, y + 0.60, zz), Vector3(x + 0.42, y + 0.92, zz), 0.04, Color("#2b2b2e"))
-		_bar(st, Vector3(x + 0.42, y + 0.92, zz - 0.20), Vector3(x + 0.42, y + 0.92, zz + 0.20), 0.035, Color("#2b2b2e"))
+				_bar(st, Vector3(x + wx, y + 0.31, zz - 0.035) - dirv * 0.22, Vector3(x + wx, y + 0.31, zz - 0.035) + dirv * 0.22, 0.024, Color("#8b9096"))
+			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz - 0.045), 0.04, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
+		# frame: an OPEN triangle of thin tubes - no solid body anywhere. Saddle, handlebar and a
+		# two-blade fork are what make the eye read "cycle"; the first version had none of them and
+		# with a crate behind it the whole thing read as a handcart (parent, 30 Dec).
+		_bar(st, Vector3(x - 0.56, y + 0.31, zz), Vector3(x - 0.12, y + 0.60, zz), 0.035, Color("#2f5f8a"))
+		_bar(st, Vector3(x - 0.12, y + 0.60, zz), Vector3(x + 0.30, y + 0.62, zz), 0.035, Color("#2f5f8a"))
+		_bar(st, Vector3(x - 0.56, y + 0.31, zz), Vector3(x - 0.16, y + 0.72, zz), 0.030, Color("#2f5f8a"))
+		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x + 0.30, y + 0.62, zz), 0.030, Color("#2f5f8a"))
+		# seat tube up to the saddle
+		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x - 0.20, y + 0.86, zz), 0.030, Color("#2b2b2e"))
+		_box_vc(st, Vector3(x - 0.22, y + 0.88, zz), Vector3(0.22, 0.05, 0.09), Basis(), Color("#1b1b1e"))
+		# fork: two thin blades from the front hub up to the head, then the bar across
+		for fz: float in [ - 0.05, 0.05]:
+			_bar(st, Vector3(x + 0.56, y + 0.31, zz + fz), Vector3(x + 0.34, y + 0.78, zz + fz * 0.4), 0.022, Color("#8f949a"))
+		_bar(st, Vector3(x + 0.34, y + 0.78, zz), Vector3(x + 0.30, y + 0.88, zz), 0.026, Color("#2b2b2e"))
+		_bar(st, Vector3(x + 0.30, y + 0.90, zz - 0.22), Vector3(x + 0.30, y + 0.90, zz + 0.22), 0.028, Color("#2b2b2e"))
+
+
 	elif h < 4:
 		# crate stack outside a shop
 		_box_vc(st, Vector3(x, y + 0.16, zz), Vector3(0.52, 0.32, 0.42), Basis(), Color("#8a6a44"))
