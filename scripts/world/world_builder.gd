@@ -7108,7 +7108,13 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			var _sp: Vector3 = pos + b * Vector3(sxo, 0.0, - (half - 1.0))
 			var _sn: Vector3 = (b * Vector3(sside, 0.0, 0.0)).normalized()
 			print("STAIR %.2f %.2f %.2f %.3f %.3f foot=%.1f h=%.1f idx=%d" % [_sp.x, _sp.y, _sp.z, _sn.x, _sn.z, foot, h, idx])
-		var sz0: float = - (half - 1.0)
+		# The flight was laid out along `half`, which is HALF THE STREET-FACE WIDTH (9.5 m for the
+		# 19 m Kenney shell), not half the building's depth. The shells are about 11 m deep, so the
+		# stair started 8.5 m along a wall that ends at 5.7 m: the bottom two thirds of the flight
+		# stood off the end of the building, on the grass, and the door ended up on the corner. Lay
+		# it out along a depth that every shell is deeper than, so the whole flight runs on the wall.
+		var dep_half: float = minf(half, 4.0)
+		var sz0: float = - (dep_half - 1.0)
 		for si in range(ssteps):
 			_box_vc(st, pos + b * Vector3(sxo, srise * (float(si) + 0.5), sz0 + srun * float(si)), Vector3(1.1, srise, srun), b, conc)
 		_box_vc(st, pos + b * Vector3(sxo, 5.4 + 0.09, sz0 + srun * float(ssteps) + 0.55), Vector3(1.1, 0.18, 1.1), b, conc)
@@ -7134,6 +7140,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var d_z: float = sland_z - 0.45
 		_box_vc(st, pos + b * Vector3(sside * (half + 0.02), 1.14, d_z), Vector3(0.08, 2.28, 1.16), b, conc)
 		_box_vc(st, pos + b * Vector3(sside * (half + 0.06), 1.02, d_z), Vector3(0.06, 2.04, 0.92), b, Color("#2a2f33"))
+		# A pier on the far side of the door. From the player's eye the door's outer edge stood
+		# against open sky: the wall run ends there, so the surround alone had nothing beside it and
+		# the door read as a panel propped up on the grass. The pier closes that side.
+		_box_vc(st, pos + b * Vector3(sside * (half + 0.02), 1.14, d_z - 0.86), Vector3(0.10, 2.28, 0.60), b, conc)
 
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
