@@ -6015,15 +6015,20 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	_box_vc(shop_st, pos + Vector3(0, 0.18, zf), Vector3(w + 0.3, 0.34, 0.26), Basis(), Color("#cfc9bb"))
 	var kind: int = _shop_kind(idx)
 	if kind == 0:
-		# open counter shop: a dark interior, a counter across the front and goods behind it
-		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.55), Vector3(w, 2.2, 0.1), Basis(), Color("#1e1f1d"))
-		_box_vc(shop_st, pos + Vector3(0, 1.04, zf - side * 0.12), Vector3(w, 0.14, 0.36), Basis(), Color("#b7a68c"))
+		# open counter shop: a dark interior, a counter across the front and goods behind it.
+		# The dark panel used to sit 0.55 m INSIDE the wall, i.e. behind the building's own surface,
+		# so it was never drawn: what the street showed was the bare plaster wall at ground level, the
+		# brightest thing on the shopfront, and every open shop read as a closed pale box. The opening
+		# has to be drawn on the wall plane itself (there is no hole in the kit mesh), with the counter
+		# and the stock standing in FRONT of it.
+		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.03), Vector3(w, 2.2, 0.06), Basis(), Color("#191814"))
+		_box_vc(shop_st, pos + Vector3(0, 1.04, zf - side * 0.12), Vector3(w, 0.14, 0.36), Basis(), Color("#8f8069"))
 		for gy: float in [1.6, 2.02]:
-			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.46), Vector3(w * 0.92, 0.08, 0.12), Basis(), Color("#8a7f6a"))
+			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.08), Vector3(w * 0.92, 0.08, 0.12), Basis(), Color("#3a332b"))
 		var goods: = [Color("#c4553f"), Color("#3f7a9c"), Color("#c9a227"), Color("#5f7f52"), Color("#8a5a8f")]
 		for gi in range(5):
 			var gx: float = - w * 0.36 + w * 0.18 * float(gi)
-			_box_vc(shop_st, pos + Vector3(gx, 1.22, zf - side * 0.2), Vector3(0.34, 0.3, 0.3), Basis(), goods[(idx + gi) % goods.size()])
+			_box_vc(shop_st, pos + Vector3(gx, 1.22, zf - side * 0.10), Vector3(0.34, 0.3, 0.3), Basis(), (goods[(idx + gi) % goods.size()] as Color).darkened(0.55))
 	elif kind == 1:
 		# rolling shutter. The ribs run ACROSS the shutter, not up it: vertical ribs made the panel
 		# read as a glass showroom with mullions, which is exactly what a steel shop must not be.
@@ -6058,8 +6063,17 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 				var gx: float = - w * 0.3 + w * 0.2 * float(gi)
 				_box_vc(shop_st, pos + Vector3(gx, 1.18, zf - side * 0.4), Vector3(0.26, 0.22, 0.22), Basis(), Color("#b08b4a"))
 	elif kind == 2:
-		# glass showroom
-		_box_vc(glass_st, pos + Vector3(0, 1.42, zf - side * 0.09), Vector3(w, 2.2, 0.06), Basis(), Color.WHITE)
+		# glass showroom. The pane was Color.WHITE, so every showroom on the street read as a lit
+		# white band at eye level - the single brightest thing on the ground floor and the reason the
+		# shop fronts looked empty. A shop window at midday shows a dark room with the goods as shapes:
+		# tinted glass, a near-black interior behind it, and the stock as silhouettes, not colour.
+		_box_vc(glass_st, pos + Vector3(0, 1.42, zf - side * 0.09), Vector3(w, 2.2, 0.06), Basis(), Color("#2b3436"))
+		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.66), Vector3(w, 2.24, 0.1), Basis(), Color("#15140f"))
+		for gy: float in [1.24, 1.70]:
+			_box_vc(shop_st, pos + Vector3(0, gy, zf - side * 0.56), Vector3(w * 0.9, 0.07, 0.16), Basis(), Color("#241f19"))
+			for gi in range(4):
+				var gx2: float = - w * 0.32 + w * 0.21 * float(gi)
+				_box_vc(shop_st, pos + Vector3(gx2, gy + 0.17, zf - side * 0.56), Vector3(0.26, 0.28, 0.2), Basis(), Color("#2f2822"))
 		var panes: int = maxi(2, int(w / 2.6))
 		for i in range(panes + 1):
 			var lx: float = - w * 0.5 + w * float(i) / float(panes)
@@ -6069,7 +6083,7 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	else:
 		# small kiosk: a narrow opening, a table and crates out on the pavement
 		var kw: float = w * 0.52
-		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.4), Vector3(kw, 2.2, 0.1), Basis(), Color("#25241f"))
+		_box_vc(shop_st, pos + Vector3(0, 1.42, zf - side * 0.03), Vector3(kw, 2.2, 0.06), Basis(), Color("#191814"))
 		_box_vc(shop_st, pos + Vector3(0, 1.0, zf - side * 0.1), Vector3(kw + 0.2, 0.12, 0.4), Basis(), Color("#b7a68c"))
 		for gi in range(3):
 			_box_vc(shop_st, pos + Vector3( - kw * 0.3 + kw * 0.3 * float(gi), 1.18, zf - side * 0.16), Vector3(0.3, 0.26, 0.3), Basis(), Color("#c9a227"))
