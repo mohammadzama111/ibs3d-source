@@ -65,3 +65,26 @@ gehri aur chamakdar ho jati hai. Iske liye road material par wetness aur reflect
 chahiye, jo step H (planar reflections) ka kaam hai. Jab H par kaam ho, ye line
 yaad rakhni hai warna barish hamesha "streak gir rahi hain par zameen sookhi hai"
 jaisi lagegi.
+
+## Static triangles jhooth bolte hain - drawn naapo
+
+Scene me maujood triangles ginnna (node walk) ek bekaar number hai jaise hi
+culling kaam karti ho: wo kabhi nahi badalta chahe phone par 10 lakh tris draw hon
+ya 2 lakh. Asli number renderer se lo, ek frame render hone ke baad:
+
+    RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+    RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+
+`scenes/drawaudit.tscn` (IBS_AUDIT_Q, IBS_CAM, IBS_HIDE=<keyword>) yahi karta hai,
+aur ek-ek group chhupa kar batata hai ki kis category ka asli kharcha kitna hai.
+29 Dec ka naap, LOW, sadak ka camera: prim 1,381,169, dc 469 - aur usme road 269k,
+buildings 241k, trees 154k, rock 96k, wires 72k.
+
+## Window trim par mehnat mat karo
+
+Khidki ki trim (85,648 boxes, static 1.03M tris) static scene ka ek-tihai hai, par
+drawn sirf ~26k - culling use pehle hi hata deti hai. 12 tris ko 6 karne se drawn
+1.9% gira aur street frame me 9902 px badal gaye, kyunki quads ki winding ulti thi
+(Godot me clockwise = front face) aur jamb ka side face gayab tha. Poora box hi
+sahi shape hai; 12 -> 10 tris se sirf 17% bachta. Revert (commit 22f98723 me tool,
+trim wapas jaisa tha).
