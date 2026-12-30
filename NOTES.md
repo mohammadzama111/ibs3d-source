@@ -1,4 +1,22 @@
 
+## Step D, part 3: a dark roof deck per building (parent picked this over a shader term)
+
+A kit building is ONE mesh, so its roof top face takes the plaster facade and glares white from above.
+The kit files are not ours to edit and a kit mesh has no per-face material, so every building gets its own
+thin deck slab in one vertex-coloured mesh: `_box_vc(roof_st, Vector3(px, 0.05 + mh - 0.05, pz),
+Vector3(foot*0.94, 0.12, foot*0.94), Basis(), Color("#4a4740"))`, finished as `CityRoofDecks` with the
+grained `mat_vc`. The parent explicitly chose this over a "darken upward faces" shader term: a hidden
+shader change does not show on screen and its side effects turn up later.
+
+Measured: LOW 845,269 -> 846,565 prim (+1,296, +0.15%), dc 498 -> 499; HIGH 1,726,436 -> 1,727,732 / 740.
+Street camera day frame changes only 68 px - at 2 m the roofs are not in view, so this is not a street
+look change. Aerial camera (0,0,40 from 55 m up): 59,479 px changed, the white roofs are dark decks now.
+
+Learned on the way (worth keeping): `_apply_grain` works on meshes whose local coordinates are metres
+(footpath, mat_vc). On unit boxes scaled by their transform (kerb, window trim) local triplanar puts one
+tile across the whole box and the grain averages out - and `uv1_world_triplanar` did not change that at
+our cameras, because those surfaces are only a few pixels there.
+
 ## Step D, part 2: the whole shop level gets the shared grain tile
 
 `mat_vc` paints every vertex-coloured street surface - shop fronts, shutters, bins, stalls, hoarding

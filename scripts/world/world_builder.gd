@@ -4636,6 +4636,12 @@ func _build_city() -> void :
 	_spill_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var awn_st: = SurfaceTool.new()
 	awn_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Roof decks. A kit building is ONE mesh, so its roof top face takes the plaster facade and, seen
+	# from any height, glares white. There is no per-face material inside a kit mesh (and the kit files
+	# are not ours to edit), so every building gets its own thin deck slab: 12 triangles each, all in
+	# one vertex-coloured mesh, so the whole city costs one draw call.
+	var roof_st: = SurfaceTool.new()
+	roof_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_joint_st = SurfaceTool.new()
 	_joint_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# one paving mesh for the whole city. A per-block SurfaceTool.commit() mesh added to the world
@@ -4690,6 +4696,9 @@ func _build_city() -> void :
 				_bld_probe_count += 1
 				print("BUILDPROBE p=(%.2f,0,%.2f) foot=%.2f h=%.2f front=%.0f path=%s" % [px, pz, foot, height, front_side, path.get_file()])
 			var mh: float = _model_height(path, foot)
+			# dark weathered deck, inset 3% so the parapet still reads as a lip above it
+			_box_vc(roof_st, Vector3(px, 0.05 + mh - 0.05, pz),
+				Vector3(foot * 0.94, 0.12, foot * 0.94), Basis(), Color("#4a4740"))
 			# One mesh PER BUILDING into the batcher instead of one merged mesh for the whole city.
 			# Measured 30 Dec: CityBuildingDetail is 195,996 static triangles and was drawn in full
 			# every frame whichever way the camera faced - hiding it dropped the drawn count by
@@ -4739,6 +4748,7 @@ func _build_city() -> void :
 	_build_hoardings()
 	_city_road_patches()
 	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count, "  end faces: ", _end_face_count)
+	_finish_surface(roof_st, mat_vc, "CityRoofDecks")
 	# Sorted keys, so the node order (and therefore the frame) is identical every run.
 	var _cks: Array = shop_cells.keys()
 	_cks.sort()
