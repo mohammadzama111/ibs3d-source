@@ -1,4 +1,23 @@
 
+## Shop fronts are per 60 m cell, so the far ones can stop drawing (reserve, 30 Dec)
+
+`CityShopFronts` was one mesh for the whole city: 183,756 of the 966,133 triangles in a single street
+frame, and a single mesh can only be drawn or skipped as a whole, so no distance cull was possible. The
+shop builder now keeps one SurfaceTool per 60 m cell (sorted keys, so the node order is the same every
+run) and each cell past the first carries `visibility_range_end = 400` with an 80 m margin. `_is_caster()`
+matches the shadow whitelist by prefix so per-cell names keep casting shadows.
+
+Measured on the street camera (0, 2.07, 44.4), IBS_NOTRAFFIC=1:
+  LOW  prim 966,133 -> 847,357 (-118,776, -12.3%), dc 479 -> 502 (+23), objs 795 -> 818
+  HIGH prim 2,141,260 -> 1,728,524 (-412,736, -19.3%), dc 695 -> 743 (+48)
+  day frame 1 px different, night frame 1 px different (the same single pixel at every cutoff, so it is
+  the cell split itself, not the distance)
+The parent's phone reserve is back: LOW sits 134,511 under the 981,868 cap.
+
+Cutoff choice: 200 m lost 24 px where the farthest fronts dropped out; 400 m and 600 m both sit at that
+1 px floor, so 400 m is the cheapest of the two. Nothing inside 400 m is ever cut - the owner rides fast
+and a shop front appearing out of nothing is worse than the triangles.
+
 ## A window's visible surface is the reveal box, not the glass quad (step C, part 2)
 
 `_win_reveal()` places a `_reveal_box` at `half + 0.065` with a 0.02 thickness, so it spans

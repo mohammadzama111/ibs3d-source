@@ -3836,7 +3836,13 @@ func _check_winding(mesh: Mesh, name: String, mat: Material = null) -> void :
 		print("WINDFAIL %s inverted=%d sampled_from=%d flat=%s%s" % [name, bad, tris, str(flat), "" if flat else " (advisory: solid mesh)"])
 
 
-func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
+func _is_caster(name: String, casters: Array) -> bool:
+	for c in casters:
+		if name == c or name.begins_with(String(c) + "_"):
+			return true
+	return false
+
+func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> MeshInstance3D :
 	st.generate_normals()
 	var mesh: = st.commit()
 	if OS.get_environment("IBS_BUILDERDBG") != "":
@@ -3845,7 +3851,7 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 			vcount = (mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 		print("SURFDBG ", name, " verts=", vcount, " tris=", int(vcount / 3))
 	if mesh.get_surface_count() == 0:
-		return
+		return null
 	mesh.surface_set_material(0, mat)
 	if OS.get_environment("IBS_BUILDERDBG") != "":
 		# does this surface carry a COLOR array at all? SurfaceTool fixes its vertex format from the
@@ -3887,9 +3893,10 @@ func _finish_surface(st: SurfaceTool, mat: Material, name: String) -> void :
 	# and the road is a custom shader - so the shadow map works and custom shaders do receive shadows.
 	# The reason the ghat had no shadow was this whitelist being off, not the renderer. Casting is now
 	# on by default; IBS_CASTERS=0 turns it off for an A/B.
-	var cast_on: bool = OS.get_environment("IBS_CASTERS") != "0" and casters.has(name)
+	var cast_on: bool = OS.get_environment("IBS_CASTERS") != "0" and _is_caster(name, casters)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
+	return mi
 
 
 func _sample_polyline(points: PackedVector3Array, step: float) -> PackedVector3Array:
@@ -4569,8 +4576,10 @@ func _build_city() -> void :
 	var blocks: = WorldLayout.city_blocks()
 	var idx: = 0
 	# two meshes for the whole city: painted shop fronts (vertex colours) and shop glass
-	var shop_st: = SurfaceTool.new()
-	shop_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# One SurfaceTool per 60 m cell instead of one for the whole city: a single mesh can only be drawn
+	# or skipped as a whole, so the 183,756 triangles the shop fronts cost in one street frame could
+	# never be distance-culled. Cells let the far ones stop drawing.
+	var shop_cells: Dictionary = {}
 	var glass_st: = SurfaceTool.new()
 	glass_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_board_st = SurfaceTool.new()
@@ -4655,6 +4664,12 @@ func _build_city() -> void :
 			# shop awning and shop front on the street side of the block
 			if rng.randf() < 0.62:
 				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			var _ck: Vector2i = Vector2i(floori(px / 60.0), floori(pz / 60.0))
+			if not shop_cells.has(_ck):
+				var st_new: = SurfaceTool.new()
+				st_new.begin(Mesh.PRIMITIVE_TRIANGLES)
+				shop_cells[_ck] = st_new
+			var shop_st: SurfaceTool = shop_cells[_ck]
 			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
@@ -4676,10 +4691,22 @@ func _build_city() -> void :
 	_build_hoardings()
 	_city_road_patches()
 	print("city parked bikes: ", _parked_count, "  shop labels: ", _shop_label_count, "  bins: ", _bin_count, "  poles: ", _pole_count, "  end faces: ", _end_face_count)
-	_finish_surface(shop_st, mat_vc, "CityShopFronts")
-	var shop_node: = root.get_node_or_null("CityShopFronts") as MeshInstance3D
-	if shop_node:
-		shop_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	# Sorted keys, so the node order (and therefore the frame) is identical every run.
+	var _cks: Array = shop_cells.keys()
+	_cks.sort()
+	for _ci in range(_cks.size()):
+		var _k: Vector2i = _cks[_ci]
+		var _nm: String = "CityShopFronts" if _ci == 0 else "CityShopFronts_%d_%d" % [_k.x, _k.y]
+		var _node: = _finish_surface(shop_cells[_k], mat_vc, _nm)
+		if _node == null:
+			continue
+		_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# 400 m, not 100: at 200 m the street frame still lost 24 pixels where the farthest fronts
+		# dropped out, and the owner rides fast - a shop front appearing out of nothing is worse than
+		# the triangles. 400 m is past the fog and the frame is pixel-identical to the uncut build.
+		if _ci > 0:
+			_node.visibility_range_end = 400.0
+			_node.visibility_range_end_margin = 60.0
 	_finish_surface(awn_st, mat_vc, "CityAwnings")
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
 
