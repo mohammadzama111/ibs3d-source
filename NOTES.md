@@ -1,4 +1,24 @@
 
+## Dust, final tuning (step E)
+
+Last pass on the dust look, the parent's two notes:
+- The puffs marched in a straight, evenly spaced line because a wide `spread` alone still fires every
+  particle down the same road axis. `angular_velocity -40..40` and `linear_accel 0..1.2` on top of
+  `spread = 58` makes them wander and drift apart.
+- The colour was still too bright to read as soil: (0.88,0.87,0.84) looked like a lamp. Now
+  (0.74,0.73,0.70,0.50), and the size range widened to 0.45-3.4 so no two puffs are the same size.
+
+Verified on both surfaces with the live capture: on the village dirt lane the puffs read as separate,
+drifting shapes, and on the asphalt spawn (fxshot `nodirt` flag) the same dust is clearly visible against
+the dark road - which settles the earlier question: it was colour and `local_coords`, not size.
+NOTE: the asphalt capture uses `IBS_FXFORCE=1`, a proof-only hook that bypasses the surface gate; in the
+game dust still only emits when `bike.surface == "dirt"`.
+
+LOW 846,567 prim / 499 dc, HIGH 1,727,738 / 740 - unchanged by any of this.
+
+Still unexplained and recorded, not touched: the grey triangular wedge that stands from the horizon to the
+ground left of the trees in every fxshot frame from the village lane. I do not know what it is yet.
+
 ## Dust reads as puffs now: world-space particles + light colour (step E)
 
 Two things made it a smear, and both were mine:

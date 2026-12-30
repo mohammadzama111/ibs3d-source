@@ -423,13 +423,19 @@ func _spawn_fx() -> void:
 	_dust.local_coords = false
 	_dust.emitting = false
 	_dust.direction = Vector3(0, 0.35, 1)
-	_dust.spread = 30.0
+	_dust.spread = 58.0
 	_dust.initial_velocity_min = 0.6
 	_dust.initial_velocity_max = 1.6
 	_dust.gravity = Vector3(0, 0.9, 0)
-	_dust.scale_amount_min = 0.7
-	_dust.scale_amount_max = 2.8
-	_dust.color = Color(0.88, 0.87, 0.84, 0.52)
+	# a wide spread alone still leaves them in a line down the road: a little angular drift and a
+	# sideways kick is what makes them wander instead of marching in step.
+	_dust.angular_velocity_min = - 40.0
+	_dust.angular_velocity_max = 40.0
+	_dust.linear_accel_min = 0.0
+	_dust.linear_accel_max = 1.2
+	_dust.scale_amount_min = 0.45
+	_dust.scale_amount_max = 3.4
+	_dust.color = Color(0.74, 0.73, 0.70, 0.50)
 	# One flat alpha for every particle read as a single smudge. A ramp fades each puff as it ages and
 	# the size range above (0.22 to 2.1) makes some puffs small and sharp, some big and faint - which is
 	# what lets an eye count them instead of seeing one blurred blob.
