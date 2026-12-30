@@ -5019,20 +5019,25 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		var yb: Basis = Basis(Vector3.UP, deg_to_rad(18.0))
 		var co: Vector3 = Vector3(x, y, zz)
 		var whb: Basis = yb * Basis(Vector3.RIGHT, PI * 0.5)
+		# wheel detail is split by quality tier, not thrown away: the parent wants the full wheel on
+		# High and a cheap one on Low. Low = 4 spokes + 12 sides, High/Ultra = 6 spokes + 16 sides.
+		var hiw: bool = float(quality.get("detail", 1.0)) >= 0.5
+		var wseg: int = 16 if hiw else 12
+		var wspokes: int = 6 if hiw else 4
 		for wx: float in [ - 0.56, 0.56]:
 			# A wheel is three parts, not one plate: a thin dark tyre, a light rim inside it, and thin
 			# spokes. 16 sides, not 10: at 2 m a 10-gon has straight edges you can see, which reads as
 			# cheap (parent, 30 Dec).
-			_cyl_vc(st, co + yb * Vector3(wx, 0.31, 0.0), 0.30, 0.045, 16, whb, Color("#191a1c"))
+			_cyl_vc(st, co + yb * Vector3(wx, 0.31, 0.0), 0.30, 0.045, wseg, whb, Color("#191a1c"))
 			for face: float in [ - 0.028, 0.028]:
 				# rim = a RING, not a plate: a light disc, then a darker disc inside it, so only the
 				# outer 2.5 cm stays light. The first version was one light disc of r=0.252 and it
 				# covered the spokes completely - the wheel read as a grey dinner plate.
-				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face), 0.252, 0.010, 16, whb, Color("#9aa0a8"))
-				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.006), 0.226, 0.008, 16, whb, Color("#202124"))
+				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face), 0.252, 0.010, wseg, whb, Color("#9aa0a8"))
+				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.006), 0.226, 0.008, wseg, whb, Color("#202124"))
 				var spz: float = face + signf(face) * 0.012
-				for sp in range(6):
-					var ang: float = TAU * float(sp) / 6.0
+				for sp in range(wspokes):
+					var ang: float = TAU * float(sp) / float(wspokes)
 					var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
 					_bar(st, co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.04), co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.22), 0.010, Color("#b6bcc2"))
 				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.016), 0.042, 0.016, 8, whb, Color("#c9ced3"))
