@@ -4681,7 +4681,13 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 			# 1.1 m projection and an 0.18 m fascia (parent, 30 Dec): at 0.9 m / 0.12 m the ledge read as a
 			# flat grey band from the street instead of a slab over the shop.
 			_box_vc(st, pos + Vector3(0, 3.62, side * (foot * 0.5 + 0.52)), Vector3(foot * 0.74, 0.14, 1.1), Basis(), Color("#b3ac9c"))
-			_box_vc(st, pos + Vector3(0, 3.60, side * (foot * 0.5 + 1.02)), Vector3(foot * 0.74, 0.18, 0.1), Basis(), Color("#9a9384"))
+			var fcol: Color = Color("#8b8578") if OS.get_environment("IBS_AWN4") == "1" else Color("#9a9384")
+			_box_vc(st, pos + Vector3(0, 3.60, side * (foot * 0.5 + 1.02)), Vector3(foot * 0.74, 0.18, 0.1), Basis(), fcol)
+			# IBS_AWN4=1: the slab is one light box, so its top, front and underside all sit in one tone and
+			# the ledge reads flat. A dark soffit under the slab (what you actually see from the street)
+			# plus the darker fascia gives it a solid edge, for one extra box per awning (~12 tris).
+			if OS.get_environment("IBS_AWN4") == "1":
+				_box_vc(st, pos + Vector3(0, 3.539, side * (foot * 0.5 + 0.50)), Vector3(foot * 0.72, 0.022, 1.06), Basis(), Color("#7d786d"))
 			return
 	var cols: = [Color("#a86b5a"), Color("#4f7a86"), Color("#bfa268"), Color("#6f7f5c"), 
 		Color("#9c6b78"), Color("#8f8a7a")]
