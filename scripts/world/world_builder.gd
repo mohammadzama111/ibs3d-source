@@ -5014,41 +5014,49 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		# standing cycle, parked ALONG the footpath so the rider sees it in profile: two wheels side by
 		# side, frame between them. The first version put the wheels along z, which is end-on to the
 		# camera - one dark disc and the other hidden behind it, i.e. a black blob (ab_cyc3.png).
+		# The whole bike is built in its own local frame and then yawed 18 deg, so it is not perfectly
+		# side-on: a dead-flat profile reads as a 2D cutout from the street camera (parent, 30 Dec).
+		var yb: Basis = Basis(Vector3.UP, deg_to_rad(18.0))
+		var co: Vector3 = Vector3(x, y, zz)
+		var whb: Basis = yb * Basis(Vector3.RIGHT, PI * 0.5)
 		for wx: float in [ - 0.56, 0.56]:
-			# a 0.30 m radius wheel (0.6 m diameter, the small Indian roadster size) with a thin tyre.
-			# At 0.33 the wheel was as tall as the frame tubes and the whole thing read as a handcart.
-			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz), 0.30, 0.04, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1b1b1f"))
-			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz - 0.025), 0.24, 0.010, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#3a3e45"))
-			# spokes and hub on BOTH faces: they were only on the -z side, so from the kerb (the side
-			# a rider actually passes on) the wheel was a plain dark plate again
-			for face: float in [ - 0.035, 0.035]:
-				for sp in range(3):
-					var ang: float = PI * float(sp) / 3.0
+			# A wheel is three parts, not one plate: a thin dark tyre, a light rim inside it, and thin
+			# spokes. 16 sides, not 10: at 2 m a 10-gon has straight edges you can see, which reads as
+			# cheap (parent, 30 Dec).
+			_cyl_vc(st, co + yb * Vector3(wx, 0.31, 0.0), 0.30, 0.045, 16, whb, Color("#191a1c"))
+			for face: float in [ - 0.028, 0.028]:
+				# rim = a RING, not a plate: a light disc, then a darker disc inside it, so only the
+				# outer 2.5 cm stays light. The first version was one light disc of r=0.252 and it
+				# covered the spokes completely - the wheel read as a grey dinner plate.
+				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face), 0.252, 0.010, 16, whb, Color("#9aa0a8"))
+				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.006), 0.226, 0.008, 16, whb, Color("#202124"))
+				var spz: float = face + signf(face) * 0.012
+				for sp in range(6):
+					var ang: float = TAU * float(sp) / 6.0
 					var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
-					_bar(st, Vector3(x + wx, y + 0.31, zz + face) - dirv * 0.22, Vector3(x + wx, y + 0.31, zz + face) + dirv * 0.22, 0.024, Color("#8b9096"))
-				_cyl_vc(st, Vector3(x + wx, y + 0.31, zz + face), 0.04, 0.03, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
+					_bar(st, co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.04), co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.22), 0.010, Color("#b6bcc2"))
+				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.016), 0.042, 0.016, 8, whb, Color("#c9ced3"))
 		# frame: an OPEN triangle of thin tubes - no solid body anywhere. Saddle, handlebar and a
 		# two-blade fork are what make the eye read "cycle"; the first version had none of them and
 		# with a crate behind it the whole thing read as a handcart (parent, 30 Dec).
-		_bar(st, Vector3(x - 0.56, y + 0.31, zz), Vector3(x - 0.12, y + 0.60, zz), 0.035, Color("#2f5f8a"))
-		_bar(st, Vector3(x - 0.12, y + 0.60, zz), Vector3(x + 0.30, y + 0.62, zz), 0.035, Color("#2f5f8a"))
-		_bar(st, Vector3(x - 0.56, y + 0.31, zz), Vector3(x - 0.16, y + 0.72, zz), 0.030, Color("#2f5f8a"))
-		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x + 0.30, y + 0.62, zz), 0.030, Color("#2f5f8a"))
+		_bar(st, co + yb * Vector3(-0.56, 0.31, 0.0), co + yb * Vector3(-0.12, 0.60, 0.0), 0.035, Color("#2f5f8a"))
+		_bar(st, co + yb * Vector3(-0.12, 0.60, 0.0), co + yb * Vector3(0.30, 0.62, 0.0), 0.035, Color("#2f5f8a"))
+		_bar(st, co + yb * Vector3(-0.56, 0.31, 0.0), co + yb * Vector3(-0.16, 0.72, 0.0), 0.030, Color("#2f5f8a"))
+		_bar(st, co + yb * Vector3(-0.16, 0.72, 0.0), co + yb * Vector3(0.30, 0.62, 0.0), 0.030, Color("#2f5f8a"))
 		# seat tube up to the saddle, and the saddle SITS on it: the tube now runs into the saddle's
 		# underside instead of stopping short, which made the saddle look like it was floating
-		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x - 0.21, y + 0.90, zz), 0.030, Color("#2b2b2e"))
-		_box_vc(st, Vector3(x - 0.22, y + 0.925, zz), Vector3(0.26, 0.055, 0.11), Basis(), Color("#141416"))
-		_box_vc(st, Vector3(x - 0.22, y + 0.958, zz), Vector3(0.20, 0.012, 0.09), Basis(), Color("#26262a"))
+		_bar(st, co + yb * Vector3(-0.16, 0.72, 0.0), co + yb * Vector3(-0.22, 0.935, 0.0), 0.036, Color("#2b2b2e"))
+		_box_vc(st, co + yb * Vector3(-0.22, 0.925, 0.0), Vector3(0.26, 0.055, 0.11), yb, Color("#141416"))
+		_box_vc(st, co + yb * Vector3(-0.22, 0.958, 0.0), Vector3(0.20, 0.012, 0.09), yb, Color("#26262a"))
 		# fork: two thin blades from the front hub up to the head, then the bar across
 		for fz: float in [ - 0.05, 0.05]:
-			_bar(st, Vector3(x + 0.56, y + 0.31, zz + fz), Vector3(x + 0.34, y + 0.78, zz + fz * 0.4), 0.022, Color("#8f949a"))
-		_bar(st, Vector3(x + 0.34, y + 0.78, zz), Vector3(x + 0.30, y + 0.88, zz), 0.026, Color("#2b2b2e"))
+			_bar(st, co + yb * Vector3(0.56, 0.31, fz), co + yb * Vector3(0.34, 0.78, fz * 0.4), 0.022, Color("#8f949a"))
+		_bar(st, co + yb * Vector3(0.34, 0.78, 0.0), co + yb * Vector3(0.30, 0.88, 0.0), 0.026, Color("#2b2b2e"))
 		# handlebar: a real bar with grips. At 2.8 cm it read as a piece of wire, not as the part a
 		# rider holds, so the bar is thicker and both ends carry a black grip.
-		_bar(st, Vector3(x + 0.30, y + 0.90, zz - 0.24), Vector3(x + 0.30, y + 0.90, zz + 0.24), 0.042, Color("#3a3d42"))
+		_bar(st, co + yb * Vector3(0.30, 0.90, -0.24), co + yb * Vector3(0.30, 0.90, 0.24), 0.042, Color("#3a3d42"))
 		for gz: float in [ - 0.24, 0.24]:
-			_cyl_vc(st, Vector3(x + 0.30, y + 0.90, zz + gz), 0.038, 0.13, 8, Basis(Vector3.RIGHT, PI * 0.5), Color("#17171a"))
-
+			_cyl_vc(st, co + yb * Vector3(0.30, 0.90, gz), 0.038, 0.13, 8, whb, Color("#17171a"))
 
 	elif h == 2:
 		# crate stack outside a shop
