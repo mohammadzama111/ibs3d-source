@@ -972,6 +972,11 @@ func _make_materials() -> void :
 	elif OS.get_environment("IBS_PARCULL") == "front":
 		mat_parapet.cull_mode = BaseMaterial3D.CULL_FRONT
 	mat_vc = _mat(Color("#ffffff"), 0.0, 0.9)
+	# mat_vc paints the whole shop level - fronts, shutters, bins, stalls, hoarding panels - as vertex
+	# colours with no texture at all, and it is the largest single layer in a street frame (183,756
+	# triangles). One shared grain tile at 2.6/m gives every one of those surfaces tooth without a
+	# single extra draw call, and the white albedo means it only modulates the vertex colour.
+	_apply_grain(mat_vc, 2.6)
 	mat_vc.vertex_color_use_as_albedo = true
 	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_shop_glass = _mat(Color("#3a4a56"), 0.4, 0.18)

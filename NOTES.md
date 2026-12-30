@@ -1,4 +1,18 @@
 
+## Step D, part 2: the whole shop level gets the shared grain tile
+
+`mat_vc` paints every vertex-coloured street surface - shop fronts, shutters, bins, stalls, hoarding
+panels - and it is the largest single layer in a street frame (183,756 triangles). It had no texture at
+all, so all of that read as flat painted paper up close. `_apply_grain(mat_vc, 2.6)` puts the same shared
+128 px tile on it: LOW stays 845,269 prim / 498 dc, HIGH stays 1,726,436 / 739, and the day frame changes
+75,937 px at a max delta of 20 - tooth, not dirt.
+
+Also tried and REJECTED this run: a grain on `mat_kerb` changed 0 px at the street camera and cost +1 dc
+and +1,920 prim (the kerb material stopped merging with what it used to share a batch with), so it was
+reverted. Building roofs are kit .glb meshes that currently take the plaster `trim` material - the white
+roof the parent saw - and doing them properly needs the kit's roof node names first; a probe was started
+and abandoned rather than guessed.
+
 ## Step D, part 1: the footpath gets tooth (one shared 128 px grain tile)
 
 The footpath is the largest surface under the camera and it was one flat grey. `_apply_grain()` gives it a
