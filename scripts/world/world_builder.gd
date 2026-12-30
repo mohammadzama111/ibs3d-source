@@ -4866,12 +4866,16 @@ func _footpath_props_roads() -> void:
 						fresh = false
 						break
 				if fresh:
-					anchors.append([p, main])
+					anchors.append([p, main, p0, side])
 	# pass 1: cycles, so they claim their corridor before any cluster prop is placed
 	for a in anchors:
-		var p2: Vector3 = a[0]
 		if not bool(a[1]):
 			continue
+		# Cycles stand 8.8 m off the centre line, i.e. just inside the kerb and 1.8 m nearer the road
+		# than the clusters. At 10.6 they stood on the shop frontage, where the city's own carts and
+		# stalls are, so a cart stacked straight above the cycle on screen - the slot was wrong, not
+		# the prop. The clearance rule can only police props; the slot has to be clear of the scene.
+		var p2: Vector3 = Vector3(a[2].x + float(a[3]) * 8.8, 0.163, a[2].z)
 		if _slot_hash(p2, 1) % 10 >= 3:
 			continue
 		if not _prop_spot_free(placed, p2, 1):
@@ -5015,11 +5019,14 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 			# At 0.33 the wheel was as tall as the frame tubes and the whole thing read as a handcart.
 			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz), 0.30, 0.04, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1b1b1f"))
 			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz - 0.025), 0.24, 0.010, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#3a3e45"))
-			for sp in range(3):
-				var ang: float = PI * float(sp) / 3.0
-				var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
-				_bar(st, Vector3(x + wx, y + 0.31, zz - 0.035) - dirv * 0.22, Vector3(x + wx, y + 0.31, zz - 0.035) + dirv * 0.22, 0.024, Color("#8b9096"))
-			_cyl_vc(st, Vector3(x + wx, y + 0.31, zz - 0.045), 0.04, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
+			# spokes and hub on BOTH faces: they were only on the -z side, so from the kerb (the side
+			# a rider actually passes on) the wheel was a plain dark plate again
+			for face: float in [ - 0.035, 0.035]:
+				for sp in range(3):
+					var ang: float = PI * float(sp) / 3.0
+					var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
+					_bar(st, Vector3(x + wx, y + 0.31, zz + face) - dirv * 0.22, Vector3(x + wx, y + 0.31, zz + face) + dirv * 0.22, 0.024, Color("#8b9096"))
+				_cyl_vc(st, Vector3(x + wx, y + 0.31, zz + face), 0.04, 0.03, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
 		# frame: an OPEN triangle of thin tubes - no solid body anywhere. Saddle, handlebar and a
 		# two-blade fork are what make the eye read "cycle"; the first version had none of them and
 		# with a crate behind it the whole thing read as a handcart (parent, 30 Dec).
