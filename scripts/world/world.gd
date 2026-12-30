@@ -378,6 +378,7 @@ func _spawn_coins() -> void :
 var _dust: CPUParticles3D = null
 var _exhaust: CPUParticles3D = null
 var _exhaust_t: float = 0.0
+var _exhaust_done: bool = false
 
 
 func _fx_soft_tex() -> ImageTexture:
@@ -449,12 +450,12 @@ func _spawn_fx() -> void:
 	bike.add_child(_dust)
 	# effect 2: a small exhaust puff at idle
 	var q2: = QuadMesh.new()
-	q2.size = Vector2(0.42, 0.42)
+	q2.size = Vector2(0.62, 0.62)
 	q2.material = _fx_material()
 	_exhaust = CPUParticles3D.new()
 	_exhaust.name = "ExhaustPuff"
 	_exhaust.mesh = q2
-	_exhaust.amount = 10
+	_exhaust.amount = 14
 	_exhaust.lifetime = 0.6
 	_exhaust.one_shot = true
 	_exhaust.explosiveness = 0.7
@@ -462,12 +463,12 @@ func _spawn_fx() -> void:
 	_exhaust.emitting = false
 	_exhaust.direction = Vector3(0, 0.5, 0.6)
 	_exhaust.spread = 20.0
-	_exhaust.initial_velocity_min = 0.3
-	_exhaust.initial_velocity_max = 0.8
+	_exhaust.initial_velocity_min = 0.5
+	_exhaust.initial_velocity_max = 1.1
 	_exhaust.gravity = Vector3(0, 0.35, 0)
 	_exhaust.scale_amount_min = 0.4
 	_exhaust.scale_amount_max = 1.0
-	_exhaust.color = Color(0.62, 0.62, 0.60, 0.30)
+	_exhaust.color = Color(0.80, 0.80, 0.78, 0.42)
 	_exhaust.position = Vector3(0, 0.30, 0.55)
 	bike.add_child(_exhaust)
 
@@ -476,6 +477,14 @@ func _update_fx(delta: float) -> void:
 	if _dust == null or bike == null:
 		return
 	var fx: bool = bool(GameState.get_setting("effects"))
+	if OS.has_environment("IBS_FXEXH") and _exhaust != null:
+		# exhaust-only proof hook: one puff, restarted once, so the frame shows the puff alone and not
+		# the dust emitter forced on beside it.
+		_exhaust.emitting = true
+		if not _exhaust_done:
+			_exhaust_done = true
+			_exhaust.restart()
+		return
 	if OS.has_environment("IBS_FXFORCE"):
 		# proof hook for the live capture tool: emit regardless of surface and speed
 		_dust.emitting = true

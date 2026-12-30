@@ -1,4 +1,17 @@
 
+## The grey triangular wedge is the mountain (and the exhaust puff is now visible)
+
+Wedge: IBS_HIDE A/B on the fxshot camera at the village lane. Hiding "Boundary" left it in place
+(6,748 px changed elsewhere, wedge still there). Hiding "Mountain" removed it (16,089 px changed, the
+grey triangle gone from the horizon). So the thing standing from the horizon to the ground left of the
+trees is the mountain mesh, not a render artifact and not the world boundary. It renders as one flat grey
+face from that angle; why it has no tone there is its own job, not the particle step's.
+
+Exhaust puff: an exhaust-only proof hook (`IBS_FXEXH=1`, one restart, no dust) so the puff can be judged
+alone. At 10 particles, 0.42 quads and alpha 0.30 it was 57 px - invisible. At 14 particles, 0.62 quads,
+alpha 0.42 and velocity 0.5-1.1 it is 258 px (max 175) and reads as a small light puff under the rear of
+the bike at idle.
+
 ## Dust, final tuning (step E)
 
 Last pass on the dust look, the parent's two notes:
