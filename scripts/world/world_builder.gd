@@ -53,6 +53,9 @@ var _dbg_prints: Dictionary = {}
 var _dbg_labels: int = 0
 var _dbg_label_tag: String = OS.get_environment("IBS_PROPLABEL")
 
+var _emit_tris: int = 0
+var _prop_tris: Dictionary = {}
+var _prop_count: Dictionary = {}
 const HUMAN_M: float = 1.80
 # A standing crop in December is dry olive, not lawn green; the paler tone is the sun-bleached
 # patch a field always has. Each kataar carries one of these in its vertex colour.
@@ -4935,6 +4938,13 @@ func _footpath_props_roads() -> void:
 			if absf(ca.x - cb.x) < 1.5 and absf(ca.z - cb.z) < 3.0:
 				corridor += 1
 	print("FOOTPROPS ", n_props, " tiles ", tiles.size(), " clashes ", clashes, " corridor ", corridor)
+	var fam_names: Dictionary = {0: "bench", 1: "cycle", 2: "crate", 3: "stone", 4: "bin"}
+	if OS.get_environment("IBS_PROPSTAT") == "":
+		return
+	var fam_keys: Array = _prop_tris.keys()
+	fam_keys.sort()
+	for fk in fam_keys:
+		print("PROPTRI ", fam_names.get(int(fk), str(fk)), " tris ", _prop_tris[fk], " props ", _prop_count.get(int(fk), 0), " per_prop ", snappedf(float(_prop_tris[fk]) / maxf(1.0, float(_prop_count.get(int(fk), 1))), 0.1))
 
 
 func _slot_hash(p: Vector3, salt: int) -> int:
@@ -4951,7 +4961,13 @@ func _put_prop(tiles: Dictionary, placed: Array, pp: Vector3, prop: int, idx: in
 		var st: = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		tiles[key] = st
-	_foot_prop_at(tiles[key], pp, prop, idx)
+	var st_p: SurfaceTool = tiles[key]
+	var t0: int = _emit_tris
+	_foot_prop_at(st_p, pp, prop, idx)
+	# per-family triangle tally, so a trim comes from a measured number and not a guess
+	var dv: int = _emit_tris - t0
+	_prop_tris[prop] = int(_prop_tris.get(prop, 0)) + int(dv / 3)
+	_prop_count[prop] = int(_prop_count.get(prop, 0)) + 1
 	placed.append([pp, _prop_radius(prop), prop == 1])
 	if prop == 1 and OS.get_environment("IBS_PROPSTAT") != "":
 		print("CYCLE AT ", pp)
@@ -5043,7 +5059,13 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 				for sp in range(wspokes):
 					var ang: float = TAU * float(sp) / float(wspokes)
 					var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
-					_bar(st, co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.04), co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.22), 0.010, Color("#b6bcc2"))
+					if hiw:
+						_bar(st, co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.04), co + yb * (Vector3(wx, 0.31, spz) + dirv * 0.22), 0.010, Color("#b6bcc2"))
+					else:
+						_spoke_face(st, co + yb * Vector3(wx, 0.31, spz), yb, ang, 0.04, 0.22, 0.010, signf(face), Color("#b6bcc2"))
+				# the hub stays a round drum on every tier: a box hub saved 1,280 triangles but at 2 m it
+				# read as a white square in the middle of the wheel (build/cycS_both.png), so the saving
+				# was not worth the look.
 				_cyl_vc(st, co + yb * Vector3(wx, 0.31, face + signf(face) * 0.016), 0.042, 0.016, 8, whb, Color("#c9ced3"))
 		# frame: an OPEN triangle of thin tubes - no solid body anywhere. Saddle, handlebar and a
 		# two-blade fork are what make the eye read "cycle"; the first version had none of them and
@@ -5142,6 +5164,7 @@ func _pave_wear(x0: float, z0: float, x1: float, z1: float, y: float) -> void :
 
 
 func _flat_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void :
+	_emit_tris += 2
 	# same winding as _ground_quad, the flat surface that has always drawn
 	st.set_normal(Vector3.UP)
 	for v in [a, b, c, a, c, d]:
@@ -6280,6 +6303,7 @@ func _quad_vc(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, c
 
 
 func _box_vc(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis, col: Color) -> void :
+	_emit_tris += 12
 	var h: = size * 0.5
 	if _dbg_on:
 		for sx in [ - 1.0, 1.0]:
@@ -6663,6 +6687,7 @@ func _bike_wheel(st: SurfaceTool, centre: Vector3, r: float, w: float, b: Basis,
 
 
 func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b: Basis, col: Color) -> void :
+	_emit_tris += segs * 4
 	# an eight-sided drum: LPG cylinders, paint tins and cart wheels are all round
 	var up: Vector3 = b * Vector3(0, h * 0.5, 0)
 	var dn: Vector3 = b * Vector3(0, - h * 0.5, 0)
@@ -6686,7 +6711,26 @@ func _cyl_vc(st: SurfaceTool, centre: Vector3, r: float, h: float, segs: int, b:
 			st.add_vertex(v)
 
 
+func _spoke_face(st: SurfaceTool, centre: Vector3, basis: Basis, ang: float, r0: float, r1: float, w: float, facing: float, col: Color) -> void :
+	# a spoke is a 1.1 cm line: a box gives it 12 triangles and its 4 side faces are never seen from
+	# the street. On Low it is one flat quad (2 triangles) with the same winding as the rim ring.
+	var d0: float = (w * 0.5) / maxf(r0, 0.01)
+	var d1: float = (w * 0.5) / maxf(r1, 0.01)
+	var ia: Vector3 = centre + basis * Vector3(cos(ang - d0) * r0, sin(ang - d0) * r0, 0)
+	var ib: Vector3 = centre + basis * Vector3(cos(ang + d0) * r0, sin(ang + d0) * r0, 0)
+	var oa: Vector3 = centre + basis * Vector3(cos(ang - d1) * r1, sin(ang - d1) * r1, 0)
+	var ob: Vector3 = centre + basis * Vector3(cos(ang + d1) * r1, sin(ang + d1) * r1, 0)
+	var nrm: Vector3 = basis * Vector3(0, 0, facing)
+	var tris: Array = [ia, ib, ob, ia, ob, oa] if facing > 0.0 else [ia, oa, ob, ia, ob, ib]
+	for v in tris:
+		st.set_normal(nrm)
+		st.set_uv(Vector2.ZERO)
+		st.set_color(col)
+		st.add_vertex(v)
+
+
 func _ring_face(st: SurfaceTool, centre: Vector3, basis: Basis, r_in: float, r_out: float, segs: int, facing: float, col: Color) -> void :
+	_emit_tris += segs * 2
 	# A wheel rim is a ring, and a ring built from two discs costs 4x the triangles for the same
 	# pixels. 16 flat quads (2 tris each) give the light band between the dark tyre and the dark
 	# interior. Single-sided: winding is set per face so the ring is a front face on both sides.
