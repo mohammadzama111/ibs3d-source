@@ -417,19 +417,28 @@ func _spawn_fx() -> void:
 	_dust = CPUParticles3D.new()
 	_dust.name = "DustWake"
 	_dust.mesh = q
-	_dust.amount = 40
-	_dust.lifetime = 1.1
+	_dust.amount = 48
+	_dust.lifetime = 1.2
 	_dust.preprocess = 1.0
-	_dust.local_coords = false
+	_dust.local_coords = true
 	_dust.emitting = false
 	_dust.direction = Vector3(0, 0.35, 1)
-	_dust.spread = 22.0
-	_dust.initial_velocity_min = 1.0
-	_dust.initial_velocity_max = 2.4
+	_dust.spread = 26.0
+	_dust.initial_velocity_min = 1.4
+	_dust.initial_velocity_max = 3.4
 	_dust.gravity = Vector3(0, 0.5, 0)
-	_dust.scale_amount_min = 0.4
-	_dust.scale_amount_max = 1.0
+	_dust.scale_amount_min = 0.22
+	_dust.scale_amount_max = 2.1
 	_dust.color = Color(0.68, 0.60, 0.47, 0.34)
+	# One flat alpha for every particle read as a single smudge. A ramp fades each puff as it ages and
+	# the size range above (0.22 to 2.1) makes some puffs small and sharp, some big and faint - which is
+	# what lets an eye count them instead of seeing one blurred blob.
+	var ramp: = Gradient.new()
+	ramp.set_color(0, Color(1, 1, 1, 0.55))
+	ramp.set_color(1, Color(1, 1, 1, 0.0))
+	_dust.color_ramp = ramp
+	_dust.hue_variation_min = - 0.03
+	_dust.hue_variation_max = 0.03
 	_dust.position = Vector3(0, 0.34, 1.05)
 	bike.add_child(_dust)
 	# effect 2: a small exhaust puff at idle

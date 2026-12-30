@@ -1,4 +1,22 @@
 
+## Dust, second pass: real dirt only, and why it still reads as a haze
+
+The fxshot tool was forcing `bike.surface = "dirt"` to get a proof frame, which is why the first dust
+frame showed dust on tarmac - the parent caught that, correctly. The tool now raycasts for a genuine dirt
+surface (village lanes: `Road_Village_Lanes` at -600, 280; found with the IBS_DIRTFIND probe) and stands
+the bike there without touching `surface`.
+
+Look: 48 particles, lifetime 1.2 s, size 0.22-2.1 with a hue jitter and an alpha ramp (0.55 -> 0), emitted
+from the rear wheel in the bike's own frame. That is measurably better (11,282 px vs the no-dust frame),
+but it STILL reads as one soft haze rather than countable puffs. Next attempt should go the other way:
+fewer particles (12-16), larger and more opaque, longer life, and a wider spread, so each puff is its own
+shape instead of overlapping into a smear.
+
+Also noted, not fixed (pre-existing, not dust): in the earlier tarmac captures a flat tan band covers the
+bottom ~44% of the frame. It does not appear in the village-lane captures, so it is tied to that camera
+position (near-plane or a ground plane at that spot) - it needs its own investigation, and any screenshot
+taken from there is misleading until it is fixed.
+
 ## Live particle capture exists now (step E, effect 1: dust)
 
 `scenes/fxshot.tscn` + `scripts/tools/fxshot.gd` run the world WITHOUT freezing it (abstill sets

@@ -34,11 +34,54 @@ func _ready() -> void :
 	world.add_child(cam)
 	cam.global_position = bike.global_position + Vector3(0.0, 1.9, 5.4)
 	cam.look_at(bike.global_position + Vector3(0.0, 0.7, -6.0))
+	# Find real dirt instead of pretending: the game decides dust from bike.surface, and forcing that to
+	# "dirt" on a tarmac road proved nothing (the parent caught exactly that). Raycast down from a grid of
+	# village-area points and stand the bike on the first genuine dirt surface.
+	if OS.has_environment("IBS_DIRTFIND"):
+		var found_n: = 0
+		for dz in range( - 600, 601, 40):
+			for dx in range( - 600, 601, 40):
+				var f: = Vector3(float(dx), 80.0, float(dz))
+				var qq: = PhysicsRayQueryParameters3D.create(f, f + Vector3(0, - 160, 0))
+				var hh: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(qq)
+				if hh.is_empty():
+					continue
+				var cc: Object = hh.get("collider")
+				if cc != null and cc.has_meta("surface") and String(cc.get_meta("surface")) == "dirt":
+					print("DIRTHIT ", dx, " ", dz, " y=", snappedf((hh.get("position") as Vector3).y, 0.1), " body=", cc.name)
+					found_n += 1
+					if found_n > 12:
+						break
+			if found_n > 12:
+				break
+		get_tree().quit()
+		return
+	var spot: = Vector3.ZERO
+	var found: = false
+	# the village lanes are the dirt roads (probed with IBS_DIRTFIND: Road_Village_Lanes at -600, 280)
+	for cz in range(220, 341, 20):
+		for cx in range( - 660, - 380, 20):
+			var from: = Vector3(float(cx), 60.0, float(cz))
+			var q: = PhysicsRayQueryParameters3D.create(from, from + Vector3(0, - 120, 0))
+			var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(q)
+			if hit.is_empty():
+				continue
+			var col: Object = hit.get("collider")
+			if col != null and col.has_meta("surface") and String(col.get_meta("surface")) == "dirt":
+				spot = (hit.get("position") as Vector3) + Vector3(0, 1.2, 0)
+				found = true
+				break
+		if found:
+			break
+	if found:
+		bike.global_position = spot
+		print("FXSHOT dirt spot ", spot)
+	else:
+		print("FXSHOT NO DIRT FOUND - dust must not appear")
 	# hold a constant speed so the wake is the same every run
 	for i in range(frames_left):
 		bike.velocity = Vector3(0.0, bike.velocity.y, - want_speed)
 		bike.speed_mps = want_speed
-		bike.surface = "dirt"
 		cam.global_position = bike.global_position + Vector3(0.0, 1.9, 5.4)
 		cam.look_at(bike.global_position + Vector3(0.0, 0.7, -6.0))
 		await get_tree().process_frame
