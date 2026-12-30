@@ -239,3 +239,8 @@ Measured (LOW q0, IBS_NOTRAFFIC=1): highway camera `IBS_CAM="-3.92,1.32,636.6,0,
 Frames: `IBS_CAMAT="0,0.9,650,-0.28,0.03,-0.96,14"` and `IBS_CAMAT="0,1.2,660,-0.18,0.02,-0.98,26"`.
 
 GOTCHA: `_blob()` was already taken by the ground-patch fan; the crown helper is `_crown_blob()`.
+
+Follow-up (same day, parent's two notes): the crown now uses the bush clump's own palette - it sits
+higher and catches more sun, so a brighter green read as a different plant standing in the hedge -
+and the trunk starts 0.25 m under the soil, so a median that is not perfectly level never shows a
+gap under a tree. Tri counts unchanged: 80 a tree, 34 a bush clump.

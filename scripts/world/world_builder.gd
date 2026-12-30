@@ -9197,8 +9197,13 @@ func _median_tree(st: SurfaceTool, base: Vector3, h: float, rng2: RandomNumberGe
 	# what stops the outline reading as a lollipop. 56 triangles a tree.
 	var trunk_h: float = h * rng2.randf_range(0.30, 0.38)
 	var tr: float = rng2.randf_range(0.11, 0.15)
-	_prism_vc(st, base, tr, trunk_h, rng2.randf_range(0.0, TAU), Color("#6b5a44").srgb_to_linear())
-	var leaf: Color = Color("#4b7a38").srgb_to_linear().lerp(Color("#639347").srgb_to_linear(), rng2.randf())
+	# the trunk starts a quarter metre under the soil: on a median that is not perfectly level a
+	# trunk that starts at the surface shows a gap under it and the tree looks like it is floating
+	_prism_vc(st, base - Vector3(0, 0.25, 0), tr, trunk_h + 0.25, rng2.randf_range(0.0, TAU), 
+		Color("#6b5a44").srgb_to_linear())
+	# the same palette the bush clumps use: the crown sits higher and catches more sun, so a brighter
+	# green here read as a different plant standing in the hedge
+	var leaf: Color = Color("#4a7a36").srgb_to_linear().lerp(Color("#5d8c42").srgb_to_linear(), rng2.randf())
 	var cr: float = h * rng2.randf_range(0.20, 0.26)
 	var cy: float = trunk_h + cr * rng2.randf_range(0.70, 0.95)
 	var b0: = Vector3(base.x, cy, base.z)
@@ -9236,7 +9241,7 @@ func _crown_blob(st: SurfaceTool, c: Vector3, r: float, h: float, col: Color, rn
 			var b: Vector3 = grid[i][j2]
 			var cc: Vector3 = grid[i + 1][j2]
 			var dd: Vector3 = grid[i + 1][j]
-			var tone: Color = col.lightened(0.12) if i == 0 else (col.darkened(0.14) if i == rings - 1 else col)
+			var tone: Color = col.lightened(0.06) if i == 0 else (col.darkened(0.16) if i == rings - 1 else col)
 			if i > 0:
 				for vv in [a, b, cc]:
 					st.set_uv(Vector2.ZERO)
