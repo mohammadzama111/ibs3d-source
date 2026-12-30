@@ -6978,6 +6978,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			Vector3(bw + 0.01, 0.07, bd + 0.01), b, Color("#5f5a52"))
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.99, face_sgn * (half + bd - 0.06)),
 			Vector3(bw + 0.06, 0.06, 0.20), b, Color("#5f5a52"))
+		if OS.has_environment("IBS_BALCONY"):
+			var _pw: Vector3 = pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5))
+			var _nn: Vector3 = b * Vector3(0, 0, face_sgn)
+			print("BALCX %.2f %.2f %.2f %.3f %.3f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z])
 		# solid parapet, waist high, plaster - the thing that replaces the railing
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.52, face_sgn * (half + bd - 0.06)), 
 			Vector3(bw, 0.88, 0.12), b, conc.darkened(0.10))
