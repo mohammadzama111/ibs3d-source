@@ -4839,6 +4839,45 @@ func _pavement(centre: Vector3, size: Vector2) -> void :
 	_kerb_ring(centre, size)
 
 
+func _frontage_faces() -> Array :
+	# Every building face that opens onto a city road, with the point a cluster would stand on and
+	# the direction along the face. The old slots came from the road grid and only offset in X, so
+	# they only ever landed on Z-running streets - and 366 of 378 anchors stood in front of a gap
+	# between buildings. Buildings front along BOTH axes here (rows run along X facing Z, and along Z
+	# facing X), so all four faces are tested.
+	var pts: Array = []
+	for r in WorldLayout.roads():
+		if String(r["kind"]) != "city":
+			continue
+		for q in _sample_polyline(r["points"], 6.0):
+			pts.append(q)
+	var out: Array = []
+	for b in _bld_boxes:
+		var c: Vector3 = b[0]
+		var half: float = float(b[1]) * 0.5
+		if float(b[2]) < 3.0:
+			continue
+		for axis in range(2):
+			for s2: float in [ - 1.0, 1.0]:
+				var face: float = (c.x if axis == 0 else c.z) + s2 * half
+				var ok: bool = false
+				for q2 in pts:
+					var along: float = q2.z if axis == 0 else q2.x
+					var across: float = q2.x if axis == 0 else q2.z
+					if absf(along - (c.z if axis == 0 else c.x)) > half + 1.0:
+						continue
+					var d: float = (across - face) * s2
+					if d > 0.5 and d < 18.0:
+						ok = true
+						break
+				if not ok:
+					continue
+				var point: Vector3 = Vector3(face - s2 * 0.55, 0.163, c.z) if axis == 0 else Vector3(c.x, 0.163, face - s2 * 0.55)
+				var tang: Vector3 = Vector3(0, 0, 1) if axis == 0 else Vector3(1, 0, 0)
+				out.append([point, tang, half])
+	return out
+
+
 func _footpath_props_roads() -> void:
 	# CLUSTERED, not spread (parent, 30 Dec), and the three rules the parent set after reading the
 	# cycle frame:
@@ -4895,28 +4934,48 @@ func _footpath_props_roads() -> void:
 		[["crate", 2, - 0.9], ["crate", 2, 0.0], ["stone", 3, 0.9]],
 		[["bench", 0, - 0.9], ["stone", 3, 0.9]],
 	]
-	for a in anchors:
-		var p3: Vector3 = a[0]
-		var h: int = _slot_hash(p3, 0)
-		if bool(a[1]):
-			if h % 10 >= 6:
-				continue
-			var table: Array = cluster_table[h % 3]
-			for item in table:
-				var pp: Vector3 = p3 + Vector3(0, 0, float(item[2]))
-				if not _prop_spot_free(placed, pp, int(item[1])):
+	# MEASUREMENT ONLY (IBS_FRONTPLACE=1): clusters placed against building faces instead of the
+	# road grid. Nothing ships from here without the parent seeing the four numbers first.
+	if OS.get_environment("IBS_FRONTPLACE") == "1":
+		var faces: Array = _frontage_faces()
+		print("FRONTAGE faces=", faces.size(), " bld=", _bld_boxes.size(), " sample=", _bld_boxes[0] if _bld_boxes.size() > 0 else "none")
+		var nf: int = 0
+		for f in faces:
+			var fp: Vector3 = f[0]
+			var tg: Vector3 = f[1]
+			var hf: int = _slot_hash(fp, 0)
+			var tbl: Array = cluster_table[hf % 3]
+			for item2 in tbl:
+				var pp2: Vector3 = fp + tg * float(item2[2])
+				if not _prop_spot_free(placed, pp2, int(item2[1])):
 					continue
-				_put_prop(tiles, placed, pp, int(item[1]), n_props)
+				_put_prop(tiles, placed, pp2, int(item2[1]), n_props)
 				n_props += 1
-		else:
-			if h % 10 >= 1:
-				continue
-			var side_props: Array = [0, 2, 3, 4]
-			var pid: int = int(side_props[h % 4])
-			if not _prop_spot_free(placed, p3, pid):
-				continue
-			_put_prop(tiles, placed, p3, pid, n_props)
-			n_props += 1
+				nf += 1
+		print("FRONTAGE props=", nf)
+	if OS.get_environment("IBS_FRONTPLACE") != "1":
+		for a in anchors:
+			var p3: Vector3 = a[0]
+			var h: int = _slot_hash(p3, 0)
+			if bool(a[1]):
+				if h % 10 >= 6:
+					continue
+				var table: Array = cluster_table[h % 3]
+				for item in table:
+					var pp: Vector3 = p3 + Vector3(0, 0, float(item[2]))
+					if not _prop_spot_free(placed, pp, int(item[1])):
+						continue
+					_put_prop(tiles, placed, pp, int(item[1]), n_props)
+					n_props += 1
+			else:
+				if h % 10 >= 1:
+					continue
+				var side_props: Array = [0, 2, 3, 4]
+				var pid: int = int(side_props[h % 4])
+				if not _prop_spot_free(placed, p3, pid):
+					continue
+				_put_prop(tiles, placed, p3, pid, n_props)
+				n_props += 1
 	for key3 in tiles.keys():
 		_finish_surface(tiles[key3], mat_vc, "CityFootProps_%d_%d" % [key3.x, key3.y])
 	var clashes: int = 0
