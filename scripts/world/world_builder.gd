@@ -4886,6 +4886,8 @@ func _footpath_props_roads() -> void:
 							st.begin(Mesh.PRIMITIVE_TRIANGLES)
 							tiles[key] = st
 						# kind 0 bench + bin + bench, kind 1 crate stack + cycle, kind 2 stone block + bench
+						if OS.get_environment("IBS_PROPSTAT") != "" and int(slots[k]) == 1:
+							print("CYCLE AT ", pp)
 						_foot_prop_at(tiles[key], pp, int(slots[k]), n_props)
 						n_props += 1
 				else:
@@ -4915,17 +4917,25 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		for sx: float in [ - 0.62, 0.62]:
 			_box_vc(st, Vector3(x + sx, y + 0.22, zz), Vector3(0.09, 0.44, 0.36), Basis(), Color("#4a4a4a"))
 	elif h < 3:
-		# standing cycle: two 8-sided wheels, frame, handlebar, saddle
-		for wz: float in [ - 0.52, 0.52]:
-			# two wheels that READ as wheels: dark tyre, then a light rim ring just outside it, then a
-			# bright hub. At close range the old 6-sided dark drum was a black blob (parent, 30 Dec).
-			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.33, 0.05, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1d1d21"))
-			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz + signf(wz) * 0.035), 0.30, 0.015, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#9aa0a8"))
-			_cyl_vc(st, Vector3(x, y + 0.34, zz + wz), 0.07, 0.06, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#b8bcc2"))
-		_bar(st, Vector3(x, y + 0.34, zz - 0.5), Vector3(x, y + 0.62, zz + 0.4), 0.045, Color("#2f5f8a"))
-		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.34, zz + 0.5), 0.045, Color("#2f5f8a"))
-		_bar(st, Vector3(x, y + 0.62, zz + 0.4), Vector3(x, y + 0.90, zz - 0.42), 0.04, Color("#2b2b2e"))
-		_box_vc(st, Vector3(x, y + 0.80, zz + 0.34), Vector3(0.12, 0.07, 0.26), Basis(), Color("#1f1f22"))
+		# standing cycle, parked ALONG the footpath so the rider sees it in profile: two wheels side by
+		# side, frame between them. The first version put the wheels along z, which is end-on to the
+		# camera - one dark disc and the other hidden behind it, i.e. a black blob (ab_cyc3.png).
+		for wx: float in [ - 0.52, 0.52]:
+			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz), 0.33, 0.05, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#1b1b1f"))
+			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz - 0.03), 0.26, 0.012, 10, Basis(Vector3.RIGHT, PI * 0.5), Color("#3a3e45"))
+			for sp in range(3):
+				var ang: float = PI * float(sp) / 3.0
+				var dirv: Vector3 = Vector3(cos(ang), sin(ang), 0.0)
+				_bar(st, Vector3(x + wx, y + 0.34, zz - 0.04) - dirv * 0.25, Vector3(x + wx, y + 0.34, zz - 0.04) + dirv * 0.25, 0.028, Color("#8b9096"))
+			_cyl_vc(st, Vector3(x + wx, y + 0.34, zz - 0.05), 0.05, 0.05, 6, Basis(Vector3.RIGHT, PI * 0.5), Color("#c3c7cc"))
+		# frame: down tube, top tube, seat tube, fork
+		_bar(st, Vector3(x - 0.52, y + 0.34, zz), Vector3(x - 0.10, y + 0.62, zz), 0.045, Color("#2f5f8a"))
+		_bar(st, Vector3(x - 0.10, y + 0.62, zz), Vector3(x + 0.40, y + 0.60, zz), 0.045, Color("#2f5f8a"))
+		_bar(st, Vector3(x + 0.40, y + 0.60, zz), Vector3(x + 0.52, y + 0.34, zz), 0.045, Color("#2f5f8a"))
+		_bar(st, Vector3(x - 0.10, y + 0.62, zz), Vector3(x - 0.14, y + 0.84, zz), 0.04, Color("#2b2b2e"))
+		_box_vc(st, Vector3(x - 0.20, y + 0.86, zz), Vector3(0.24, 0.06, 0.10), Basis(), Color("#1f1f22"))
+		_bar(st, Vector3(x + 0.40, y + 0.60, zz), Vector3(x + 0.42, y + 0.92, zz), 0.04, Color("#2b2b2e"))
+		_bar(st, Vector3(x + 0.42, y + 0.92, zz - 0.20), Vector3(x + 0.42, y + 0.92, zz + 0.20), 0.035, Color("#2b2b2e"))
 	elif h < 4:
 		# crate stack outside a shop
 		_box_vc(st, Vector3(x, y + 0.16, zz), Vector3(0.52, 0.32, 0.42), Basis(), Color("#8a6a44"))
