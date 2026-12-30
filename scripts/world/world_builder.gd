@@ -4245,7 +4245,18 @@ func _build_city() -> void :
 				_bld_probe_count += 1
 				print("BUILDPROBE p=(%.2f,0,%.2f) foot=%.2f h=%.2f front=%.0f path=%s" % [px, pz, foot, height, front_side, path.get_file()])
 			var mh: float = _model_height(path, foot)
-			_building_extras(bld_st, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
+			# One mesh PER BUILDING into the batcher instead of one merged mesh for the whole city.
+			# Measured 30 Dec: CityBuildingDetail is 195,996 static triangles and was drawn in full
+			# every frame whichever way the camera faced - hiding it dropped the drawn count by
+			# 195,912, i.e. none of it was ever culled. Added as cullable instances it splits into
+			# 60 m cells with a distance cutoff like the trims do.
+			var bld_one: = SurfaceTool.new()
+			bld_one.begin(Mesh.PRIMITIVE_TRIANGLES)
+			_building_extras(bld_one, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
+			bld_one.generate_normals()
+			var bld_mesh: = bld_one.commit()
+			if bld_mesh.get_surface_count() > 0:
+				_batcher.add(bld_mesh, mat_vc, Transform3D(), true)
 			# shadow proxy: the batched building mesh cannot cast (one MultiMesh for the whole city),
 			# so each building also drops a plain box that renders ONLY into the shadow map. Twelve
 			# triangles per building, no colour pass cost, and the street finally gets a shadow.

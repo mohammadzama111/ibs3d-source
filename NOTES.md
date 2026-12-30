@@ -88,3 +88,16 @@ drawn sirf ~26k - culling use pehle hi hata deti hai. 12 tris ko 6 karne se draw
 (Godot me clockwise = front face) aur jamb ka side face gayab tha. Poora box hi
 sahi shape hai; 12 -> 10 tris se sirf 17% bachta. Revert (commit 22f98723 me tool,
 trim wapas jaisa tha).
+
+## Street ke frames do baar same nahi aate - traffic chal raha hota hai
+
+Ek hi build ke do abstill renders 821 px alag nikle (bbox x 255-358, y 159-195 -
+wahi jagah jahan gaadiyan hain). Yani street camera se before/after diff lena
+bekaar hai: 1000-1400 px ka farq traffic ka shor hai, change ka nahi.
+
+A/B ke liye:
+- ghat/road ke frames (shot_road.tscn) - wahan traffic nahi, 55 px ka farq asli
+  change tha
+- ya drawn primitives ka number (drawaudit) - wo deterministic hai
+- ya IBS_EXTRAMAGENTA se magenta pixel count (geometry dikh rahi hai ya nahi)
+- street frame sirf dekhne ke liye theek hai, naapne ke liye nahi
