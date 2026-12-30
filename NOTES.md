@@ -1,4 +1,15 @@
 
+## A hoarding's printed face is the brand block, and the palette is dark (step C, part 4)
+
+With the glow quad night-only, hoardings read as near-black slabs at noon. Hide tests located the board
+precisely: `CityHoardingPanels` changed exactly the board's bbox (x 244-378, y 191-307) and nothing else
+in that area - shop fronts changed 1,274 px of a 41,400 px board region, awnings 690, the ghost ink 164,
+so none of those was the face. The visible face is the `blocks` box painted `col.srgb_to_linear()`, and
+the palette entry for that board is #1f4e79, a navy: bright only while the unshaded glow quad covered it.
+Fix: the block is lifted 34% for daylight (`col.lightened(0.34)`); the night glow still uses the unlifted
+colour, so the 21:00 frame is 0 px different. Day frame at 13:00 changes 6,220 px, all inside the board.
+prim and dc do not move (860,750 / 404 at the bike camera).
+
 ## The night pass never ran on a daytime start (step C, part 3)
 
 `_update_facade_emission()` only calls `set_night_facades()` when the clock FLIPS. The game starts at

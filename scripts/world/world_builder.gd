@@ -10870,7 +10870,11 @@ func _build_hoardings() -> void :
 		_box_vc(panels, base + b * Vector3(0, 4.5, 0), Vector3(7.0, 3.0, 0.16), b, Color("#d9d3c6").srgb_to_linear())
 		var bw: float = 6.0
 		_box_vc(panels, base + b * Vector3(0, 4.5, - 0.12), Vector3(bw + 0.16, 2.72, 0.06), b, col.darkened(0.55).srgb_to_linear())
-		_box_vc(blocks, base + b * Vector3(0, 4.5, - 0.16), Vector3(bw, 2.56, 0.06), b, col.srgb_to_linear())
+		# This block is the printed face of the hoarding, and its palette entries are dark (#1f4e79 is
+		# navy). While the glow quad covered it the board looked bright; now that the glow is night-only
+		# the board read as a near-black slab at noon. Printed vinyl in sunlight is the brand hue lifted,
+		# so the block is lifted for the day - the night glow still uses the unlifted colour.
+		_box_vc(blocks, base + b * Vector3(0, 4.5, - 0.16), Vector3(bw, 2.56, 0.06), b, col.lightened(0.34).srgb_to_linear())
 		# backlit face: unshaded emissive quad just in front of the panel, night only
 		# unshaded + vertex colour: the face is its albedo, so this has to be bright on its own
 		var gc: Color = col.lightened(0.08)
