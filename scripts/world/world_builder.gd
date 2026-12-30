@@ -4441,7 +4441,7 @@ func _build_city() -> void :
 					Vector3(foot * 0.94, mh, foot * 0.94)), Vector3(px, 0.05 + mh * 0.5, pz)))
 			# shop awning and shop front on the street side of the block
 			if rng.randf() < 0.62:
-				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side)
+				_awning(awn_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			# A frontage carries either a market cart or parked two-wheelers, never both: they were
@@ -4567,13 +4567,27 @@ func _build_shadow_proxies() -> void :
 	root.add_child(mmi)
 
 
-func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
+func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int = 0) -> void :
 	# A shop awning built as a slab with real thickness, not a sheet: a striped canvas on top, a
 	# darker underside, a 6 cm front face, two side faces and a hanging valance. The first version
 	# was a single quad and the parent read it as a white bedsheet in the air, which is fair.
+	# Three styles, not one. The parent's point: 62% coverage was never wrong, but every awning that
+	# existed was the same striped canvas, and "everything the same" is what reads as fake. Style comes
+	# from the building index, so a building keeps its awning between runs.
+	#   0 striped canvas (as before)  1 plain tin sheet on a frame  2 no awning, a concrete chhajja
+	var style: int = 0 if OS.get_environment("IBS_AWNOLD") == "1" else idx % 2
+	if style == 2:
+		# a concrete ledge over the shop instead of cloth: common on pucca shops, and it leaves the
+		# board readable because nothing hangs in front of it
+		_box_vc(st, pos + Vector3(0, 3.62, side * (foot * 0.5 + 0.42)), Vector3(foot * 0.74, 0.14, 0.9), Basis(), Color("#b3ac9c"))
+		_box_vc(st, pos + Vector3(0, 3.50, side * (foot * 0.5 + 0.80)), Vector3(foot * 0.74, 0.12, 0.1), Basis(), Color("#9a9384"))
+		return
 	var cols: = [Color("#a86b5a"), Color("#4f7a86"), Color("#bfa268"), Color("#6f7f5c"), 
 		Color("#9c6b78"), Color("#8f8a7a")]
 	var c: Color = cols[rng.randi_range(0, cols.size() - 1)]
+	if style == 1:
+		# tin: one flat sheet, dull galvanised grey, no stripes at all
+		c = Color("#8e9195")
 	var c2: Color = c.lerp(Color("#f2ecdc"), 0.8)
 	# half-width. It used to be foot * 0.6, which made the canvas 1.2 x the shop front: awnings ran
 	# into each other and read as one canopy over the whole street.
@@ -4587,12 +4601,12 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> void :
 	var zfr: float = zf + side * depth
 	# wall plate the canvas is bolted to
 	_box_vc(st, pos + Vector3(0, back_y + 0.06, zf + side * 0.05), Vector3(2.0 * w + 0.4, 0.16, 0.16), Basis(), Color("#5f5a52"))
-	var stripes: int = 5
+	var stripes: int = 5 if style == 0 else 1
 	var last: Color = c
 	for i in range(stripes):
 		var x0: float = - w + (2.0 * w) * float(i) / float(stripes)
 		var x1: float = - w + (2.0 * w) * float(i + 1) / float(stripes)
-		var col: Color = c if i % 2 == 0 else c2
+		var col: Color = (c if i % 2 == 0 else c2) if style == 0 else c
 		last = col
 		var at: Vector3 = pos + Vector3(x0, back_y, zb)
 		var bt: Vector3 = pos + Vector3(x1, back_y, zb)
@@ -6322,9 +6336,14 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# above and below so the band ends instead of fading into the wall.
 	var band_cols: = [Color("#a83a2c"), Color("#c4881c"), Color("#2c6b66"), Color("#8a3a60"), Color("#34497f"), Color("#66762c")]
 	var bcol: Color = band_cols[idx % band_cols.size()]
-	_box_vc(st, pos + b * Vector3(0, 4.40, 0), Vector3(foot + 0.14, 0.86, foot + 0.14), b, bcol)
-	_box_vc(st, pos + b * Vector3(0, 3.95, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
-	_box_vc(st, pos + b * Vector3(0, 4.85, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
+	# Every board sat at exactly 4.40 m and was 0.86 m tall, so the whole street carried one straight
+	# painted line - the loudest "computer" signal left at eye level. A real bazaar's boards step up
+	# and down with the shops. Height 0.62-1.04 m, top edge 4.15-4.62 m, both from the building index.
+	var band_h: float = 0.86 if OS.get_environment("IBS_BANDOLD") == "1" else 0.62 + 0.14 * float(idx % 4)
+	var band_y: float = 4.40 if OS.get_environment("IBS_BANDOLD") == "1" else 4.15 + 0.16 * float(idx % 3)
+	_box_vc(st, pos + b * Vector3(0, band_y, 0), Vector3(foot + 0.14, band_h, foot + 0.14), b, bcol)
+	_box_vc(st, pos + b * Vector3(0, band_y - band_h * 0.5 - 0.045, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
+	_box_vc(st, pos + b * Vector3(0, band_y + band_h * 0.5 + 0.045, 0), Vector3(foot + 0.18, 0.09, foot + 0.18), b, Color("#2b2b2b"))
 	# cornice above the shop board: the building leans out over the street a little
 	# the cornice used to be foot + 0.6, so at a block corner it hung 0.3 m into empty air as a bright
 	# slab; 0.26 keeps it as a trim on the building instead of a tray sticking out
