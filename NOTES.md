@@ -199,12 +199,19 @@ Measured at the standard street camera (LOW, `IBS_AUDIT_Q=0`, `IBS_NOTRAFFIC=1`)
 prim 962,741 -> 970,947, dc 478 -> 479, objs 794 -> 795. Patches get their own mesh on the
 existing `mat_drain` material (no new material), which is the +1 dc.
 
-What is in the pass (2,276 blobs + trench runs + tar seams, `CITYPATCH 4103`):
-- 1.6-4.2 m x 0.36-0.68 m darker blotches, 7 in 10 lying along the road.
+What is in the pass (`CITYPATCH 1696`):
 - a repaired utility trench 0.44 m wide running with the road in one lane, broken into runs.
 - a tar seam 0.34 m wide across the full road width every 35-45 m.
 
+Blotches (1.6-4.2 m x 0.36-0.68 m) were removed on the parent's call: a 2 m blob 20 m away is two or
+three pixels tall, so it read as dirt on the lens rather than wear, and it was most of the prim cost.
+Strips are what read at eye level because they stay on screen across the road width.
+
+Measured after the removal: **prim 966,133, dc 479, objs 795** at the street camera (HEAD `3819729`
+was 962,741 / 478 / 794), so the pass costs +3,392 prim and +1 dc, and the removal saved 4,814.
+Pixel diff against the NOPATCH frame: 18,849 pixels at the junction camera (1.7 m) and 12,773 at
+1.2 m eye height, max channel delta 60 - stronger than the version that still had blobs.
+`IBS_PATCHDBG=1` draws the pass white and unshaded, for checking placement.
+
 First attempt was blotches only, one per ~15 m: it changed **310 of 921,600 pixels** at the street
-camera. Invisible, so the trench and seams were added. Now: 12,394 pixels changed at the junction
-camera, 8,199 at 1.2 m eye height on the same road. `IBS_PATCHDBG=1` draws the pass white and
-unshaded, for checking placement.
+camera, which is what sent the work to strips.

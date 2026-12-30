@@ -10622,7 +10622,8 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 
 
 func _city_road_patches() -> void :
-	# City asphalt is never one tone: patched trenches, damp blotches, oil where the buses stop.
+	# City asphalt is never one tone: a repaired utility trench with the road, and the tar seam
+	# where two poured stretches meet.
 	# This runs LAST, after every building, prop and cycle is already placed, and it draws from its OWN
 	# generator with a fixed seed. That is the whole point: the shared rng stream must not gain or lose
 	# a single draw. Measured on 30 Dec - moving this function's draws into the road pass re-rolled the
@@ -10644,39 +10645,6 @@ func _city_road_patches() -> void :
 			continue
 		var pts: = _sample_polyline(road["points"], 7.0)
 		var hw: float = float(road["width"]) * 0.5
-		for i in range(pts.size() - 1):
-			var p0: = pts[i]
-			var p1: = pts[i + 1]
-			var d: = p1 - p0
-			d.y = 0.0
-			var seg: = d.length()
-			if seg < 0.5:
-				continue
-			var dir: = d / seg
-			var nrm: = Vector3( - dir.z, 0.0, dir.x)
-			var t: float = pr.randf_range(0.0, 5.0)
-			while t < seg:
-				if pr.randf() < 0.5:
-					var c: Vector3 = p0 + dir * t + nrm * pr.randf_range( - hw * 0.82, hw * 0.82) + Vector3(0, 0.044, 0)
-					# a repaired trench, not a dot: 1.2-3.6 m long and 0.5-0.9 m wide, the shape a
-					# dug-up line leaves behind. The first pass used 1-2.6 x 0.8-2 m blobs at one
-					# per ~15 m and it changed 310 pixels of the 1280x720 street frame - invisible.
-					var l: float = pr.randf_range(0.8, 2.1)
-					var wd: float = pr.randf_range(0.18, 0.34)
-					# 7 in 10 run along the road (a cable or water line), the rest cut across it
-					var ang: float = pr.randf_range(- 0.16, 0.16) if pr.randf() < 0.7 else pr.randf_range(1.41, 1.73)
-					var ux: = dir * cos(ang) + nrm * sin(ang)
-					var uy: = nrm * cos(ang) - dir * sin(ang)
-					var a: Vector3 = c - ux * l - uy * wd
-					var b: Vector3 = c + ux * l - uy * wd
-					var e: Vector3 = c + ux * l + uy * wd
-					var f: Vector3 = c - ux * l + uy * wd
-					for v in _wind3(a, b, e) + _wind3(a, e, f):
-						st.set_uv(Vector2.ZERO)
-						st.set_color(col)
-						st.add_vertex(v)
-					n += 1
-				t += pr.randf_range(2.0, 5.0)
 		# Scattered blobs alone are invisible from a bike: at 1.2 m eye height a flat 2 m patch
 		# 20 m down the road is a few pixels tall. The two things that DO read at eye level are the
 		# long repaired utility trench that runs with the road and the tar seam that crosses it.
