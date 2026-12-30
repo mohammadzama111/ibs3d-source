@@ -4968,9 +4968,12 @@ func _prop_spot_free(placed: Array, p: Vector3, h: int) -> bool:
 			return false
 		# silhouette: a cycle keeps a 3 m corridor fore and aft. Depth alone is not enough - a thin
 		# pole 3 m behind still crosses the cycle on screen, so the corridor is a box, not a radius.
-		if bool(it[2]) and dz < 3.0 and dx < 1.5:
+		# 5 m, not 3: at 3 m a crate still sat right above the cycle's frame in the zoom and read as a
+		# tan saddle floating in the air. The corridor has to cover what the CAMERA stacks, and at this
+		# lens 3 m of depth is only a few pixels of separation on screen.
+		if bool(it[2]) and dz < 5.0 and dx < 1.6:
 			return false
-		if h == 1 and dz < 3.0 and dx < 1.5:
+		if h == 1 and dz < 5.0 and dx < 1.6:
 			return false
 	return true
 
@@ -5024,14 +5027,20 @@ func _foot_prop_at(st: SurfaceTool, p: Vector3, h: int, seed_i: int) -> void:
 		_bar(st, Vector3(x - 0.12, y + 0.60, zz), Vector3(x + 0.30, y + 0.62, zz), 0.035, Color("#2f5f8a"))
 		_bar(st, Vector3(x - 0.56, y + 0.31, zz), Vector3(x - 0.16, y + 0.72, zz), 0.030, Color("#2f5f8a"))
 		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x + 0.30, y + 0.62, zz), 0.030, Color("#2f5f8a"))
-		# seat tube up to the saddle
-		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x - 0.20, y + 0.86, zz), 0.030, Color("#2b2b2e"))
-		_box_vc(st, Vector3(x - 0.22, y + 0.88, zz), Vector3(0.22, 0.05, 0.09), Basis(), Color("#1b1b1e"))
+		# seat tube up to the saddle, and the saddle SITS on it: the tube now runs into the saddle's
+		# underside instead of stopping short, which made the saddle look like it was floating
+		_bar(st, Vector3(x - 0.16, y + 0.72, zz), Vector3(x - 0.21, y + 0.90, zz), 0.030, Color("#2b2b2e"))
+		_box_vc(st, Vector3(x - 0.22, y + 0.925, zz), Vector3(0.26, 0.055, 0.11), Basis(), Color("#141416"))
+		_box_vc(st, Vector3(x - 0.22, y + 0.958, zz), Vector3(0.20, 0.012, 0.09), Basis(), Color("#26262a"))
 		# fork: two thin blades from the front hub up to the head, then the bar across
 		for fz: float in [ - 0.05, 0.05]:
 			_bar(st, Vector3(x + 0.56, y + 0.31, zz + fz), Vector3(x + 0.34, y + 0.78, zz + fz * 0.4), 0.022, Color("#8f949a"))
 		_bar(st, Vector3(x + 0.34, y + 0.78, zz), Vector3(x + 0.30, y + 0.88, zz), 0.026, Color("#2b2b2e"))
-		_bar(st, Vector3(x + 0.30, y + 0.90, zz - 0.22), Vector3(x + 0.30, y + 0.90, zz + 0.22), 0.028, Color("#2b2b2e"))
+		# handlebar: a real bar with grips. At 2.8 cm it read as a piece of wire, not as the part a
+		# rider holds, so the bar is thicker and both ends carry a black grip.
+		_bar(st, Vector3(x + 0.30, y + 0.90, zz - 0.24), Vector3(x + 0.30, y + 0.90, zz + 0.24), 0.042, Color("#3a3d42"))
+		for gz: float in [ - 0.24, 0.24]:
+			_cyl_vc(st, Vector3(x + 0.30, y + 0.90, zz + gz), 0.038, 0.13, 8, Basis(Vector3.RIGHT, PI * 0.5), Color("#17171a"))
 
 
 	elif h == 2:
