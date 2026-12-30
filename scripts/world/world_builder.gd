@@ -6981,7 +6981,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		if OS.has_environment("IBS_BALCONY"):
 			var _pw: Vector3 = pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5))
 			var _nn: Vector3 = b * Vector3(0, 0, face_sgn)
-			print("BALCX %.2f %.2f %.2f %.3f %.3f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z])
+			print("BALCX %.2f %.2f %.2f %.3f %.3f h=%.2f top=%.2f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z, h, top])
 		# solid parapet, waist high, plaster - the thing that replaces the railing
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.61, face_sgn * (half + bd - 0.055)), 
 			Vector3(bw, 0.98, 0.11), b, conc.darkened(0.10))
@@ -7104,14 +7104,27 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var srise: float = 5.4 / float(ssteps)
 		var srun: float = 0.30
 		var sxo: float = sside * (half + 0.55)
+		if OS.has_environment("IBS_STAIR"):
+			var _sp: Vector3 = pos + b * Vector3(sxo, 0.0, - (half - 1.0))
+			var _sn: Vector3 = (b * Vector3(sside, 0.0, 0.0)).normalized()
+			print("STAIR %.2f %.2f %.2f %.3f %.3f foot=%.1f h=%.1f idx=%d" % [_sp.x, _sp.y, _sp.z, _sn.x, _sn.z, foot, h, idx])
 		var sz0: float = - (half - 1.0)
 		for si in range(ssteps):
 			_box_vc(st, pos + b * Vector3(sxo, srise * (float(si) + 0.5), sz0 + srun * float(si)), Vector3(1.1, srise, srun), b, conc)
 		_box_vc(st, pos + b * Vector3(sxo, 5.4 + 0.09, sz0 + srun * float(ssteps) + 0.55), Vector3(1.1, 0.18, 1.1), b, conc)
-		# solid side wall along the flight, tall enough to read from the road
-		_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, 2.6, sz0 + srun * float(ssteps) * 0.5), Vector3(0.10, 5.2, srun * float(ssteps) + 1.2), b, conc_d)
-		# a small window opening under the flight, so the wall is not one blank panel
-		_box_vc(st, pos + b * Vector3(sxo, 1.6, sz0 - 0.9), Vector3(1.16, 0.9, 0.9), b, Color("#2a2f33"))
+		# Measured from the road: the 5.2 m solid wall on the open side was a blank grey slab that
+		# hid every step, and the "window opening under the flight" was a dark cube hanging in the air
+		# 1.6 m up, touching nothing. A real outside stair shows its steps: the open side carries a
+		# waist-high wall that climbs with the flight, and the ground floor has a door flush in the
+		# wall behind it instead of a cube in the air.
+		var sland_z: float = sz0 + srun * float(ssteps) + 0.55
+		for sj in range(3):
+			var stop: float = srise * float(sj * 3 + 3) + 0.95
+			_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, stop * 0.5, sz0 + srun * (float(sj * 3) + 1.5)),
+				Vector3(0.10, stop, srun * 3.0 + 0.02), b, conc_d)
+		_box_vc(st, pos + b * Vector3(sxo + sside * 0.52, 5.4 + 0.47, sland_z), Vector3(0.10, 0.94, 1.1), b, conc_d)
+		_box_vc(st, pos + b * Vector3(sxo, 5.4 + 0.47, sland_z + 0.52), Vector3(1.1, 0.94, 0.10), b, conc_d)
+		_box_vc(st, pos + b * Vector3(sside * (half + 0.03), 1.05, sland_z), Vector3(0.06, 2.10, 0.95), b, Color("#2a2f33"))
 
 	# AC units and jali screens on some windows
 	if idx % 2 == 0:
