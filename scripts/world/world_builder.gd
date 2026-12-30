@@ -404,6 +404,10 @@ var _shop_font: Font = null
 var _parked_count: int = 0
 var _facade_mats: Array[StandardMaterial3D] = []
 var _facade_by_rows: Dictionary = {}
+# Step B (a): the same facades as a world-space detail shader, built only when IBS_FACADESH=1 so the
+# shipped build keeps the plain materials until the A/B says the shader earns its place.
+var _facade_mats_sh: Array = []
+var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
@@ -972,6 +976,7 @@ func _make_materials() -> void :
 	mat_lamp_lens.roughness = 0.72
 	mat_lamp_lens.metallic = 0.0
 	_make_facades()
+	_make_facade_shaders()
 
 
 func _make_windows() -> void :
@@ -3932,22 +3937,86 @@ func window_failures() -> Array :
 	return bad
 
 
+const FACADE_SHADER: String = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D wall : source_color, repeat_enable, filter_linear_mipmap;
+// Street-level grime, the line where each storey meets the next, and rain streaks. All three are
+// placed from WORLD position, not from the mesh's UVs: the Kenney commercial building maps its
+// faces to a sub-rect of a shared colormap, so anything keyed to UV lands as a stretched slice
+// (measured before: window rects painted into the wall tile came out as full-width stripes).
+uniform float grime_h = 3.4;
+uniform float grime_str = 0.42;
+uniform float band_m = 2.9;
+uniform float band_str = 0.12;
+uniform float streak_str = 0.13;
+varying vec3 wpos;
+varying vec3 wnrm;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_NORMAL_MATRIX * NORMAL));
+}
+
+void fragment() {
+	vec2 uv = vec2((wpos.x + wpos.z) * 0.7071, wpos.y) * 0.22;
+	vec3 base = texture(wall, uv).rgb;
+	// splash-back: pavement dirt climbs the wall and fades out over grime_h metres
+	float g = clamp(1.0 - wpos.y / grime_h, 0.0, 1.0);
+	base *= 1.0 - grime_str * 0.35 * g * g;
+	// the shadow line under each floor's slab
+	float f = fract(wpos.y / band_m);
+	float band = 1.0 - smoothstep(0.0, 0.09, f);
+	base *= 1.0 - band_str * band;
+	// rain streaks: a hash per horizontal cell, running down the wall
+	float cell = floor(wpos.x * 0.7 + wpos.z * 0.7);
+	float h = fract(sin(cell * 12.9898) * 43758.5453);
+	float streak = smoothstep(0.55, 1.0, sin(wpos.y * 0.6 + h * 6.2832) * 0.5 + 0.5);
+	base *= 1.0 - streak_str * streak * (0.4 + 0.6 * h);
+	ALBEDO = base;
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.35;
+}
+"""
+
+
+func _make_facade_shaders() -> void:
+	_facade_mats_sh.clear()
+	_facade_by_rows_sh.clear()
+	for m in _facade_mats:
+		var sm: = ShaderMaterial.new()
+		var sh: = Shader.new()
+		sh.code = FACADE_SHADER
+		sm.shader = sh
+		sm.set_shader_parameter("wall", m.albedo_texture)
+		_facade_mats_sh.append(sm)
+	for r in _facade_by_rows.keys():
+		var arr: Array = []
+		for m in _facade_by_rows[r]:
+			var i: int = _facade_mats.find(m)
+			arr.append(_facade_mats_sh[i] if i >= 0 else m)
+		_facade_by_rows_sh[r] = arr
+
+
 func _facade_for(i: int, floors: int = 0) -> Material:
 	# Pick a facade whose window rows match the building's storeys, so a tall block does not wear a
 	# three-row tile stretched over five floors. Falls back to the whole list when the count is
 	# unknown (village houses, far background blocks).
-	if floors > 0 and not _facade_by_rows.is_empty():
+	var use_sh: bool = OS.get_environment("IBS_FACADESH") == "1" and not _facade_mats_sh.is_empty()
+	var rows_src: Dictionary = _facade_by_rows_sh if use_sh else _facade_by_rows
+	var flat_src: Array = _facade_mats_sh if use_sh else _facade_mats
+	if floors > 0 and not rows_src.is_empty():
 		var want: int = clampi(floors, 4, 6)
 		var pool: Array = []
 		for r in [want, want - 1, want + 1, 4, 5, 6]:
-			if _facade_by_rows.has(r):
-				pool = _facade_by_rows[r]
+			if rows_src.has(r):
+				pool = rows_src[r]
 				break
 		if pool.size() > 0:
 			return pool[absi(i) % pool.size()]
-	if _facade_mats.is_empty():
+	if flat_src.is_empty():
 		return null
-	return _facade_mats[absi(i) % _facade_mats.size()]
+	return flat_src[absi(i) % flat_src.size()]
 
 
 func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null, board_side: float = 0.0) -> void :
