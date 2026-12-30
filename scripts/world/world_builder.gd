@@ -407,6 +407,11 @@ var _facade_by_rows: Dictionary = {}
 # Step B (a): the same facades as a world-space detail shader, built only when IBS_FACADESH=1 so the
 # shipped build keeps the plain materials until the A/B says the shader earns its place.
 var _facade_mats_sh: Array = []
+# Step B (b): the dark reveal behind each window. A real recess is impossible without cutting a hole
+# in the kit mesh, so the depth is drawn: a dark ring sits 5 mm behind the glass and 6 cm proud of it
+# all round, which reads as the shadowed edge of an opening.
+var _reveal_box: BoxMesh
+var _reveal_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
@@ -1086,6 +1091,8 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				if n.dot(p_local) <= 0.0:
 					_face_violations += 1
 				var xf: = Transform3D(b * Basis(Vector3.UP, atan2(n.x, n.z)), centre + b * p_local)
+				if OS.get_environment("IBS_REVEAL") == "1":
+					_win_reveal(centre, b, n, u, half, off, y, win_w, win_h)
 				_batcher.add(_win_mesh, _win_mat, xf)
 				if trim_on:
 					_win_trim(centre, b, n, u, half, off, y, win_w, win_h)
@@ -1102,6 +1109,21 @@ func _add_windows(centre: Vector3, yaw_deg: float, wsize: Vector3, board_side: f
 				faces_n[fi] += 1
 	_last_face_counts = faces_n
 	return placed
+
+
+func _win_reveal(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, off: float, y: float, win_w: float, win_h: float) -> void:
+	if _reveal_box == null:
+		_reveal_box = BoxMesh.new()
+		_reveal_box.size = Vector3.ONE
+		# Not black: a pure black rim reads as a printed outline. Dark warm cement shadow, which is
+		# what the inside of a reveal looks like when the sun is on the wall.
+		_reveal_mat = StandardMaterial3D.new()
+		_reveal_mat.albedo_color = Color("#3b342c")
+		_reveal_mat.roughness = 1.0
+	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
+	var base: Vector3 = centre + b * (u * off + n * (half + 0.065) + Vector3(0.0, y, 0.0))
+	var xf: = Transform3D(bb * Basis.from_scale(Vector3(win_w + 0.12, win_h + 0.12, 0.02)), base)
+	_batcher.add(_reveal_box, _reveal_mat, xf, true)
 
 
 func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, off: float, y: float, win_w: float, win_h: float) -> void :
@@ -3989,6 +4011,12 @@ func _make_facade_shaders() -> void:
 		sh.code = FACADE_SHADER
 		sm.shader = sh
 		sm.set_shader_parameter("wall", m.albedo_texture)
+		# Strength knobs, so one build can render several strengths in the same command and the
+		# frames differ only by the parameter (traffic off, deterministic street camera).
+		for pair in [["IBS_FGRIME", "grime_str"], ["IBS_FBAND", "band_str"], ["IBS_FSTREAK", "streak_str"]]:
+			var e: String = OS.get_environment(pair[0])
+			if e != "":
+				sm.set_shader_parameter(pair[1], float(e))
 		_facade_mats_sh.append(sm)
 	for r in _facade_by_rows.keys():
 		var arr: Array = []
