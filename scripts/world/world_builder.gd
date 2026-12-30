@@ -4922,7 +4922,7 @@ func _footpath_props_roads() -> void:
 				if fresh:
 					anchors.append([p, main, p0, side])
 	# pass 1: cycles, so they claim their corridor before any cluster prop is placed
-	for a in anchors:
+	for a in ([] if OS.get_environment("IBS_NOCYCLES") == "1" else anchors):
 		if not bool(a[1]):
 			continue
 		# Cycles stand 8.8 m off the centre line, i.e. just inside the kerb and 1.8 m nearer the road
