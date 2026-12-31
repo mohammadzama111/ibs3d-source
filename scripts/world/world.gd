@@ -105,6 +105,10 @@ func _build_world() -> void :
 	builder._build_roads()
 	await _step("City", 0.44)
 	builder._build_city()
+	# the planted verges and palms on the open ground between blocks. This has to run HERE, not in
+	# build(): the world is assembled by calling the builder's steps one by one, so a call added to
+	# build() never runs (found the hard way - the maidan pass measured 0 px and printed nothing).
+	builder._city_maidan()
 	await _step("Village", 0.54)
 	builder._build_village()
 	await _step("Industrial estate", 0.62)

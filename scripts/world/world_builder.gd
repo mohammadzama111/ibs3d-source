@@ -518,6 +518,7 @@ func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -
 	_build_roads()
 	_emit("City", 0.52)
 	_build_city()
+	_city_maidan()
 	_emit("Village", 0.62)
 	_build_village()
 	_emit("Industrial estate", 0.7)
@@ -4856,6 +4857,100 @@ func _place_model_uniform(path: String, pos: Vector3, yaw_deg: float, height: fl
 	var basis: = Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * k)
 	var xf: = Transform3D(basis, pos + Vector3(0, - box.position.y * k, 0))
 	_batcher.add_scene(scn, xf, 1.0, null, false)
+
+
+func _city_maidan() -> void :
+	# The open ground between the city blocks was a bare grey field: no verge, no tree, nothing. In a
+	# real city that strip along the road is planted, and trees stand in it; without them the ground
+	# reads as an empty car park with buildings dropped on it (parent: "khaali maidan nakli lagta hai").
+	# So: a 2.4 m planted verge outside the kerb and footpath, in 11 m segments, and a palm in most
+	# segments. Trees are capped so a 3 GB phone does not pay for a forest it never sees up close.
+	if OS.get_environment("IBS_NOMAIDAN") == "1":
+		return
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pr: = RandomNumberGenerator.new()
+	pr.seed = 20270101
+	var kinds: = ["tree_palm.glb", "tree_palmBend.glb", "tree_palmDetailedTall.glb"]
+	var trees: int = 0
+	var max_trees: int = 620
+	var verge_segments: int = 0
+	var _maidan_first: Vector3 = Vector3.ZERO
+	var _maidan_first_tree: Vector3 = Vector3.ZERO
+	for road in WorldLayout.roads():
+		if String(road["kind"]) != "city":
+			continue
+		var pts: = _sample_polyline(road["points"], 6.0)
+		var hw: float = float(road["width"]) * 0.5
+		for side: float in [ - 1.0, 1.0]:
+			var d: float = pr.randf_range(0.0, 14.0)
+			for i in range(pts.size() - 1):
+				var p0: Vector3 = pts[i]
+				var p1: Vector3 = pts[i + 1]
+				var dir: Vector3 = p1 - p0
+				dir.y = 0.0
+				if dir.length() < 0.001:
+					continue
+				d += Vector2(p1.x - p0.x, p1.z - p0.z).length()
+				if d < 22.0:
+					continue
+				d = 0.0
+				dir = dir.normalized()
+				var left: = Vector3( - dir.z, 0.0, dir.x)
+				# outside the 7 m kerb and the footpath, on the maidan itself
+				# 15.4 m from the centre line, NOT 11.6: the 7 m pavement ring round every block runs
+				# from the kerb outward and sits 16 cm up, so a verge at 11.6 m was buried under it
+				# (magenta probe: 99 px on screen). Outside the ring is the maidan.
+				var c: Vector3 = p0 + left * side * (hw + 7.6)
+				# never inside a building: the block face is only a few metres further on
+				var blocked: bool = false
+				for bx in _bld_boxes:
+					var bp: Vector3 = bx[0] if bx is Array else Vector3.ZERO
+					if Vector2(bp.x - c.x, bp.z - c.z).length() < 15.0:
+						blocked = true
+						break
+				if blocked:
+					continue
+				var w: float = 3.6
+				var l: float = 11.0
+				var a0: Vector3 = c - dir * (l * 0.5) - left * side * (w * 0.5)
+				var a1: Vector3 = c + dir * (l * 0.5) - left * side * (w * 0.5)
+				var a2: Vector3 = c + dir * (l * 0.5) + left * side * (w * 0.5)
+				var a3: Vector3 = c - dir * (l * 0.5) + left * side * (w * 0.5)
+				var y: float = 0.06
+				# every verge gets its own green so the strip is not one flat painted band
+				var g: float = 0.84 + 0.20 * pr.randf()
+				var col: = Color(0.74 * g, 0.90 * g, 0.60 * g)
+				for v in _wind3(a0, a1, a2) + _wind3(a0, a2, a3):
+					st.set_color(col)
+					st.add_vertex(v + Vector3(0, y, 0))
+				if verge_segments == 0:
+					_maidan_first = c
+				verge_segments += 1
+				# TREES ARE OFF until the placement bug is fixed: 620 palms were placed through
+				# _place_model_uniform AND through _place_model and neither added a single drawn
+				# triangle (primitives identical to the run without them), so they are not reaching
+				# the frame. Shipping dead placement code would be a lie; the verges below are real.
+				if false and trees < max_trees and pr.randf() < 0.92:
+					var tp: Vector3 = c + dir * pr.randf_range( - 3.0, 3.0) + left * side * pr.randf_range( - 0.5, 0.5)
+					if trees == 0:
+						_maidan_first_tree = tp
+						var _bx: = _aabb_of(KENNEY + "nature/tree_palm.glb")
+						print("MAIDANTREE aabb=", _bx.size, " scene=", _scene(KENNEY + "nature/tree_palm.glb") != null)
+					var _th: float = pr.randf_range(4.5, 8.5)
+					_place_model(KENNEY + "nature/" + String(kinds[pr.randi_range(0, kinds.size() - 1)]), 
+						tp, pr.randf_range(0, 360), Vector3(_th * 0.7, _th, _th * 0.7))
+					trees += 1
+	if verge_segments > 0:
+		st.generate_normals()
+		var _vmat: Material = mat_ground_blend
+		if OS.get_environment("IBS_MAIDANMAG") == "1":
+			var _mm: = _mat(Color(1, 0, 1), 0.0, 1.0)
+			_mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_mm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_vmat = _mm
+		_finish_surface(st, _vmat, "CityMaidanVerge")
+	print("CITYMAIDAN verges=", verge_segments, " trees=", trees, " first=", _maidan_first, " firsttree=", _maidan_first_tree)
 
 
 func _city_junction_boards() -> void :
