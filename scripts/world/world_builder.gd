@@ -418,6 +418,7 @@ var mat_ridge: StandardMaterial3D
 var mat_rock: StandardMaterial3D
 var mat_water: StandardMaterial3D
 var mat_vc: StandardMaterial3D
+var mat_shutter: StandardMaterial3D
 var mat_parapet: StandardMaterial3D
 var mat_shop_glass: StandardMaterial3D
 var _shop_label_count: int = 0
@@ -990,6 +991,39 @@ func _make_materials() -> void :
 	# single extra draw call, and the white albedo means it only modulates the vertex colour.
 	_apply_grain(mat_vc, 2.6)
 	mat_vc.vertex_color_use_as_albedo = true
+	# STEEL SHUTTER. The shutter was six flat vertex-coloured strips with ribs on top: at 4 m it read
+	# as a striped carton, which is exactly what the owner called it. A rolling shutter is corrugated
+	# sheet steel - the ribs ARE the shading. One 256 px tile, world-space triplanar, so the rib pitch
+	# is 9 cm whatever size the shutter is. No normal map: the light is baked into the ribs, which is
+	# what a 3 GB phone can afford.
+	mat_shutter = StandardMaterial3D.new()
+	var simg: = Image.create(256, 256, false, Image.FORMAT_RGB8)
+	for sy in range(256):
+		# 32 ribs across the tile; the top of each rib catches the sky, the groove is in shadow
+		var ph: float = fmod(float(sy) / 8.0, 1.0)
+		var rib: float = 0.52 + 0.48 * sin(ph * PI)
+		var base_c: Color = Color("#c4cacd").lerp(Color("#767e85"), 1.0 - rib)
+		for sx in range(256):
+			var c: Color = base_c
+			# vertical seams where two sheets meet
+			if sx % 64 < 2:
+				c = c.darkened(0.22)
+			# grime that has run down from the top and rust creeping up from the bottom
+			var vnoise: float = sin(float(sx) * 0.13 + float(sy) * 0.021) * 0.5 + 0.5
+			if sy > 196:
+				c = c.lerp(Color("#7a5334"), 0.35 * vnoise * float(sy - 196) / 60.0)
+			if sy < 26:
+				c = c.darkened(0.12 * (1.0 - float(sy) / 26.0))
+			simg.set_pixel(sx, sy, c)
+	simg.generate_mipmaps()
+	mat_shutter.albedo_texture = ImageTexture.create_from_image(simg)
+	mat_shutter.uv1_triplanar = true
+	mat_shutter.uv1_world_triplanar = true
+	mat_shutter.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	mat_shutter.vertex_color_use_as_albedo = true
+	mat_shutter.roughness = 0.58
+	mat_shutter.metallic = 0.12
+	mat_shutter.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat_vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_shop_glass = _mat(Color("#3a4a56"), 0.4, 0.18)
 	mat_metal = _mat(Color("#8d939c"), 0.85, 0.35)
@@ -4801,6 +4835,7 @@ func _build_city() -> void :
 	# or skipped as a whole, so the 183,756 triangles the shop fronts cost in one street frame could
 	# never be distance-culled. Cells let the far ones stop drawing.
 	var shop_cells: Dictionary = {}
+	var shutter_cells: Dictionary = {}
 	var glass_st: = SurfaceTool.new()
 	glass_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_board_st = SurfaceTool.new()
@@ -4900,7 +4935,11 @@ func _build_city() -> void :
 				st_new.begin(Mesh.PRIMITIVE_TRIANGLES)
 				shop_cells[_ck] = st_new
 			var shop_st: SurfaceTool = shop_cells[_ck]
-			_shopfront(shop_st, glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			if not shutter_cells.has(_ck):
+				var sh_new: = SurfaceTool.new()
+				sh_new.begin(Mesh.PRIMITIVE_TRIANGLES)
+				shutter_cells[_ck] = sh_new
+			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
 			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			# A frontage carries either a market cart or parked two-wheelers, never both: they were
@@ -4980,6 +5019,12 @@ func _build_city() -> void :
 	if awn_node:
 		# the awning must shade the window under it, otherwise it reads as a slab in the air
 		awn_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var _scks: Array = shutter_cells.keys()
+	_scks.sort()
+	for _si in range(_scks.size()):
+		var _sn: = _finish_surface(shutter_cells[_scks[_si]], mat_shutter, "CityShopShutters_%d_%d" % [_scks[_si].x, _scks[_si].y])
+		if _sn != null:
+			_sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_finish_surface(glass_st, mat_shop_glass, "CityShopGlass")
 	if _board_st != null:
 		if mat_board_glow == null:
@@ -6928,7 +6973,7 @@ func _end_face_ground(shop_st: SurfaceTool, pos: Vector3, foot: float, idx: int)
 			_box_vc(shop_st, pos + Vector3(zf + s2 * 0.035, ry, 0.0), Vector3(0.05, 0.06, bw - 0.05), Basis(), rib_col)
 
 
-func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
 	# The ground floor is what makes a block a bazaar. A whitewashed frame with glass or a rolling
 	# shutter, a painted board over it, and the shop's name where a rider can read it at speed.
 	var w: float = foot * 0.78
@@ -7011,17 +7056,17 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 		var strips: int = 6
 		for si in range(strips):
 			var t0: float = float(si) / float(strips)
-			var sh_col: Color = Color("#707c85").lerp(Color("#454d54"), t0)
+			var sh_col: Color = Color("#dfe3e6").lerp(Color("#b2b8bc"), t0)
 			var sy0: float = bottom + (top - bottom) * t0
 			var sy1: float = bottom + (top - bottom) * float(si + 1) / float(strips)
-			_box_vc(shop_st, pos + Vector3(0, (sy0 + sy1) * 0.5, zf - side * 0.09), Vector3(w, sy1 - sy0 + 0.02, 0.07), Basis(), sh_col)
+			_box_vc(shutter_st, pos + Vector3(0, (sy0 + sy1) * 0.5, zf - side * 0.09), Vector3(w, sy1 - sy0 + 0.02, 0.07), Basis(), sh_col)
 		var rows: int = maxi(3, int((top - bottom) / 0.19))
 		for i in range(rows):
 			var ry: float = bottom + (top - bottom) * (float(i) + 0.5) / float(rows)
-			_box_vc(shop_st, pos + Vector3(0, ry, zf - side * 0.045), Vector3(w, 0.035, 0.05), Basis(), Color("#4a5258"))
+			_box_vc(shutter_st, pos + Vector3(0, ry, zf - side * 0.045), Vector3(w, 0.035, 0.05), Basis(), Color("#9aa1a6"))
 		# a bottom rail, the padlock hasp and rust creeping up from the ground
-		_box_vc(shop_st, pos + Vector3(0, bottom + 0.05, zf - side * 0.06), Vector3(w + 0.06, 0.1, 0.1), Basis(), Color("#5b6165"))
-		_box_vc(shop_st, pos + Vector3(0, bottom + 0.16, zf - side * 0.02), Vector3(0.1, 0.16, 0.06), Basis(), Color("#4a4f52"))
+		_box_vc(shutter_st, pos + Vector3(0, bottom + 0.05, zf - side * 0.06), Vector3(w + 0.06, 0.1, 0.1), Basis(), Color("#5b6165"))
+		_box_vc(shutter_st, pos + Vector3(0, bottom + 0.16, zf - side * 0.02), Vector3(0.1, 0.16, 0.06), Basis(), Color("#4a4f52"))
 		_box_vc(shop_st, pos + Vector3(0, bottom + 0.18, zf - side * 0.07), Vector3(w * 0.34, 0.05, 0.04), Basis(), Color("#7a5a3a"))
 		# THE LIGHT UNDER THE SHUTTER (parent, 30 Dec). A shut steel shop at midday is not a dead
 		# panel: light escapes where the last lath meets the floor, and that one line is what says
