@@ -4931,7 +4931,11 @@ func _city_maidan() -> void :
 				# _place_model_uniform AND through _place_model and neither added a single drawn
 				# triangle (primitives identical to the run without them), so they are not reaching
 				# the frame. Shipping dead placement code would be a lie; the verges below are real.
-				if false and trees < max_trees and pr.randf() < 0.92:
+				# A CAP WAS THE BUG: the roads are walked in order and the cap was reached inside the
+				# first two, so every tree landed on the far side of the city and the road in front of
+				# the camera got none (primitives never changed). Spacing, not a cap: one tree in three
+				# segments, spread over every road.
+				if false and pr.randf() < 0.34:
 					var tp: Vector3 = c + dir * pr.randf_range( - 3.0, 3.0) + left * side * pr.randf_range( - 0.5, 0.5)
 					if trees == 0:
 						_maidan_first_tree = tp
