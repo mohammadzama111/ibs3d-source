@@ -452,6 +452,7 @@ var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
+var _facade_trim_sh: Dictionary = {}
 var _bld_boxes: Array = []
 var ac_points: Array = []
 ## One entry per building placed with a facade: {pos, quads}. A building with 0 quads has no
@@ -1301,11 +1302,11 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
 	var bright: bool = OS.get_environment("IBS_SILL") != "0"
 	var pieces: = [
-		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_sill_mat if bright else _trim_mat],
-		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_shade_mat],
-		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(- (win_w * 0.5 + 0.05), 0, 0.02), _trim_mat],
-		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(win_w * 0.5 + 0.05, 0, 0.02), _trim_mat],
-		[Vector3(win_w + 0.20, 0.10, 0.16), Vector3(0, win_h * 0.5 + 0.02, 0.02), _trim_mat],
+		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_use(_trim_sill_mat if bright else _trim_mat)],
+		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_use(_trim_shade_mat)],
+		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(- (win_w * 0.5 + 0.05), 0, 0.02), _trim_use(_trim_mat)],
+		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(win_w * 0.5 + 0.05, 0, 0.02), _trim_use(_trim_mat)],
+		[Vector3(win_w + 0.20, 0.10, 0.16), Vector3(0, win_h * 0.5 + 0.02, 0.02), _trim_use(_trim_mat)],
 	]
 	if bright:
 		# the shadow line directly under the ledge
@@ -1314,6 +1315,26 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 		var sz: Vector3 = pc[0]
 		var xf: = Transform3D(bb * Basis.from_scale(sz), base + bb * (pc[1] as Vector3))
 		_batcher.add(_trim_box, pc[2], xf, true)
+
+
+var _trim_sh_cache: Dictionary = {}
+
+# The sill/ledge boxes were flat #ded8c8 and #453f36 - one tone each, no grain, no shade - and that
+# bright band across every floor is what reads as "box" from the street. Same treatment as the wall:
+# concrete tone, world-space grain, and a darker underside. Cached per colour, so every sill in the
+# city shares one material and the draw-call count does not move.
+func _trim_use(m: StandardMaterial3D) -> Material:
+	if m == null or OS.get_environment("IBS_FACADESH") == "0":
+		return m
+	if _trim_sh_cache.has(m):
+		return _trim_sh_cache[m]
+	var sm: = ShaderMaterial.new()
+	var sh: = Shader.new()
+	sh.code = TRIM_SHADER
+	sm.shader = sh
+	sm.set_shader_parameter("base_col", m.albedo_color)
+	_trim_sh_cache[m] = sm
+	return sm
 
 
 func _make_facades() -> void :
@@ -1390,6 +1411,9 @@ func _make_facades() -> void :
 		trim.albedo_color = t.darkened(0.07)
 		trim.roughness = 0.93
 		trim.metallic = 0.0
+		if OS.get_environment("IBS_TRIMMAG") != "":
+			# probe: is the trim mesh the band the eye sees as "box"?
+			trim.albedo_color = Color(1.0, 0.0, 1.0)
 		_facade_trim[m] = trim
 		_facade_mats.append(m)
 		if not _facade_by_rows.has(rows):
@@ -4345,6 +4369,11 @@ float vnoise(vec2 p) {
 		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 uniform float blotch = 0.40;
+// Horizontal surfaces are where dust settles and where the sun bakes: the bright band under every
+// storey is a ledge TOP, and it read as a white painted stripe because nothing marked it as a
+// horizontal surface at all. Undersides are in their own shadow.
+uniform float ledge_dust = 0.18;
+uniform float ledge_under = 0.30;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -4379,6 +4408,9 @@ void fragment() {
 	float n = vnoise(vec2(wxz * 0.045, wpos.y * 0.035)) * 0.72
 		+ vnoise(vec2(wxz * 0.16, wpos.y * 0.11)) * 0.28;
 	base *= mix(1.0 - blotch, 1.0 + blotch * 0.55, n);
+	vec3 wn = normalize(wnrm);
+	base *= 1.0 - ledge_dust * clamp(wn.y, 0.0, 1.0);
+	base *= 1.0 - ledge_under * clamp(-wn.y, 0.0, 1.0);
 	ALBEDO = base;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.35;
@@ -4386,8 +4418,59 @@ void fragment() {
 """
 
 
+# The ledges, plinth and roof trim ran round every storey as one flat colour, and at street distance
+# that band is what reads as "box" more than the wall does: a real ledge is bright on top, dark
+# underneath, and carries a little dirt on its face. Normals come in world space so "down" means the
+# ground, not the camera.
+const TRIM_SHADER: String = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform vec3 base_col : source_color = vec3(0.80, 0.79, 0.76);
+uniform sampler2D wall : source_color, repeat_enable, filter_linear_mipmap;
+uniform float under_dark = 0.42;
+uniform float top_lift = 0.10;
+uniform float face_grain = 0.16;
+varying vec3 wpos;
+varying vec3 wnrm;
+
+float h21t(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float vnt(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21t(i), h21t(i + vec2(1.0, 0.0)), f.x),
+		mix(h21t(i + vec2(0.0, 1.0)), h21t(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_NORMAL_MATRIX * NORMAL));
+}
+
+void fragment() {
+	vec3 n = normalize(wnrm);
+	vec3 col = base_col;
+	// a band is not one tone along its length either
+	float g = vnt(vec2((wpos.x + wpos.z) * 0.42, wpos.y * 0.9)) - 0.5;
+	col *= 1.0 + face_grain * g;
+	// underside in its own shadow, top catches the sun and a little dust
+	float down = clamp(-n.y, 0.0, 1.0);
+	float up = clamp(n.y, 0.0, 1.0);
+	col *= 1.0 - under_dark * down;
+	col *= 1.0 + top_lift * up;
+	ALBEDO = col;
+	ROUGHNESS = 0.93;
+	SPECULAR = 0.28;
+}
+"""
+
 func _make_facade_shaders() -> void:
 	_facade_mats_sh.clear()
+	_facade_trim_sh.clear()
 	_facade_by_rows_sh.clear()
 	for m in _facade_mats:
 		var sm: = ShaderMaterial.new()
@@ -4397,10 +4480,20 @@ func _make_facade_shaders() -> void:
 		sm.set_shader_parameter("wall", m.albedo_texture)
 		# Strength knobs, so one build can render several strengths in the same command and the
 		# frames differ only by the parameter (traffic off, deterministic street camera).
-		for pair in [["IBS_FGRIME", "grime_str"], ["IBS_FBAND", "band_str"], ["IBS_FSTREAK", "streak_str"], ["IBS_FBLOTCH", "blotch"]]:
+		for pair in [["IBS_FGRIME", "grime_str"], ["IBS_FBAND", "band_str"], ["IBS_FSTREAK", "streak_str"], ["IBS_FBLOTCH", "blotch"], ["IBS_FDUST", "ledge_dust"], ["IBS_FUNDER", "ledge_under"]]:
 			var e: String = OS.get_environment(pair[0])
 			if e != "":
 				sm.set_shader_parameter(pair[1], float(e))
+		var tsrc: StandardMaterial3D = _facade_trim.get(m)
+		if tsrc != null:
+			var tsm: = ShaderMaterial.new()
+			var tsh: = Shader.new()
+			tsh.code = TRIM_SHADER
+			tsm.shader = tsh
+			tsm.set_shader_parameter("base_col", tsrc.albedo_color)
+			tsm.set_shader_parameter("wall", m.albedo_texture)
+			# keyed by the SHADER material, because that is what _place_model passes in as `facade`
+			_facade_trim_sh[sm] = tsm
 		_facade_mats_sh.append(sm)
 	for r in _facade_by_rows.keys():
 		var arr: Array = []
@@ -4455,7 +4548,10 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 	var c_offset: = Vector3(box.get_center().x, 0.0, box.get_center().z) * scale_mul
 	var basis: = Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * scale_mul)
 	var xf: = Transform3D(basis, pos + Vector3(0, y_offset, 0))
-	_batcher.add_scene(s, xf, 1.0, facade, facade != null, _facade_trim.get(facade, null))
+	var trim_mat: Material = _facade_trim.get(facade, null)
+	if OS.get_environment("IBS_FACADESH") != "0" and _facade_trim_sh.has(facade):
+		trim_mat = _facade_trim_sh[facade]
+	_batcher.add_scene(s, xf, 1.0, facade, facade != null, trim_mat)
 
 	if facade != null:
 		var quads: int = _add_windows(pos + Vector3(0, y_offset, 0) + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * c_offset, yaw_deg, Vector3(size.x, size.y, size.z) * scale_mul, board_side)
