@@ -4954,6 +4954,44 @@ func _city_maidan() -> void :
 			_mm.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_vmat = _mm
 		_finish_surface(st, _vmat, "CityMaidanVerge")
+	# PALMS, as our own MultiMesh. Every placement through _place_model / _place_model_uniform from
+	# this phase and from the scatter phase drew ZERO triangles (a plain MeshInstance3D at the same
+	# spot rendered fine), so the batcher path is what loses them. One MultiMesh we build here is one
+	# draw call and it is proven to reach the frame (same node type as the test box).
+	if _maidan_tree_pts.size() > 0 and OS.get_environment("IBS_MAIDANTREES") != "0":
+		var _ps: = _scene(KENNEY + "nature/tree_palm.glb")
+		if _ps != null:
+			var _inst: = _ps.instantiate()
+			var _pmesh: Mesh = null
+			var _pmat: Material = null
+			var _walk: Array = [_inst]
+			while _walk.size() > 0:
+				var _n: Node = _walk.pop_back()
+				for _c in _n.get_children():
+					_walk.append(_c)
+				if _n is MeshInstance3D and (_n as MeshInstance3D).mesh != null and _pmesh == null:
+					_pmesh = (_n as MeshInstance3D).mesh
+					_pmat = (_n as MeshInstance3D).material_override
+					if _pmat == null and _pmesh.get_surface_count() > 0:
+						_pmat = _pmesh.surface_get_material(0)
+			_inst.free()
+			if _pmesh != null:
+				var _mm: = MultiMesh.new()
+				_mm.transform_format = MultiMesh.TRANSFORM_3D
+				_mm.mesh = _pmesh
+				_mm.instance_count = _maidan_tree_pts.size()
+				for i in range(_maidan_tree_pts.size()):
+					var e: Array = _maidan_tree_pts[i]
+					var hh: float = float(e[2])
+					var bs: = Basis(Vector3.UP, deg_to_rad(float(e[1]))).scaled(Vector3.ONE * (hh / 1.514591))
+					_mm.set_instance_transform(i, Transform3D(bs, Vector3(float(e[0].x), 0.02, float(e[0].z))))
+				var mmi: = MultiMeshInstance3D.new()
+				mmi.name = "CityMaidanPalms"
+				mmi.multimesh = _mm
+				if _pmat != null:
+					mmi.material_override = _pmat
+				root.add_child(mmi)
+				print("MAIDANPALMS instances=", _maidan_tree_pts.size())
 	print("CITYMAIDAN verges=", verge_segments, " trees=", trees, " first=", _maidan_first, " firsttree=", _maidan_first_tree)
 
 
@@ -11220,10 +11258,6 @@ func _build_scatter() -> void :
 
 	# the city maidan palms, recorded by _city_maidan(). Same call as the scatter above, which is the
 	# one placement path in this builder that is proven to reach the frame.
-	for e in (_maidan_tree_pts if OS.get_environment("IBS_MAIDANTREES") == "1" else []):
-		var mp: Vector3 = e[0]
-		var mh: float = float(e[2])
-		_place_model(KENNEY + "nature/" + String(kinds[0]), mp, float(e[1]), Vector3(mh * 0.7, mh, mh * 0.7))
 	if bool(quality.get("grass", true)):
 		var grass_path: = KENNEY + "nature/plant_bush.glb"
 		for i in range(160):
