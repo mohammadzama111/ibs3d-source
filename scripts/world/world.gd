@@ -556,6 +556,7 @@ func _spawn_systems() -> void :
 var _sh_t: float = 0.0
 var _sh_frames: int = 0
 var _sh_done: bool = false
+var _sh_stage: int = 0
 
 
 func _apply_shadow_config(kind: String) -> void :
@@ -589,13 +590,24 @@ func _shadow_autotune(delta: float) -> void :
 	if _sh_t < 6.5:
 		return
 	var fps: float = float(_sh_frames) / maxf(_sh_t - 1.5, 0.001)
+	# Two stages, so the owner never has to choose: the full configuration is tried first; if this
+	# phone cannot hold 25 fps, the cheap one (one split, 45 m) gets its own five seconds; only if
+	# that also fails are shadows turned off.
+	if fps < 25.0 and _sh_stage == 0:
+		_sh_stage = 1
+		_sh_t = 1.5
+		_sh_frames = 0
+		_apply_shadow_config("fallback")
+		print("SHADOWS auto: %.1f fps -> fallback config, measuring again" % fps)
+		return
 	_sh_done = true
 	if fps < 25.0:
 		_apply_shadow_config("off")
 		print("SHADOWS auto: %.1f fps -> OFF" % fps)
 	else:
-		_apply_shadow_config("on")
-		print("SHADOWS auto: %.1f fps -> ON" % fps)
+		if _sh_stage == 0:
+			_apply_shadow_config("on")
+		print("SHADOWS auto: %.1f fps -> ON (%s)" % [fps, "fallback" if _sh_stage == 1 else "full"])
 
 
 func _process(delta: float) -> void :
