@@ -4374,6 +4374,7 @@ uniform float blotch = 0.40;
 // horizontal surface at all. Undersides are in their own shadow.
 uniform float ledge_dust = 0.18;
 uniform float ledge_under = 0.30;
+
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -7340,6 +7341,15 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	for sx5: float in [ - 1.0, 1.0]:
 		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, conc_d)
 		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, conc_d)
+
+	# Corner shadow. Measured: the sun leaves BOTH visible faces of a block lit (dot with the sun
+	# +0.34 and +0.48), so a corner has almost no tone step and the building reads as a carton. A thin
+	# dark strip down each vertical corner is what the eye expects - the two faces shade each other.
+	# Same mesh, same material, 12 tris per corner: no new draw call.
+	var conc_x: Color = conc_d.darkened(0.38)
+	for sx6: float in [ - 1.0, 1.0]:
+		for sz6: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(sx6 * (half + 0.02), top * 0.5, sz6 * (half + 0.02)), Vector3(0.14, top, 0.14), b, conc_x)
 
 	# Shop band: the wall from the top of the shop shutter (2.9 m) to the cornice (4.98) is bare on
 	# every building, which is why the whole street reads as one colour at eye level - and eye level
