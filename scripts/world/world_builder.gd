@@ -417,6 +417,7 @@ var mat_drain: StandardMaterial3D
 var village_pois: Array = []
 var mat_grass: StandardMaterial3D
 var mat_ground_blend: StandardMaterial3D
+var mat_city_ground: StandardMaterial3D
 var mat_lane_dirt: StandardMaterial3D
 var mat_lane_dirt2: StandardMaterial3D
 var mat_lane_mid: StandardMaterial3D
@@ -1031,6 +1032,38 @@ func _make_materials() -> void :
 	_apply_grass_texture(mat_ground_blend)
 	mat_ground_blend.vertex_color_use_as_albedo = true
 	mat_ground_blend.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# THE CITY GROUND. The city quads already got a neutral concrete VERTEX tone (see _city_ground_tone),
+	# but the material they draw with is the dry-grass khaki tile, and a neutral grey multiplied by a
+	# khaki tile is still olive: measured in a street frame, the open ground between blocks came out
+	# green. So the city quads get their own material with a NEUTRAL dust tile. White albedo, the
+	# vertex colour carries the tone, one 128 px tile at 4 m.
+	mat_city_ground = _mat(Color("#ffffff"), 0.0, 0.95)
+	var cg: = Image.create(128, 128, false, Image.FORMAT_RGB8)
+	var cgn: = FastNoiseLite.new()
+	cgn.seed = 4471
+	cgn.frequency = 0.045
+	var cgn2: = FastNoiseLite.new()
+	cgn2.seed = 9913
+	cgn2.frequency = 0.19
+	for cy in range(128):
+		for cx in range(128):
+			var a1: float = _tile_noise(cgn, float(cx), float(cy))
+			var a2: float = _tile_noise(cgn2, float(cx), float(cy))
+			# MEASURED: at 0.90 the city ground rendered L 165, brighter than the road (L 85) and the
+			# brightest thing on the street. Concrete dust sits at 0.58 of white here, which lands the
+			# ground around L 100 - lighter than the asphalt, darker than the paint. Measured 0.58 -> L 141,
+			# so the tile comes down again; the sun multiplies more than the albedo suggests.
+			var v: float = 0.34 + 0.09 * a1 + 0.04 * (a2 - 0.5)
+			# concrete dust is very slightly warm, never green
+			cg.set_pixel(cx, cy, Color(v, v * 0.995, v * 0.975))
+	cg.generate_mipmaps()
+	mat_city_ground.albedo_texture = ImageTexture.create_from_image(cg)
+	mat_city_ground.vertex_color_use_as_albedo = true
+	mat_city_ground.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_city_ground.uv1_triplanar = true
+	mat_city_ground.uv1_world_triplanar = true
+	mat_city_ground.uv1_scale = Vector3(0.25, 0.25, 0.25)
+	mat_city_ground.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if OS.get_environment("IBS_GROUNDCULL") == "1":
 		mat_ground_blend.cull_mode = BaseMaterial3D.CULL_BACK
 	# lanes are three plain colour bands (dirt, mid, grass) instead of one mesh with vertex colours:
@@ -2197,6 +2230,10 @@ func _build_ground() -> void :
 	n_worn.fractal_octaves = 2
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# the city quads go into their own mesh with their own neutral material: one extra draw call,
+	# and the open ground between blocks stops being a green field
+	var st_city: = SurfaceTool.new()
+	st_city.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half: = WorldLayout.WORLD_HALF
 	var step: = 25.0
 	var x: = - half
@@ -2216,12 +2253,23 @@ func _build_ground() -> void :
 				c1 = _city_ground_tone(c1, x + step, z)
 				c2 = _city_ground_tone(c2, x + step, z + step)
 				c3 = _city_ground_tone(c3, x, z + step)
-			_ground_quad(st, x, z, x + step, z + step, c0, c1, c2, c3)
+				_ground_quad(st_city, x, z, x + step, z + step, c0, c1, c2, c3)
+			else:
+				_ground_quad(st, x, z, x + step, z + step, c0, c1, c2, c3)
 			z += step
 		x += step
 	st.generate_normals()
+	st_city.generate_normals()
 	var mesh: = st.commit()
 	mesh.surface_set_material(0, mat_ground_blend)
+	var mesh_city: = st_city.commit()
+	if mesh_city != null and mesh_city.get_surface_count() > 0:
+		mesh_city.surface_set_material(0, mat_city_ground)
+		var mic: = MeshInstance3D.new()
+		mic.name = "GroundCity"
+		mic.mesh = mesh_city
+		mic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mic)
 	var mi: = MeshInstance3D.new()
 	mi.name = "Ground"
 	mi.mesh = mesh
