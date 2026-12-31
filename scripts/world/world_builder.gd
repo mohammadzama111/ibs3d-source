@@ -378,8 +378,15 @@ void fragment() {
 	// per pixel (sin hash) was tried first and is far too expensive for a 3 GB phone GPU - and it
 	// also made every still take minutes on the software rasteriser.
 	vec3 g = texture(grain, wpos.xz * 0.4).rgb;
+	// The road was one flat tone from 1 m to 6 m: aggregate alone is invisible up close, because a
+	// 1 cm grain has nothing to say at a 1.2 m eye height. A SECOND fetch of the same tile at 1/8
+	// the scale costs no texture memory and lands as a smooth ~20 m field (the mip level does the
+	// blurring), so the tarmac gets wet and dry stretches, repairs and tone drift that read at any
+	// distance. One extra sample on the biggest surface in the frame, nothing more.
+	vec3 macro = texture(grain, wpos.xz * 0.05).rgb;
+	float mo = clamp(1.0 + (macro.r - 1.0) * 2.4, 0.74, 1.24);
 	vec3 base = vec3(0.205, 0.203, 0.198);
-	ALBEDO = base * g * mix(vec3(1.0), COLOR.rgb, use_vertex_color);
+	ALBEDO = base * g * mo * mix(vec3(1.0), COLOR.rgb, use_vertex_color);
 	if (flat_normal > 0.5) {
 		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	}

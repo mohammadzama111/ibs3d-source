@@ -63,45 +63,49 @@ func _build_contact_shadow() -> void :
 	if OS.get_environment("IBS_NOBLOB") == "1":
 		return
 	# At midday the sun is almost overhead, so the real shadow hides under the bike and the bike
-	# reads as floating. A soft dark patch on the ground fixes that and costs three unshaded discs:
-	# no light, no shadow map. Both builders put the model origin on the tarmac (wheel bottom = 0),
-	# so the patch sits at a fixed 3.5 cm; an AABB walk here was useless because the model is not in
-	# the tree yet and every global_transform reads identity.
-	# Vertex colour is not used: with vertex_color_use_as_albedo an unshaded material took the
-	# vertex colour as its albedo and the patch rendered white. Three stacked discs fade instead.
-	var rings: = [
-		[Vector2(0.34, 0.86), 0.38],
-		[Vector2(0.46, 1.02), 0.20],
-		[Vector2(0.60, 1.18), 0.09],
-	]
-	var cz: = - 0.30
-	var cy: = 0.035
-	for r in rings:
-		var rad: Vector2 = r[0]
-		var alpha: float = r[1]
-		var seg: = 20
-		var st: = SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(seg):
-			var a0: = TAU * float(i) / float(seg)
-			var a1: = TAU * float(i + 1) / float(seg)
-			st.add_vertex(Vector3(0, cy, cz))
-			st.add_vertex(Vector3(cos(a0) * rad.x, cy, cz + sin(a0) * rad.y))
-			st.add_vertex(Vector3(cos(a1) * rad.x, cy, cz + sin(a1) * rad.y))
-		var mesh: = st.commit()
-		var mat: = StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(0.0, 0.0, 0.0, alpha)
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		if OS.get_environment("IBS_BLOBDEBUG") == "1":
-			mat.albedo_color = Color(1.0, 0.0, 0.0, 1.0)
-		mesh.surface_set_material(0, mat)
-		var mi: = MeshInstance3D.new()
-		mi.name = "ContactShadow"
-		mi.mesh = mesh
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+	# reads as floating. That is what this patch is for - but it was three flat concentric discs,
+	# each at ONE alpha across the whole disc, so the edge was hard and the parent read it as an
+	# oval halo painted on the road, not as shade. A contact shadow has to FADE: this is one quad
+	# with a generated alpha texture, dark right under the wheels and the engine, gone by the edge.
+	# Same cost class as before (one draw call, one 64x128 texture, no light, no shadow map).
+	var W: int = 64
+	var H: int = 128
+	var img: = Image.create(W, H, false, Image.FORMAT_RGBA8)
+	for y in range(H):
+		for x in range(W):
+			# quad is 1.15 m across x and 2.55 m along z; uv 0..1 both ways
+			var u: float = (float(x) + 0.5) / float(W) * 2.0 - 1.0
+			var v: float = (float(y) + 0.5) / float(H) * 2.0 - 1.0
+			# the body: an ellipse, soft edge, so the falloff is over ~35% of the radius
+			var r: float = sqrt(u * u * 1.0 + v * v * 0.62)
+			var a: float = clampf(1.0 - r, 0.0, 1.0)
+			a = pow(a, 1.5) * 0.30
+			# the two tyres sit on the road: darker, and tighter, than the body between them
+			for wz: float in [ - 0.66, 0.52]:
+				var dx: float = u / 0.42
+				var dz: float = (v - wz) / 0.20
+				var d: float = sqrt(dx * dx + dz * dz)
+				a += pow(clampf(1.0 - d, 0.0, 1.0), 2.0) * 0.20
+			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, minf(a, 0.46)))
+	var tex: = ImageTexture.create_from_image(img)
+	var quad: = QuadMesh.new()
+	quad.size = Vector2(1.35, 2.90)
+	var mat: = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1, 1, 1, 1)
+	mat.albedo_texture = tex
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if OS.get_environment("IBS_BLOBDEBUG") == "1":
+		mat.albedo_color = Color(1, 0, 0, 1)
+	quad.material = mat
+	var mi: = MeshInstance3D.new()
+	mi.name = "ContactShadow"
+	mi.mesh = quad
+	mi.rotation = Vector3( - PI * 0.5, 0.0, 0.0)
+	mi.position = Vector3(0.0, 0.03, - 0.30)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
 
 func _try_glb() -> bool:
