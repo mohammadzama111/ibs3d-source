@@ -848,6 +848,40 @@ func _make_materials() -> void :
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	# CONCRETE PAVERS. The footpath and the block paving were one flat grey with a colour speckle, so
+	# at eye height the ground read as a painted field with black smears on it - the owner called it
+	# exactly that. Real paving is a grid: each paver is its own tone, the joints are darker, and the
+	# odd one is stained. One 256 px tile, world-space so a paver is 30 cm whatever the mesh is.
+	var pimg: = Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var prng: = RandomNumberGenerator.new()
+	prng.seed = 99117
+	for py in range(256):
+		for px in range(256):
+			# 8 x 8 pavers in the tile; a running bond, so alternate rows are offset by half
+			var row: int = py / 32
+			var offx: int = 16 if row % 2 == 1 else 0
+			var cx: int = (px + offx) / 32
+			var jx: int = (px + offx) % 32
+			var jy: int = py % 32
+			var tone: float = 0.90 + 0.10 * prng.randf() if false else 0.90 + 0.10 * float((row * 7 + cx * 13) % 11) / 10.0
+			var c: Color = Color("#9d9a93") * tone
+			# joint: 2 px dark, and a soft shadow line under it
+			if jx < 2 or jy < 2:
+				c = c.darkened(0.42)
+			elif jx < 4 or jy < 4:
+				c = c.darkened(0.16)
+			# one in five pavers is stained or patched
+			if (row * 5 + cx * 3) % 17 == 0:
+				c = c.darkened(0.12)
+			# fine grain
+			c = c.darkened(0.03 * float((px * 7 + py * 11) % 5) / 4.0)
+			pimg.set_pixel(px, py, c)
+	pimg.generate_mipmaps()
+	mat_footpath.albedo_texture = ImageTexture.create_from_image(pimg)
+	mat_footpath.uv1_triplanar = true
+	mat_footpath.uv1_world_triplanar = true
+	mat_footpath.uv1_scale = Vector3(0.42, 0.42, 0.42)
+	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	# The footpath is the largest surface under the camera and it was one flat grey: at 12 m a plain
 	# colour reads as paper. A grain tile at ~0.55 m scale gives it tooth without a single extra
 	# triangle or draw call.
@@ -5068,6 +5102,10 @@ func _build_shadow_proxies() -> void :
 	# Instead each building drops a 12-triangle box that renders ONLY into the shadow map
 	# (SHADOW_CASTING_SETTING_SHADOWS_ONLY): the colour pass pays nothing, and the street gets a
 	# real building shadow instead of a flat lit plane.
+	if OS.get_environment("IBS_NODEDUMP") != "":
+		for _n in root.get_children():
+			if _n is MeshInstance3D or _n is MultiMeshInstance3D:
+				print("NODE ", _n.name, " ", _n.get_class())
 	if _bld_shadow.is_empty():
 		return
 	var bm: = BoxMesh.new()
