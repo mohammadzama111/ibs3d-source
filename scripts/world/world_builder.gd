@@ -5350,6 +5350,10 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 	var front_y: float = 2.98
 	var depth: float = 1.35
 	var t: = 0.06
+	# valance depth. 0.30 m of hanging cloth is a shop blind, and from the street it read as a black
+	# band eating the top third of the frame (parent). 0.14 m is what an awning valance actually is:
+	# enough to show a hem, not enough to shut out the light. Used by the end caps and the valance.
+	var vd: float = 0.14 if OS.get_environment("IBS_AWNVALOLD") == "" else 0.30
 	var zb: float = zf + side * 0.06
 	var zfr: float = zf + side * depth
 	# wall plate the canvas is bolted to
@@ -5382,17 +5386,17 @@ func _awning(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int =
 		_quad_vc(st, pos + Vector3(sx * w, back_y, zb), pos + Vector3(sx * w, front_y, zfr), 
 			pos + Vector3(sx * w, front_y - t, zfr), pos + Vector3(sx * w, back_y - t, zb), Color("#4a453c"))
 		_quad_vc(st, pos + Vector3(sx * w, front_y - t, zfr), pos + Vector3(sx * w, front_y - t, zfr), 
-			pos + Vector3(sx * w, front_y - t - 0.3, zfr), pos + Vector3(sx * w, front_y - t - 0.3, zfr), Color("#4a453c"))
-	# valance hanging 0.3 m off the front edge, striped like the canvas, with its own thickness
+			pos + Vector3(sx * w, front_y - t - vd, zfr), pos + Vector3(sx * w, front_y - t - vd, zfr), Color("#4a453c"))
+	# valance hanging off the front edge, striped like the canvas, with its own thickness
 	var vy: float = front_y - t
 	for i in range(stripes):
 		var x0: float = - w + (2.0 * w) * float(i) / float(stripes)
 		var x1: float = - w + (2.0 * w) * float(i + 1) / float(stripes)
 		var col: Color = c if i % 2 == 0 else c2
 		_quad_vc(st, pos + Vector3(x0, vy, zfr), pos + Vector3(x1, vy, zfr), 
-			pos + Vector3(x1, vy - 0.3, zfr), pos + Vector3(x0, vy - 0.3, zfr), col.darkened(0.08))
+			pos + Vector3(x1, vy - vd, zfr), pos + Vector3(x0, vy - vd, zfr), col.darkened(0.08))
 		# the valance's back face was a near-white stripe and read as a sliver floating in the air
-		_quad_vc(st, pos + Vector3(x0, vy - 0.3, zfr + side * 0.04), pos + Vector3(x1, vy - 0.3, zfr + side * 0.04), 
+		_quad_vc(st, pos + Vector3(x0, vy - vd, zfr + side * 0.04), pos + Vector3(x1, vy - vd, zfr + side * 0.04), 
 			pos + Vector3(x1, vy, zfr + side * 0.04), pos + Vector3(x0, vy, zfr + side * 0.04), Color("#33302b"))
 	# the shade it throws on the footpath: a soft dark band just inside the front edge, plus a wider
 	# fainter one so the edge is not a hard line
