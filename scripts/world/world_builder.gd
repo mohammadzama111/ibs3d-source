@@ -541,6 +541,17 @@ func build(parent: Node3D, quality_preset: Dictionary, seed_value: = 20261222) -
 		print("REACHED_END bld_boxes=%d" % _bld_boxes.size())
 	if OS.get_environment("IBS_BLDBOX") == "1":
 		_report_building_overlaps()
+	# IBS_HIDE_NODE=<substring>: hide every built node whose name contains the text. A judge camera can
+	# sit under a prop and make the whole frame look wrong; this names the culprit in one render
+	# instead of guessing which material draws it.
+	var _hide: String = OS.get_environment("IBS_HIDE_NODE")
+	if _hide != "":
+		var _n: int = 0
+		for ch in root.get_children():
+			if ch is Node3D and String(ch.name).findn(_hide) >= 0:
+				(ch as Node3D).visible = false
+				_n += 1
+		print("HIDENODE ", _hide, " hidden=", _n)
 	_emit("World ready", 1.0)
 	_id_pass()
 
