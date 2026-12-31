@@ -4344,7 +4344,7 @@ float vnoise(vec2 p) {
 	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
 		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-uniform float blotch = 0.22;
+uniform float blotch = 0.40;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -4376,8 +4376,8 @@ void fragment() {
 	// Two octaves: ~13 m and ~3.7 m. World-space and deliberately low frequency - this is the tone a
 	// whole face carries, not grain.
 	float wxz = wpos.x + wpos.z;
-	float n = vnoise(vec2(wxz * 0.075, wpos.y * 0.055)) * 0.62
-		+ vnoise(vec2(wxz * 0.27, wpos.y * 0.19)) * 0.38;
+	float n = vnoise(vec2(wxz * 0.045, wpos.y * 0.035)) * 0.72
+		+ vnoise(vec2(wxz * 0.16, wpos.y * 0.11)) * 0.28;
 	base *= mix(1.0 - blotch, 1.0 + blotch * 0.55, n);
 	ALBEDO = base;
 	ROUGHNESS = 0.85;
@@ -4397,7 +4397,7 @@ func _make_facade_shaders() -> void:
 		sm.set_shader_parameter("wall", m.albedo_texture)
 		# Strength knobs, so one build can render several strengths in the same command and the
 		# frames differ only by the parameter (traffic off, deterministic street camera).
-		for pair in [["IBS_FGRIME", "grime_str"], ["IBS_FBAND", "band_str"], ["IBS_FSTREAK", "streak_str"]]:
+		for pair in [["IBS_FGRIME", "grime_str"], ["IBS_FBAND", "band_str"], ["IBS_FSTREAK", "streak_str"], ["IBS_FBLOTCH", "blotch"]]:
 			var e: String = OS.get_environment(pair[0])
 			if e != "":
 				sm.set_shader_parameter(pair[1], float(e))
