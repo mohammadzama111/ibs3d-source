@@ -11,7 +11,7 @@ Run a still with:
 | name | IBS_CAMAT | what it is for |
 | --- | --- | --- |
 | CAP | (none; the spawn pose 0, 2.07, 44.4) | tris / draw calls only, traffic ON (drop IBS_NOTRAFFIC). Judging anything at 45 m is a mistake: everything is 12 px wide there. |
-| JUDGE-A pavement | `25.2,1.5,13.5,0,0,1,10` | eye height 1.7 m, 10 m from a building face, wall base + pavement + road in one frame. |
+| JUDGE-A street | `25.2,1.2,13.5,0,0,-1,9` | eye height, 9 m from a shopfront, standing on the road just off the kerb: asphalt, kerb, footpath and the shop all in frame. (The old A `25.2,1.5,13.5,0,0,1,10` was INSIDE the building body - the camera sat behind the front wall and what looked like an empty maidan was the block interior. Never judge from that one.) |
 | JUDGE-B shopfront | `25.2,1.6,13.2,0,0,1,4.5` | 4.5 m from a shop shutter, whole opening in frame. |
 
 Why these two: the owner's complaint is that the city looks like boxes. A box reads as a box at 5-10 m,

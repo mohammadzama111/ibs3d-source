@@ -5145,6 +5145,37 @@ func _build_shadow_proxies() -> void :
 		var city_area: float = (WorldLayout.CITY_HALF * 2.0) * (WorldLayout.CITY_HALF * 2.0)
 		var world_area: float = (WorldLayout.WORLD_HALF * 2.0) * (WorldLayout.WORLD_HALF * 2.0)
 		print("LAYOUT ground city_share=%.1f%% world=%.0f m city=%.0f m" % [100.0 * city_area / world_area, WorldLayout.WORLD_HALF * 2.0, WorldLayout.CITY_HALF * 2.0])
+		# Is the bare strip in front of the shops EVERYWHERE or only here? Measure every city building:
+		# the distance from its centre to the nearest city-road centre-line, and its face distance.
+		var city_pts: Array = []
+		for r in WorldLayout.roads():
+			if String(r["kind"]) != "city":
+				continue
+			for pt in _sample_polyline(r["points"], 3.0):
+				city_pts.append(pt)
+		var ds: Array = []
+		for bx in _bld_boxes:
+			var bp2: Vector3 = bx[0] if bx is Array else Vector3.ZERO
+			if absf(bp2.x) > WorldLayout.CITY_HALF or absf(bp2.z) > WorldLayout.CITY_HALF:
+				continue
+			var bd: float = 1e9
+			for pt in city_pts:
+				var dd: float = Vector2(float(pt.x) - bp2.x, float(pt.z) - bp2.z).length()
+				if dd < bd:
+					bd = dd
+			ds.append(bd)
+		ds.sort()
+		if ds.size() > 0:
+			print("LAYOUT city_buildings=%d road_dist min=%.1f median=%.1f p90=%.1f max=%.1f" % [
+				ds.size(), float(ds[0]), float(ds[ds.size() / 2]), float(ds[int(ds.size() * 0.9)]), float(ds[ds.size() - 1])])
+			var over8: int = 0
+			var over12: int = 0
+			for d in ds:
+				if float(d) > 8.0:
+					over8 += 1
+				if float(d) > 12.0:
+					over12 += 1
+			print("LAYOUT over8m=%d (%.0f%%) over12m=%d (%.0f%%)" % [over8, 100.0 * over8 / ds.size(), over12, 100.0 * over12 / ds.size()])
 		var blocks: Array = WorldLayout.city_blocks()
 		for b in blocks:
 			var rc: Rect2 = b["rect"] if b is Dictionary and b.has("rect") else Rect2()
