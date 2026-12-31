@@ -7287,6 +7287,10 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 	var ghost: Color = Color("#241f1a")
 	# Three word groups with a real gap between them, each a different height, each hanging from a
 	# shirorekha the way Devanagari lettering does. Equal bars on one line read as a barcode.
+	# A board either gets real Devanagari lettering (two Label3Ds) or the painted "ghost" bars, never
+	# both. Both were drawn on the same panel, so on the 34 labelled shops the fake bars ran straight
+	# through the real name - two lines on top of each other and a black stripe across the middle.
+	var will_label: bool = _shop_label_count < 34 and foot > 9.0 and absf(pos.x) < 200.0 and absf(pos.z) < 200.0
 	var gspec: = [[0.23, 0.30, 1.05], [0.15, 0.19, 1.12], [0.26, 0.27, 1.04]]
 	var gtotal: float = 0.0
 	for sp in gspec:
@@ -7294,6 +7298,8 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 	var ggap: float = maxf(0.06, (w * 0.84 - gtotal) * 0.5)
 	var gx2: float = - w * 0.42
 	for sp in gspec:
+		if will_label:
+			break
 		var bw2: float = w * float(sp[0])
 		var bh2: float = float(sp[1])
 		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.14, bfz), Vector3(bw2, bh2, 0.12), Basis(), ghost)
@@ -7302,7 +7308,8 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 			Vector3(bw2 * float(sp[2]), 0.06, 0.12), Basis(), ghost)
 		gx2 += bw2 + ggap
 	# the smaller line under it, one short word, off centre
-	_box_vc(shop_st, pos + Vector3( - w * 0.06, by - 0.30, bfz), Vector3(w * 0.34, 0.10, 0.12), Basis(), ghost)
+	if not will_label:
+		_box_vc(shop_st, pos + Vector3( - w * 0.06, by - 0.30, bfz), Vector3(w * 0.34, 0.10, 0.12), Basis(), ghost)
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
 		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
@@ -7346,7 +7353,7 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 				Color(1.0, 0.86, 0.62, a))
 	_box_vc(shop_st, pos + Vector3(0, by + bh * 0.5 + 0.05, zf), Vector3(w + 0.56, 0.1, 0.22), Basis(), Color("#4a4a48"))
 	# the name: only central shops get a text label, each one is its own draw call on a 3 GB phone
-	if _shop_label_count < 34 and foot > 9.0 and absf(pos.x) < 200.0 and absf(pos.z) < 200.0:
+	if will_label:
 		_shop_label_count += 1
 		if _shop_font == null:
 			_shop_font = load("res://assets/fonts/NotoSansDevanagari-Bold.ttf") as Font
@@ -7368,7 +7375,7 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 		big.modulate = ink
 		big.outline_size = 0
 		big.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		big.position = pos + Vector3(0, by + 0.36, zf + side * 0.30)
+		big.position = pos + Vector3(0, by + 0.46, zf + side * 0.30)
 		big.rotation.y = 0.0 if side > 0.0 else PI
 		root.add_child(big)
 		if two.size() > 1:
@@ -7383,7 +7390,7 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 			small.outline_size = 0
 			small.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 			# the awning covers the board from about 3.3 m up, so the name line sits just above it
-			small.position = pos + Vector3(0, by - 0.30, zf + side * 0.30)
+			small.position = pos + Vector3(0, by - 0.44, zf + side * 0.30)
 			small.rotation.y = 0.0 if side > 0.0 else PI
 			root.add_child(small)
 
