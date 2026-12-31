@@ -418,6 +418,7 @@ var village_pois: Array = []
 var mat_grass: StandardMaterial3D
 var mat_ground_blend: StandardMaterial3D
 var mat_city_ground: StandardMaterial3D
+var _maidan_tree_pts: Array = []
 var mat_lane_dirt: StandardMaterial3D
 var mat_lane_dirt2: StandardMaterial3D
 var mat_lane_mid: StandardMaterial3D
@@ -4935,15 +4936,14 @@ func _city_maidan() -> void :
 				# first two, so every tree landed on the far side of the city and the road in front of
 				# the camera got none (primitives never changed). Spacing, not a cap: one tree in three
 				# segments, spread over every road.
-				if false and pr.randf() < 0.34:
+				# The palms are PLACED in _build_scatter(), not here: every placement call made from this
+				# phase produced no drawn triangle (288-620 calls, primitives unchanged), while the same
+				# call from the scatter phase works. So this phase only records where a tree goes.
+				if pr.randf() < 0.34:
 					var tp: Vector3 = c + dir * pr.randf_range( - 3.0, 3.0) + left * side * pr.randf_range( - 0.5, 0.5)
 					if trees == 0:
 						_maidan_first_tree = tp
-						var _bx: = _aabb_of(KENNEY + "nature/tree_palm.glb")
-						print("MAIDANTREE aabb=", _bx.size, " scene=", _scene(KENNEY + "nature/tree_palm.glb") != null)
-					var _th: float = pr.randf_range(4.5, 8.5)
-					_place_model(KENNEY + "nature/" + String(kinds[pr.randi_range(0, kinds.size() - 1)]), 
-						tp, pr.randf_range(0, 360), Vector3(_th * 0.7, _th, _th * 0.7))
+					_maidan_tree_pts.append([tp, pr.randf_range(0, 360), pr.randf_range(4.5, 8.5)])
 					trees += 1
 	if verge_segments > 0:
 		st.generate_normals()
@@ -11218,6 +11218,12 @@ func _build_scatter() -> void :
 		var h: = rng.randf_range(4.0, 11.0)
 		_place_model(path, Vector3(x, 0.0, z), rng.randf_range(0, 360), Vector3(h * 0.7, h, h * 0.7))
 
+	# the city maidan palms, recorded by _city_maidan(). Same call as the scatter above, which is the
+	# one placement path in this builder that is proven to reach the frame.
+	for e in (_maidan_tree_pts if OS.get_environment("IBS_MAIDANTREES") == "1" else []):
+		var mp: Vector3 = e[0]
+		var mh: float = float(e[2])
+		_place_model(KENNEY + "nature/" + String(kinds[0]), mp, float(e[1]), Vector3(mh * 0.7, mh, mh * 0.7))
 	if bool(quality.get("grass", true)):
 		var grass_path: = KENNEY + "nature/plant_bush.glb"
 		for i in range(160):
