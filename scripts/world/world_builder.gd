@@ -1961,6 +1961,19 @@ func _build_environment() -> void :
 	if _saz != "":
 		sun.rotation_degrees = Vector3( - 54.0, float(_saz), 0.0)
 		print("SUNAZ ", _saz)
+	# THE SUN NEVER CAST A SHADOW. DirectionalLight3D defaults to shadow_enabled = false and nothing
+	# here ever turned it on, so every building, pole, tree and bike stood in one flat light and the
+	# whole street read as a model with no ground contact. Measured: turning shadows off in a frame
+	# changed 0 pixels - there was nothing to turn off. This is the AO the eye was missing.
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_split_1 = 0.08
+	sun.directional_shadow_split_2 = 0.20
+	sun.directional_shadow_split_3 = 0.45
+	sun.shadow_bias = 0.035
+	sun.shadow_normal_bias = 1.6
+	sun.shadow_blur = 1.2
 	# IBS_NOSHADOW: the rig's old name for "shadows off"; keep both spellings working.
 	if OS.get_environment("IBS_NOSHADOW") != "":
 		sun.shadow_enabled = false
@@ -6930,8 +6943,12 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	for sx: float in [ - 1.0, 1.0]:
 		_box_vc(shop_st, pos + Vector3(sx * w * 0.5, 1.45, zf), Vector3(0.26, 2.9, 0.22), Basis(), frame_col)
 	_box_vc(shop_st, pos + Vector3(0, 2.62, zf), Vector3(w + 0.26, 0.28, 0.22), Basis(), frame_col)
-	# a concrete plinth under the opening, so the shop does not start at the paving line
-	_box_vc(shop_st, pos + Vector3(0, 0.18, zf), Vector3(w + 0.3, 0.34, 0.26), Basis(), Color("#cfc9bb"))
+	# A concrete plinth under the opening, so the shop does not start at the paving line - but it was
+	# #cfc9bb, the brightest thing at ground level, running unbroken along the whole street. That is
+	# why every block read as floating: the one surface that touches the ground was lit like paper.
+	# Real plinths are the dirtiest part of a shopfront. Dark grime, and a contact line under it.
+	_box_vc(shop_st, pos + Vector3(0, 0.18, zf), Vector3(w + 0.3, 0.34, 0.26), Basis(), Color("#6e6a60"))
+	_box_vc(shop_st, pos + Vector3(0, 0.035, zf), Vector3(w + 0.34, 0.07, 0.30), Basis(), Color("#2b2823"))
 	var kind: int = _shop_kind(idx)
 	if kind == 0:
 		# open counter shop: a dark interior, a counter across the front and goods behind it.
