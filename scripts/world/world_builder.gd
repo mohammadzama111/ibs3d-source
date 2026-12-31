@@ -4954,45 +4954,177 @@ func _city_maidan() -> void :
 			_mm.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_vmat = _mm
 		_finish_surface(st, _vmat, "CityMaidanVerge")
-	# PALMS, as our own MultiMesh. Every placement through _place_model / _place_model_uniform from
-	# this phase and from the scatter phase drew ZERO triangles (a plain MeshInstance3D at the same
-	# spot rendered fine), so the batcher path is what loses them. One MultiMesh we build here is one
-	# draw call and it is proven to reach the frame (same node type as the test box).
+	# PALMS. Two things were wrong at once. Every placement through _place_model from this phase and
+	# from the scatter phase drew ZERO triangles (a plain MeshInstance3D at the same spot rendered
+	# fine), and the kit's tree_palm.glb is 18 triangles - a trunk plus cross-planes - so 288 of them
+	# came to 5,352 triangles and 0.23% of the frame: the parent looked at that frame and could not
+	# find a single palm ("ek bhi palm pehchan me nahi aayi"). A cross-plane is not a palm at 8 m
+	# either. So the palm is now built here as real low-poly geometry - a tapered 6-sided trunk with a
+	# root flare, six upper fronds and four lower ones, each folded along a rib, and three coconuts -
+	# 290 triangles per palm, drawn as one MultiMesh in one draw call.
 	if _maidan_tree_pts.size() > 0 and OS.get_environment("IBS_MAIDANTREES") != "0":
-		var _ps: = _scene(KENNEY + "nature/tree_palm.glb")
-		if _ps != null:
-			var _inst: = _ps.instantiate()
-			var _pmesh: Mesh = null
-			var _pmat: Material = null
-			var _walk: Array = [_inst]
-			while _walk.size() > 0:
-				var _n: Node = _walk.pop_back()
-				for _c in _n.get_children():
-					_walk.append(_c)
-				if _n is MeshInstance3D and (_n as MeshInstance3D).mesh != null and _pmesh == null:
-					_pmesh = (_n as MeshInstance3D).mesh
-					_pmat = (_n as MeshInstance3D).material_override
-					if _pmat == null and _pmesh.get_surface_count() > 0:
-						_pmat = _pmesh.surface_get_material(0)
-			_inst.free()
-			if _pmesh != null:
-				var _mm: = MultiMesh.new()
-				_mm.transform_format = MultiMesh.TRANSFORM_3D
-				_mm.mesh = _pmesh
-				_mm.instance_count = _maidan_tree_pts.size()
-				for i in range(_maidan_tree_pts.size()):
-					var e: Array = _maidan_tree_pts[i]
-					var hh: float = float(e[2])
-					var bs: = Basis(Vector3.UP, deg_to_rad(float(e[1]))).scaled(Vector3.ONE * (hh / 1.514591))
-					_mm.set_instance_transform(i, Transform3D(bs, Vector3(float(e[0].x), 0.02, float(e[0].z))))
-				var mmi: = MultiMeshInstance3D.new()
-				mmi.name = "CityMaidanPalms"
-				mmi.multimesh = _mm
-				if _pmat != null:
-					mmi.material_override = _pmat
-				root.add_child(mmi)
-				print("MAIDANPALMS instances=", _maidan_tree_pts.size())
+		var _pmesh: ArrayMesh = _make_palm_mesh()
+		var _pmat: = _mat(Color("#ffffff"), 0.0, 0.92)
+		_pmat.vertex_color_use_as_albedo = true
+		# fronds are one-sided strips: without this a palm seen from below loses its crown
+		_pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var _mm: = MultiMesh.new()
+		_mm.transform_format = MultiMesh.TRANSFORM_3D
+		# 288 identical crowns in one green is what makes a tree row read as a repeated asset. Instance
+		# colours multiply the vertex colours, so each palm gets its own tone for no triangles at all.
+		_mm.use_colors = true
+		_mm.mesh = _pmesh
+		_mm.instance_count = _maidan_tree_pts.size()
+		for i in range(_maidan_tree_pts.size()):
+			var e: Array = _maidan_tree_pts[i]
+			# the recorded height is the palm's HEIGHT, but the model is 0.756 of its own unit box tall
+			# (the crown ends at 0.756), so scaling by the height alone drew every palm a quarter short.
+			var hh: float = float(e[2]) / 0.756
+			var tint: float = 0.86 + 0.24 * float((i * 37) % 11) / 10.0
+			_mm.set_instance_color(i, Color(tint * (1.0 + 0.05 * float(i % 3)), tint, tint * (1.0 - 0.04 * float(i % 4)), 1.0))
+			# a real palm does not stand plumb: 1-3 degrees of lean, a different way on each one
+			var tilt_axis: Vector3 = Vector3(cos(float(i) * 1.7), 0.0, sin(float(i) * 2.3)).normalized()
+			var tilt: = Basis(tilt_axis, deg_to_rad(1.0 + 2.0 * float(i % 3)))
+			var bs: Basis = tilt * Basis(Vector3.UP, deg_to_rad(float(e[1]))) * Basis.from_scale(Vector3(hh, hh, hh))
+			_mm.set_instance_transform(i, Transform3D(bs, Vector3(float(e[0].x), 0.02, float(e[0].z))))
+		var mmi: = MultiMeshInstance3D.new()
+		mmi.name = "CityMaidanPalms"
+		mmi.multimesh = _mm
+		mmi.material_override = _pmat
+		root.add_child(mmi)
+		var _pv: int = (_pmesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		print("MAIDANPALMS instances=", _maidan_tree_pts.size(), " tris_per_palm=", _pv / 3, " total_tris=", (_pv / 3) * _maidan_tree_pts.size())
+		for _pi in range(mini(5, _maidan_tree_pts.size())):
+			print("PALMPT ", _pi, " ", _maidan_tree_pts[_pi][0], " h=", _maidan_tree_pts[_pi][2])
 	print("CITYMAIDAN verges=", verge_segments, " trees=", trees, " first=", _maidan_first, " firsttree=", _maidan_first_tree)
+
+
+func _palm_tri(vs: Array, ns: Array, cs: Array, p0: Vector3, p1: Vector3, p2: Vector3,
+		n: Vector3, c: Color) -> void :
+	# Plain vertex arrays, not SurfaceTool: SurfaceTool rejected the surface with "!first &&
+	# !(format & Mesh::ARRAY_FORMAT_NORMAL)" once per vertex and the build spent the whole render
+	# printing errors. Writing vertex, normal and colour arrays straight into an ArrayMesh has no
+	# attribute-mask state to get wrong. Normals are written by hand because the fronds are one-sided
+	# strips drawn with culling off, so a generated normal would point whichever way the winding
+	# happened to go and a whole frond would light from one side only.
+	vs.append(p0)
+	vs.append(p1)
+	vs.append(p2)
+	for i in range(3):
+		ns.append(n)
+	cs.append(c)
+	cs.append(c)
+	cs.append(c)
+
+
+func _palm_octa(vs: Array, ns: Array, cs: Array, centre: Vector3, r: float, c: Color) -> void :
+	var up: Vector3 = centre + Vector3(0.0, r, 0.0)
+	var dn: Vector3 = centre - Vector3(0.0, r, 0.0)
+	var ring: Array = []
+	for i in range(4):
+		var a: float = TAU * float(i) / 4.0 + 0.4
+		ring.append(centre + Vector3(cos(a) * r * 0.85, 0.0, sin(a) * r * 0.85))
+	for i in range(4):
+		var p0: Vector3 = ring[i]
+		var p1: Vector3 = ring[(i + 1) % 4]
+		_palm_tri(vs, ns, cs, up, p0, p1, ((p0 + p1) * 0.5 - centre + Vector3(0.0, r * 0.5, 0.0)).normalized(), c)
+		_palm_tri(vs, ns, cs, dn, p1, p0, ((p0 + p1) * 0.5 - centre - Vector3(0.0, r * 0.5, 0.0)).normalized(), c)
+
+
+func _palm_frond(vs: Array, ns: Array, cs: Array, base: Vector3, az: float, length: float,
+		width: float, col_a: Color, col_b: Color) -> void :
+	# A frond is a folded blade: a centre rib, and two edges lifted into a shallow V so it has a spine
+	# instead of being a flat card. It arcs up out of the crown and then droops, which is the
+	# silhouette that reads "palm" from any distance.
+	var dir: Vector3 = Vector3(cos(az), 0.0, sin(az))
+	var perp: Vector3 = Vector3( - sin(az), 0.0, cos(az))
+	var segs: int = 5
+	var rib: Array = []
+	var left: Array = []
+	var right: Array = []
+	for i in range(segs + 1):
+		var t: float = float(i) / float(segs)
+		var yy: float = 0.18 * length * sin(PI * t) - 0.26 * length * t * t
+		var w: float = width * sin(PI * clampf(0.12 + 0.88 * t, 0.0, 1.0))
+		var c: Vector3 = base + dir * (length * t) + Vector3(0.0, yy, 0.0)
+		rib.append(c - Vector3(0.0, 0.006, 0.0))
+		left.append(c + perp * (w * 0.5) + Vector3(0.0, w * 0.30, 0.0))
+		right.append(c - perp * (w * 0.5) + Vector3(0.0, w * 0.30, 0.0))
+	var nrm: Vector3 = (Vector3(0.0, 1.0, 0.0) - dir * 0.30).normalized()
+	for i in range(segs):
+		var cc: Color = col_a.lerp(col_b, float(i) / float(segs))
+		_palm_tri(vs, ns, cs, rib[i], left[i], left[i + 1], nrm, cc)
+		_palm_tri(vs, ns, cs, rib[i], left[i + 1], rib[i + 1], nrm, cc)
+		_palm_tri(vs, ns, cs, rib[i], right[i + 1], right[i], nrm, cc)
+		_palm_tri(vs, ns, cs, rib[i], rib[i + 1], right[i + 1], nrm, cc)
+
+
+func _make_palm_mesh() -> ArrayMesh :
+	# 290 triangles: 72 trunk (a 6-sided taper in five rings, flared at the root, leaning as it rises,
+	# plus its top cap), 200 fronds (ten of them, 20 triangles each), 24 coconuts. Real geometry, not
+	# a billboard - a palm has to read as a palm from 8 m, and the kit's 18-triangle cross-plane never
+	# will.
+	var vs: Array = []
+	var ns: Array = []
+	var cs: Array = []
+	var bark_d: = Color("#5f5140")
+	var bark_l: = Color("#72634a")
+	var leaf_u: = Color("#2f6b2c")
+	var leaf_ut: = Color("#6f9c33")
+	var leaf_l2: = Color("#24512a")
+	var nut_c: = Color("#4a3a22")
+	var sides: int = 6
+	var rings: int = 5
+	var trunk_h: float = 0.68
+	var r0: float = 0.036
+	var r1: float = 0.018
+	var lean: float = 0.045
+	for i in range(rings):
+		var t0: float = float(i) / float(rings)
+		var t1: float = float(i + 1) / float(rings)
+		var c0: Color = bark_d if i % 2 == 0 else bark_l
+		var rr0: float = lerpf(r0, r1, t0)
+		var rr1: float = lerpf(r0, r1, t1)
+		if i == 0:
+			rr0 = r0 * 1.30
+		for sd in range(sides):
+			var a0: float = TAU * float(sd) / float(sides)
+			var a1: float = TAU * float(sd + 1) / float(sides)
+			var x0: float = lean * t0 * t0
+			var x1: float = lean * t1 * t1
+			var y0: float = trunk_h * t0
+			var y1: float = trunk_h * t1
+			var p00: Vector3 = Vector3(cos(a0) * rr0 + x0, y0, sin(a0) * rr0)
+			var p01: Vector3 = Vector3(cos(a1) * rr0 + x0, y0, sin(a1) * rr0)
+			var p10: Vector3 = Vector3(cos(a0) * rr1 + x1, y1, sin(a0) * rr1)
+			var p11: Vector3 = Vector3(cos(a1) * rr1 + x1, y1, sin(a1) * rr1)
+			var n0: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.18, sin((a0 + a1) * 0.5)).normalized()
+			_palm_tri(vs, ns, cs, p00, p10, p11, n0, c0)
+			_palm_tri(vs, ns, cs, p00, p11, p01, n0, c0)
+	# trunk top cap, so the crown does not look down a hollow tube
+	for sd in range(sides):
+		var b0: float = TAU * float(sd) / float(sides)
+		var b1: float = TAU * float(sd + 1) / float(sides)
+		_palm_tri(vs, ns, cs, Vector3(lean, trunk_h, 0.0),
+			Vector3(cos(b0) * r1 + lean, trunk_h, sin(b0) * r1),
+			Vector3(cos(b1) * r1 + lean, trunk_h, sin(b1) * r1), Vector3.UP, bark_l)
+	var crown: Vector3 = Vector3(lean, trunk_h, 0.0)
+	for f in range(6):
+		_palm_frond(vs, ns, cs, crown, TAU * float(f) / 6.0 + 0.21, 0.42, 0.086, leaf_u, leaf_ut)
+	for f in range(4):
+		_palm_frond(vs, ns, cs, crown - Vector3(0.0, 0.012, 0.0), TAU * float(f) / 4.0 + 0.90, 0.31, 0.072, leaf_l2, leaf_u)
+	for k in range(3):
+		var ka: float = TAU * float(k) / 3.0 + 0.4
+		_palm_octa(vs, ns, cs, crown + Vector3(cos(ka) * 0.030, -0.030, sin(ka) * 0.030), 0.022, nut_c)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(vs)
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(ns)
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray(cs)
+	var mesh: = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	print("PALMMESH tris=", vs.size() / 3, " aabb=", mesh.get_aabb())
+	return mesh
 
 
 func _city_junction_boards() -> void :
