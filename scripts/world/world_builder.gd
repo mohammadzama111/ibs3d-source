@@ -855,6 +855,11 @@ func _make_materials() -> void :
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	if OS.get_environment("IBS_FOOTMAG") == "1":
+		var _fm: = _mat(Color(1, 0, 1), 0.0, 1.0)
+		_fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat_footpath = _fm
 	# The footpath is the largest surface under the camera and it was one flat grey: at 12 m a plain
 	# colour reads as paper. A grain tile at ~0.55 m scale gives it tooth without a single extra
 	# triangle or draw call.
@@ -873,8 +878,12 @@ func _make_materials() -> void :
 	#     and interpolated, so it costs 4k noise calls instead of 260k on a 3 GB phone
 	# The base is a warm concrete, a step away from the wall grey, so the footpath never merges into
 	# the shopfront behind it.
-	var PT: int = 32            # px per paver
-	var PN: int = 512 / PT      # 16 pavers across the tile
+	# 60 cm pavers, one attempt as the parent asked: 8 pavers of 64 px across the 512 tile, so the
+	# tile spans 4.8 m and the joint is 4 px = 3.7 cm (real scale). The macro field lives in the same
+	# tile, so its features are now 1.2-2.4 m wide - wide enough to read at 5 m, where the grid
+	# alone washes out.
+	var PT: int = 64            # px per paver
+	var PN: int = 512 / PT      # 8 pavers across the tile
 	var MW: int = 64            # macro field resolution
 	var pn: = FastNoiseLite.new()
 	pn.seed = 3301
@@ -953,7 +962,7 @@ func _make_materials() -> void :
 	mat_footpath.albedo_texture = ImageTexture.create_from_image(pimg)
 	mat_footpath.uv1_triplanar = true
 	mat_footpath.uv1_world_triplanar = true
-	mat_footpath.uv1_scale = Vector3(0.15, 0.15, 0.15)
+	mat_footpath.uv1_scale = Vector3(0.2083, 0.2083, 0.2083)
 	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
 	# grey. Anisotropic filtering keeps it: the grain stays crisp without the repeat showing.
@@ -962,9 +971,9 @@ func _make_materials() -> void :
 	# carries uv (0,0) and the paving texture collapses to a single texel - a flat slab. Triplanar
 	# projects the texture from world position, so the paving shows without a UV array at all.
 	mat_footpath.uv1_triplanar = true
-	# 6.7 m of footpath per tile = 16 pavers of 42 cm. This is the assignment that wins: the
+	# 4.8 m of footpath per tile = 8 pavers of 60 cm. This is the assignment that wins: the
 	# earlier one in the paver block is overwritten here (the same bug that hid the tile entirely).
-	mat_footpath.uv1_scale = Vector3(0.15, 0.15, 0.15)
+	mat_footpath.uv1_scale = Vector3(0.2083, 0.2083, 0.2083)
 	# the paving slab has side faces as well as a top, so it draws from either side
 	mat_footpath.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# concrete is laid in slabs, and the joint between two slabs is the thing that gives a footpath
