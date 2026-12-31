@@ -549,7 +549,57 @@ func _spawn_systems() -> void :
 		_pending_mission = ""
 
 
+# SHADOWS ON A 3 GB PHONE. The sun shadow is the thing that grounds the whole scene, but an entry-level
+# GPU may not carry it. So it is not a setting the owner has to understand: "auto" (the default) runs
+# the first seconds of real play, and if the phone cannot hold 25 fps with shadows on, they are turned
+# off and the cheaper configuration is used. A settings switch (Shadows: Auto / On / Off) overrides it.
+var _sh_t: float = 0.0
+var _sh_frames: int = 0
+var _sh_done: bool = false
+
+
+func _apply_shadow_config(kind: String) -> void :
+	if sun == null:
+		return
+	match kind:
+		"off":
+			sun.shadow_enabled = false
+		"fallback":
+			sun.shadow_enabled = true
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			sun.directional_shadow_max_distance = 45.0
+			sun.shadow_blur = 1.0
+		_:
+			sun.shadow_enabled = true
+
+
+func _shadow_autotune(delta: float) -> void :
+	if _sh_done or sun == null:
+		return
+	var mode: String = str(GameState.get_setting("shadows"))
+	if mode == "off" or mode == "on":
+		_apply_shadow_config(mode)
+		_sh_done = true
+		return
+	# auto: skip the loading second, then average five seconds of real play
+	_sh_t += delta
+	if _sh_t < 1.5:
+		return
+	_sh_frames += 1
+	if _sh_t < 6.5:
+		return
+	var fps: float = float(_sh_frames) / maxf(_sh_t - 1.5, 0.001)
+	_sh_done = true
+	if fps < 25.0:
+		_apply_shadow_config("off")
+		print("SHADOWS auto: %.1f fps -> OFF" % fps)
+	else:
+		_apply_shadow_config("on")
+		print("SHADOWS auto: %.1f fps -> ON" % fps)
+
+
 func _process(delta: float) -> void :
+	_shadow_autotune(delta)
 	_update_fx(delta)
 	if bike == null:
 		return

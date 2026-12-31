@@ -61,6 +61,20 @@ func _ready() -> void :
 		changed.emit())
 	add_child(cam)
 
+	# Shadows: Auto keeps the owner out of it - the game measures its own first seconds and turns them
+	# off if this phone cannot hold the frame rate.
+	var sh: = OptionButton.new()
+	sh.add_item("Shadows: Auto", 0)
+	sh.add_item("Shadows: On", 1)
+	sh.add_item("Shadows: Off", 2)
+	var shmode: String = str(GameState.get_setting("shadows"))
+	sh.selected = 2 if shmode == "off" else (1 if shmode == "on" else 0)
+	sh.item_selected.connect( func(idx: int):
+		GameState.set_setting("shadows", "auto" if idx == 0 else ("on" if idx == 1 else "off"))
+		GameState.save_all()
+		changed.emit())
+	add_child(sh)
+
 	var fx: = CheckButton.new()
 	fx.text = "Effects"
 	fx.button_pressed = bool(GameState.get_setting("effects"))

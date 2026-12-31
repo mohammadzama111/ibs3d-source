@@ -42,6 +42,9 @@ const DEFAULT_SETTINGS: = {
 	"steer_mode": 0, 
 	"show_fps": false, 
 	"effects": true, 
+	# Shadows: "auto" measures the first seconds of play and turns them off if the phone cannot
+	# hold 25 fps with them on. Entry-level 3 GB phones sit right at that line.
+	"shadows": "auto", 
 }
 
 var profile: Dictionary = {}
