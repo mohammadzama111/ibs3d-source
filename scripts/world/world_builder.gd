@@ -4328,6 +4328,23 @@ uniform float streak_str = 0.25;
 // the top under the parapet is bleached while the middle keeps its colour. The plaster tile is
 // sampled a second time at a fifth of the size, so the variation is metres wide and cannot shimmer.
 uniform float patch = 0.38;
+// Value noise, no texture: on a 3 GB phone an ALU blotch is cheaper than one more sampler, and this
+// pass is about scale, not detail. At 15 m the plaster tile mips to its own mean, so a wall becomes
+// one flat tone and reads as a painted box however good the tile is. Large blotches are what the eye
+// reads as a wall that has stood outside.
+float h21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+uniform float blotch = 0.22;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -4356,6 +4373,12 @@ void fragment() {
 	base = mix(base, big, patch);
 	// sun-bleached top, dirtier middle: the wall above a parapet sees no run-off
 	base *= 1.0 + 0.10 * smoothstep(6.0, 18.0, wpos.y);
+	// Two octaves: ~13 m and ~3.7 m. World-space and deliberately low frequency - this is the tone a
+	// whole face carries, not grain.
+	float wxz = wpos.x + wpos.z;
+	float n = vnoise(vec2(wxz * 0.075, wpos.y * 0.055)) * 0.62
+		+ vnoise(vec2(wxz * 0.27, wpos.y * 0.19)) * 0.38;
+	base *= mix(1.0 - blotch, 1.0 + blotch * 0.55, n);
 	ALBEDO = base;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.35;
