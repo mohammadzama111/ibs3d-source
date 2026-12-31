@@ -854,39 +854,99 @@ func _make_materials() -> void :
 	_apply_grain(mat_footpath, 1.8)
 	mat_footpath.albedo_texture = _worn_texture()
 	mat_footpath.set("texture_repeat", 2)  # mirrored: a tiled texture never shows a seam
-	# CONCRETE PAVERS. The footpath and the block paving were one flat grey with a colour speckle, so
-	# at eye height the ground read as a painted field with black smears on it - the owner called it
-	# exactly that. Real paving is a grid: each paver is its own tone, the joints are darker, and the
-	# odd one is stained. One 256 px tile, world-space so a paver is 30 cm whatever the mesh is.
-	var pimg: = Image.create(256, 256, false, Image.FORMAT_RGB8)
-	var prng: = RandomNumberGenerator.new()
-	prng.seed = 99117
-	for py in range(256):
-		for px in range(256):
-			# 8 x 8 pavers in the tile; a running bond, so alternate rows are offset by half
-			var row: int = py / 32
-			var offx: int = 16 if row % 2 == 1 else 0
-			var cx: int = (px + offx) / 32
-			var jx: int = (px + offx) % 32
-			var jy: int = py % 32
-			var tone: float = 0.90 + 0.10 * prng.randf() if false else 0.90 + 0.10 * float((row * 7 + cx * 13) % 11) / 10.0
-			var c: Color = Color("#9d9a93") * tone
-			# joint: 2 px dark, and a soft shadow line under it
-			if jx < 3 or jy < 3:
-				c = c.darkened(0.58)
-			elif jx < 5 or jy < 5:
-				c = c.darkened(0.22)
-			# one in five pavers is stained or patched
-			if (row * 5 + cx * 3) % 17 == 0:
-				c = c.darkened(0.12)
-			# fine grain
-			c = c.darkened(0.03 * float((px * 7 + py * 11) % 5) / 4.0)
-			pimg.set_pixel(px, py, c)
+	# CONCRETE PAVERS, at two scales. The first attempt was a 256 px tile (3.3 m) of 8 pavers whose
+	# tones came from an arithmetic lattice, (row*7 + cx*13) % 11. At 9 m a 42 cm paver is only a few
+	# pixels wide, so the mipmap averaged that lattice straight back to ONE flat grey: the 100% crop
+	# showed a perfect grid and the whole frame measured 4.65 mean. The fix is not a stronger grid,
+	# it is a coarser tile that also carries a METRES-WIDE field, because only that survives
+	# minification. One 512 px tile spans 6.7 m = 16 pavers of 42 cm, and it holds:
+	#   - per-paver tone from a hash (neighbours never fall into a pattern), a few from another batch
+	#   - joints 4 px dark + 2 px soft, so they still show a metre-wide after mipmapping
+	#   - a low-frequency field of damp and polished stretches, plus four stains, laid down at 64 px
+	#     and interpolated, so it costs 4k noise calls instead of 260k on a 3 GB phone
+	# The base is a warm concrete, a step away from the wall grey, so the footpath never merges into
+	# the shopfront behind it.
+	var PT: int = 32            # px per paver
+	var PN: int = 512 / PT      # 16 pavers across the tile
+	var MW: int = 64            # macro field resolution
+	var pn: = FastNoiseLite.new()
+	pn.seed = 3301
+	pn.frequency = 0.022
+	var pn2: = FastNoiseLite.new()
+	pn2.seed = 8823
+	pn2.frequency = 0.070
+	var mfield: = PackedFloat32Array()
+	mfield.resize(MW * MW)
+	# four stains: spilled tea, an oil drip, a damp patch, a repaired square. x, y, radius (tile 0-1)
+	var stains: Array = [[0.17, 0.29, 0.11, 0.26], [0.63, 0.71, 0.15, 0.20], [0.86, 0.13, 0.08, 0.30], [0.40, 0.56, 0.06, 0.34]]
+	for my in range(MW):
+		for mx in range(MW):
+			var mxw: float = float(mx) * (512.0 / float(MW))
+			var myw: float = float(my) * (512.0 / float(MW))
+			var m: float = _tile_noise(pn, mxw, myw)
+			var m2: float = _tile_noise(pn2, mxw, myw)
+			# 0.86..1.12 of the base tone, and the low end is pulled down harder: a damp stretch is
+			# darker than a dry one by more than the field's own swing
+			var mul: float = 0.86 + 0.34 * m - 0.20 * pow(maxf(0.0, 0.5 - m) * 2.0, 1.5)
+			mul *= 0.97 + 0.06 * m2
+			var uu: float = float(mx) / float(MW)
+			var vv: float = float(my) / float(MW)
+			for s in stains:
+				var dx: float = absf(uu - float(s[0]))
+				var dy: float = absf(vv - float(s[1]))
+				dx = minf(dx, 1.0 - dx)
+				dy = minf(dy, 1.0 - dy)
+				var d: float = sqrt(dx * dx + dy * dy) / float(s[2])
+				if d < 1.0:
+					mul -= float(s[3]) * (1.0 - d * d) * (1.0 - d * d)
+			mfield[my * MW + mx] = clampf(mul, 0.54, 1.26)
+	var pimg: = Image.create(512, 512, false, Image.FORMAT_RGB8)
+	for py in range(512):
+		var v: float = float(py) * float(MW) / 512.0
+		var y0: int = int(v) % MW
+		var y1: int = (y0 + 1) % MW
+		var ty: float = v - floorf(v)
+		for px in range(512):
+			# 16 pavers across, running bond: alternate rows shift by half a paver
+			var row: int = py / PT
+			var offx: int = PT / 2 if row % 2 == 1 else 0
+			var cx: int = ((px + offx) / PT) % PN
+			var jx: int = (px + offx) % PT
+			var jy: int = py % PT
+			# per-paver tone: a hash, so no two neighbours repeat in a readable pattern
+			var h: float = _hash01(row * 131 + cx * 977 + 17, 5519)
+			var tone: float = 0.82 + 0.28 * h
+			# one paver in ten is from another batch: clearly darker or lighter than its neighbours
+			var h2: float = _hash01(row * 61 + cx * 29 + 5, 7717)
+			if h2 < 0.12:
+				tone *= 0.72
+			elif h2 > 0.92:
+				tone = minf(1.26, tone * 1.18)
+			var c: Color = Color("#8b8072") * tone
+			# joint: 4 px of shadow and 2 px of soft edge, at a 0.40 darkening so the grid is still
+			# there after the mipmap has eaten three quarters of it
+			if jx < 4 or jy < 4:
+				c = c.darkened(0.34)
+			elif jx < 6 or jy < 6:
+				c = c.darkened(0.18)
+			# the macro field, bilinear from 64 px so there is no stair-stepping in the tile
+			var u2: float = float(px) * float(MW) / 512.0
+			var x0: int = int(u2) % MW
+			var x1: int = (x0 + 1) % MW
+			var tx: float = u2 - floorf(u2)
+			var m00: float = mfield[y0 * MW + x0]
+			var m10: float = mfield[y0 * MW + x1]
+			var m01: float = mfield[y1 * MW + x0]
+			var m11: float = mfield[y1 * MW + x1]
+			var mul: float = lerpf(lerpf(m00, m10, tx), lerpf(m01, m11, tx), ty)
+			# fine grain, so the paver face is concrete and not a plastic tile
+			mul *= 0.97 + 0.06 * float((px * 7 + py * 11) % 5) / 4.0
+			pimg.set_pixel(px, py, Color(c.r * mul, c.g * mul, c.b * mul))
 	pimg.generate_mipmaps()
 	mat_footpath.albedo_texture = ImageTexture.create_from_image(pimg)
 	mat_footpath.uv1_triplanar = true
 	mat_footpath.uv1_world_triplanar = true
-	mat_footpath.uv1_scale = Vector3(0.62, 0.62, 0.62)
+	mat_footpath.uv1_scale = Vector3(0.15, 0.15, 0.15)
 	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
 	# grey. Anisotropic filtering keeps it: the grain stays crisp without the repeat showing.
@@ -895,7 +955,9 @@ func _make_materials() -> void :
 	# carries uv (0,0) and the paving texture collapses to a single texel - a flat slab. Triplanar
 	# projects the texture from world position, so the paving shows without a UV array at all.
 	mat_footpath.uv1_triplanar = true
-	mat_footpath.uv1_scale = Vector3(0.30, 0.30, 0.30)
+	# 6.7 m of footpath per tile = 16 pavers of 42 cm. This is the assignment that wins: the
+	# earlier one in the paver block is overwritten here (the same bug that hid the tile entirely).
+	mat_footpath.uv1_scale = Vector3(0.15, 0.15, 0.15)
 	# the paving slab has side faces as well as a top, so it draws from either side
 	mat_footpath.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# concrete is laid in slabs, and the joint between two slabs is the thing that gives a footpath
@@ -935,7 +997,12 @@ func _make_materials() -> void :
 	# MEASURED: the white edge line clipped at L 255 in 345 px (it runs high in the frame on the climb,
 	# which is why a "lower half of the frame" mask missed it). #9d9a8e still reached 255 under sun
 	# 1.60 + fill 0.70, so the paint goes darker again: road paint is a light grey, not a light source.
-	mat_marking = _mat(Color("#82806f"), 0.0, 0.75)
+	# MEASURED AGAIN 31 Dec: the asphalt now renders at L 85-90 in the street frame and the paint at
+	# #82806f rendered at L 90 - the "white line" was drawn and was the SAME TONE as the road, so it
+	# did not exist on screen (the earlier clip to 255 was measured under a brighter sun than the one
+	# the frame runs now). Road paint is a worn off-white: light enough to read as a line against
+	# L 90 asphalt, still under clipping.
+	mat_marking = _mat(Color("#cfcabb"), 0.0, 0.75)
 	mat_drain = _mat(Color("#4a463f"), 0.0, 1.0)
 	mat_marking.emission_enabled = true
 	mat_marking.emission = Color("#c4c4b8")
@@ -3480,6 +3547,11 @@ func _build_roads() -> void :
 			var kind_m: = String(road["kind"])
 			if kind_m == "highway" or kind_m == "ring":
 				_markings(mark_st, samples, float(road["width"]) * 0.5)
+			elif kind_m == "city":
+				# A city street needs its white line along the kerb. Without it the 14 m carriageway and
+				# the 7 m footpath are one grey field: the eye has no edge to read, which is most of why
+				# the street looked like a wide painted slab. Same 0.15 m strip, 30-45 cm inside the kerb.
+				_edge_lines(mark_st, samples, float(road["width"]) * 0.5)
 			elif kind_m == "mountain":
 				# A hill road with no line at all reads as a footpath, whatever its width. The ghat
 				# gets edge lines on both sides and no centre dashes: on a 10 m two-lane climb the
