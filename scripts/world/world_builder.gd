@@ -6949,6 +6949,16 @@ func _shopfront(shop_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot:
 	# Real plinths are the dirtiest part of a shopfront. Dark grime, and a contact line under it.
 	_box_vc(shop_st, pos + Vector3(0, 0.18, zf), Vector3(w + 0.3, 0.34, 0.26), Basis(), Color("#6e6a60"))
 	_box_vc(shop_st, pos + Vector3(0, 0.035, zf), Vector3(w + 0.34, 0.07, 0.30), Basis(), Color("#2b2823"))
+	# BAKED GROUND AO. Nothing in this renderer grounds a wall: the sun shadow does not draw here, and
+	# a blob under the footprint is hidden behind the shopfront. So the darkening is painted where the
+	# eye looks - the paving strip in front of the shop. Four vertices, one quad, two colours: dirt
+	# right at the wall fading into the pavement 1.35 m out. No extra draw call (same mesh), 2 tris.
+	_quad_vcn4(shop_st,
+		pos + Vector3(- w * 0.5 - 0.15, 0.30, zf + side * 0.02),
+		pos + Vector3(w * 0.5 + 0.15, 0.30, zf + side * 0.02),
+		pos + Vector3(w * 0.5 + 0.15, 0.30, zf + side * 1.35),
+		pos + Vector3(- w * 0.5 - 0.15, 0.30, zf + side * 1.35),
+		Color("#3b3730"), Color("#3b3730"), Color("#a09b90"), Color("#a09b90"), Vector3.UP)
 	var kind: int = _shop_kind(idx)
 	if kind == 0:
 		# open counter shop: a dark interior, a counter across the front and goods behind it.
