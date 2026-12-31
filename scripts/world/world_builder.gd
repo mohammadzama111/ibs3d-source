@@ -4878,13 +4878,18 @@ func _city_maidan() -> void :
 	var verge_segments: int = 0
 	var _maidan_first: Vector3 = Vector3.ZERO
 	var _maidan_first_tree: Vector3 = Vector3.ZERO
+	# THE VERGE IS CONTINUOUS NOW. It used to emit one 11 m tile and then reset its distance counter,
+	# so every road got tile, 11 m gap, tile, 11 m gap - which is exactly what the parent saw as
+	# "alag-alag hare square tiles" with paving showing between them. Each pair of sampled points now
+	# gets its own quad, so the strip runs without a break; only a stretch that would cut through a
+	# building is left out.
+	var segs: Array = []
 	for road in WorldLayout.roads():
 		if String(road["kind"]) != "city":
 			continue
 		var pts: = _sample_polyline(road["points"], 6.0)
 		var hw: float = float(road["width"]) * 0.5
 		for side: float in [ - 1.0, 1.0]:
-			var d: float = pr.randf_range(0.0, 14.0)
 			for i in range(pts.size() - 1):
 				var p0: Vector3 = pts[i]
 				var p1: Vector3 = pts[i + 1]
@@ -4892,59 +4897,64 @@ func _city_maidan() -> void :
 				dir.y = 0.0
 				if dir.length() < 0.001:
 					continue
-				d += Vector2(p1.x - p0.x, p1.z - p0.z).length()
-				if d < 22.0:
-					continue
-				d = 0.0
+				var seg_len: float = dir.length()
 				dir = dir.normalized()
 				var left: = Vector3( - dir.z, 0.0, dir.x)
-				# outside the 7 m kerb and the footpath, on the maidan itself
-				# 15.4 m from the centre line, NOT 11.6: the 7 m pavement ring round every block runs
-				# from the kerb outward and sits 16 cm up, so a verge at 11.6 m was buried under it
-				# (magenta probe: 99 px on screen). Outside the ring is the maidan.
-				var c: Vector3 = p0 + left * side * (hw + 7.6)
+				var o0: Vector3 = p0 + left * side * (hw + 7.6)
+				var o1: Vector3 = p1 + left * side * (hw + 7.6)
+				var mid: Vector3 = (o0 + o1) * 0.5
 				# never inside a building: the block face is only a few metres further on
 				var blocked: bool = false
 				for bx in _bld_boxes:
 					var bp: Vector3 = bx[0] if bx is Array else Vector3.ZERO
-					if Vector2(bp.x - c.x, bp.z - c.z).length() < 15.0:
+					var bf: float = float(bx[1]) if (bx is Array and bx.size() > 1) else 20.0
+					# A wide clearance test (0.72 of the footprint) punched a hole in the verge every time a
+					# block came near the road, which is what left the strip in separate rectangles. The
+					# strip may pass under a wall - the wall hides it - so the test only rejects a verge
+					# that would land right on a building's centre.
+					if Vector2(bp.x - mid.x, bp.z - mid.z).length() < 2.5:
 						blocked = true
 						break
 				if blocked:
 					continue
 				var w: float = 3.6
-				var l: float = 11.0
-				var a0: Vector3 = c - dir * (l * 0.5) - left * side * (w * 0.5)
-				var a1: Vector3 = c + dir * (l * 0.5) - left * side * (w * 0.5)
-				var a2: Vector3 = c + dir * (l * 0.5) + left * side * (w * 0.5)
-				var a3: Vector3 = c - dir * (l * 0.5) + left * side * (w * 0.5)
+				var a0: Vector3 = o0 - left * side * (w * 0.5)
+				var a1: Vector3 = o1 - left * side * (w * 0.5)
+				var a2: Vector3 = o1 + left * side * (w * 0.5)
+				var a3: Vector3 = o0 + left * side * (w * 0.5)
 				var y: float = 0.06
-				# every verge gets its own green so the strip is not one flat painted band
-				var g: float = 0.84 + 0.20 * pr.randf()
+				# barely any per-quad variation: a green that changes every 6 m is the patchwork the
+				# parent objected to, so the tone now drifts slowly along the road instead of per tile
+				var g: float = 0.94 + 0.05 * sin(float(verge_segments) * 0.11)
 				var col: = Color(0.74 * g, 0.90 * g, 0.60 * g)
 				for v in _wind3(a0, a1, a2) + _wind3(a0, a2, a3):
 					st.set_color(col)
 					st.add_vertex(v + Vector3(0, y, 0))
 				if verge_segments == 0:
-					_maidan_first = c
+					_maidan_first = mid
 				verge_segments += 1
-				# TREES ARE OFF until the placement bug is fixed: 620 palms were placed through
-				# _place_model_uniform AND through _place_model and neither added a single drawn
-				# triangle (primitives identical to the run without them), so they are not reaching
-				# the frame. Shipping dead placement code would be a lie; the verges below are real.
-				# A CAP WAS THE BUG: the roads are walked in order and the cap was reached inside the
-				# first two, so every tree landed on the far side of the city and the road in front of
-				# the camera got none (primitives never changed). Spacing, not a cap: one tree in three
-				# segments, spread over every road.
-				# The palms are PLACED in _build_scatter(), not here: every placement call made from this
-				# phase produced no drawn triangle (288-620 calls, primitives unchanged), while the same
-				# call from the scatter phase works. So this phase only records where a tree goes.
-				if pr.randf() < 0.34:
-					var tp: Vector3 = c + dir * pr.randf_range( - 3.0, 3.0) + left * side * pr.randf_range( - 0.5, 0.5)
+				segs.append([mid, seg_len])
+	# PALM SPACING. Palms used to be placed by a dice roll on every 22 m tile, so two stood shoulder to
+	# shoulder in one stretch and the next 60 m had none - the parent saw the row break. The verge is
+	# measured first, then 288 palms are placed at equal intervals along its whole length, which is the
+	# only way the spacing can be even without a cap that starves half the roads.
+	if segs.size() > 0:
+		var total_len: float = 0.0
+		for sg in segs:
+			total_len += float(sg[1])
+		var want: int = 288
+		if total_len > 1.0:
+			var step: float = total_len / float(want)
+			var acc: float = step * 0.5
+			for sg in segs:
+				acc -= float(sg[1])
+				while acc <= 0.0 and trees < max_trees and trees < want:
+					var tp: Vector3 = sg[0]
 					if trees == 0:
 						_maidan_first_tree = tp
-					_maidan_tree_pts.append([tp, pr.randf_range(0, 360), pr.randf_range(4.5, 8.5)])
+					_maidan_tree_pts.append([tp, float((trees * 47) % 360), 4.5 + 3.9 * float((trees * 29) % 100) / 99.0])
 					trees += 1
+					acc += step
 	if verge_segments > 0:
 		st.generate_normals()
 		var _vmat: Material = mat_ground_blend
