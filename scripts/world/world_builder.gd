@@ -1264,8 +1264,30 @@ func _win_reveal(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float,
 		_reveal_mat.emission = Color("#ffb877")
 		_reveal_mat.emission_energy_multiplier = 0.95
 		_reveal_mat.emission_enabled = false
+		# A window that is one flat dark tone is a sticker on the wall no matter how dark it is. The
+		# opening gets a gradient: the lintel above it throws the top of the reveal into shade, the
+		# light from the room lifts the bottom, and the sides are darker than the middle. One 8x64
+		# texture on the existing box, so no new geometry and no new draw call.
+		var wimg: = Image.create(8, 64, false, Image.FORMAT_RGB8)
+		for wy in range(64):
+			var vt: float = float(wy) / 63.0
+			var shade: float = lerpf(0.18, 1.0, pow(vt, 0.65))
+			for wx in range(8):
+				var hx: float = absf(float(wx) / 7.0 - 0.5) * 2.0
+				var edge: float = 1.0 - 0.34 * pow(hx, 2.0)
+				var v: float = clampf(shade * edge, 0.0, 1.0)
+				wimg.set_pixel(wx, wy, Color(v, v, v))
+		wimg.generate_mipmaps()
+		_reveal_mat.albedo_texture = ImageTexture.create_from_image(wimg)
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
-	var base: Vector3 = centre + b * (u * off + n * (half + 0.065) + Vector3(0.0, y, 0.0))
+	# The plate used to stand 6.5 cm PROUD of the wall, which is exactly why a window read as a sticker:
+	# it was in front of the wall, not in it. It now sits at the wall face, so the sill, chhajja and
+	# jambs stand proud AROUND it and the opening reads as a hole instead of a patch.
+	var woff: float = 0.006
+	var _wi: String = OS.get_environment("IBS_WININ")
+	if _wi != "":
+		woff = float(_wi)
+	var base: Vector3 = centre + b * (u * off + n * (half + woff) + Vector3(0.0, y, 0.0))
 	var xf: = Transform3D(bb * Basis.from_scale(Vector3(win_w + 0.12, win_h + 0.12, 0.02)), base)
 	_batcher.add(_reveal_box, _reveal_mat, xf, true)
 
