@@ -848,6 +848,12 @@ func _make_materials() -> void :
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	# The footpath is the largest surface under the camera and it was one flat grey: at 12 m a plain
+	# colour reads as paper. A grain tile at ~0.55 m scale gives it tooth without a single extra
+	# triangle or draw call.
+	_apply_grain(mat_footpath, 1.8)
+	mat_footpath.albedo_texture = _worn_texture()
+	mat_footpath.set("texture_repeat", 2)  # mirrored: a tiled texture never shows a seam
 	# CONCRETE PAVERS. The footpath and the block paving were one flat grey with a colour speckle, so
 	# at eye height the ground read as a painted field with black smears on it - the owner called it
 	# exactly that. Real paving is a grid: each paver is its own tone, the joints are darker, and the
@@ -866,10 +872,10 @@ func _make_materials() -> void :
 			var tone: float = 0.90 + 0.10 * prng.randf() if false else 0.90 + 0.10 * float((row * 7 + cx * 13) % 11) / 10.0
 			var c: Color = Color("#9d9a93") * tone
 			# joint: 2 px dark, and a soft shadow line under it
-			if jx < 2 or jy < 2:
-				c = c.darkened(0.42)
-			elif jx < 4 or jy < 4:
-				c = c.darkened(0.16)
+			if jx < 3 or jy < 3:
+				c = c.darkened(0.58)
+			elif jx < 5 or jy < 5:
+				c = c.darkened(0.22)
 			# one in five pavers is stained or patched
 			if (row * 5 + cx * 3) % 17 == 0:
 				c = c.darkened(0.12)
@@ -880,14 +886,8 @@ func _make_materials() -> void :
 	mat_footpath.albedo_texture = ImageTexture.create_from_image(pimg)
 	mat_footpath.uv1_triplanar = true
 	mat_footpath.uv1_world_triplanar = true
-	mat_footpath.uv1_scale = Vector3(0.42, 0.42, 0.42)
+	mat_footpath.uv1_scale = Vector3(0.62, 0.62, 0.62)
 	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	# The footpath is the largest surface under the camera and it was one flat grey: at 12 m a plain
-	# colour reads as paper. A grain tile at ~0.55 m scale gives it tooth without a single extra
-	# triangle or draw call.
-	_apply_grain(mat_footpath, 1.8)
-	mat_footpath.albedo_texture = _worn_texture()
-	mat_footpath.set("texture_repeat", 2)  # mirrored: a tiled texture never shows a seam
 	# a footpath is seen at a grazing angle, where plain mip mapping collapses the grain into flat
 	# grey. Anisotropic filtering keeps it: the grain stays crisp without the repeat showing.
 	mat_footpath.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
