@@ -7979,6 +7979,13 @@ func _shop_goods(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: i
 			var base: Vector3 = Vector3(sx + float(i) * 0.46, 0.0, near)
 			var col2: Color = jute.darkened(float(i) * 0.10)
 			_cyl_vc(st, base + b2 * Vector3(0, 0.30, 0), 0.26, 0.46, 10, b2, col2)
+			# FOLDS. A ten-sided drum with one flat colour reads as a cylinder no matter how good its
+			# silhouette is. A jute sack is cloth: it creases where it stands, and those creases are
+			# what the eye uses. Five thin folds round the belly, at a slightly different height each.
+			for wi in range(5):
+				var wa: float = TAU * float(wi) / 5.0 + 0.37
+				var wfold: Vector3 = b2 * Vector3(cos(wa) * 0.243, 0.30 + 0.03 * float(wi % 3), sin(wa) * 0.243)
+				_box_vc(st, base + wfold, Vector3(0.055, 0.40, 0.055), b2, col2.darkened(0.15))
 			_cyl_vc(st, base + b2 * Vector3(0, 0.56, 0), 0.15, 0.20, 8, b2, col2.lightened(0.06))
 			_cyl_vc(st, base + b2 * Vector3(0, 0.66, 0), 0.10, 0.10, 8, b2, Color("#5f4a2c"))
 			_box_vc(st, base + b2 * Vector3(0, 0.70, 0), Vector3(0.24, 0.05, 0.24), b2, col2.darkened(0.1))
@@ -8413,8 +8420,12 @@ func _parked_bikes(st: SurfaceTool, pos: Vector3, foot: float, side: float) -> i
 		_box_vc(st, base + b * Vector3(0, 1.02, - 0.26), Vector3(0.3, 0.12, 0.62), b, Color("#141619"))
 		_box_vc(st, base + b * Vector3(0, 0.94, - 0.56), Vector3(0.26, 0.1, 0.16), b, c)
 		# mudguards hugging both wheels
-		_box_vc(st, base + b * Vector3(0, 0.62, 0.62), Vector3(0.22, 0.08, 0.42), b, c)
-		_box_vc(st, base + b * Vector3(0, 0.62, - 0.6), Vector3(0.22, 0.08, 0.44), b, c)
+		# mudguards in dark plastic, not in the body colour: in the body colour the tank, the
+		# mudguards and the tail merged into one coloured lump at 10 m
+		_box_vc(st, base + b * Vector3(0, 0.62, 0.62), Vector3(0.22, 0.08, 0.42), b, Color("#2a2d30"))
+		_box_vc(st, base + b * Vector3(0, 0.62, - 0.6), Vector3(0.22, 0.08, 0.44), b, Color("#2a2d30"))
+		# number plate: the one bright rectangle on a parked two-wheeler, and what makes the tail read
+		_box_vc(st, base + b * Vector3(0, 0.52, - 0.68), Vector3(0.20, 0.13, 0.03), b, Color("#e9e5d6"))
 		# raked front fork, handlebar, grips, mirrors
 		for sx: float in [ - 1.0, 1.0]:
 			_bar(st, base + b * Vector3(sx * 0.07, 1.04, 0.4), base + b * Vector3(sx * 0.07, wheel_r, 0.58), 0.05, steel)
