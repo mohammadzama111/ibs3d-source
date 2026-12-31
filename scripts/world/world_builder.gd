@@ -2085,6 +2085,16 @@ func _build_environment() -> void :
 
 
 
+func _city_ground_tone(c: Color, x: float, z: float) -> Color :
+	# Concrete between the blocks: keep the noise's variation, throw away its colour. The luminance of
+	# the field tone is reused so the ground still has patchiness and never looks like one grey sheet.
+	var lum: float = clampf(c.get_luminance() * 1.35, 0.0, 1.0)
+	var tone: Color = Color("#8f8c85").lerp(Color("#7c7972"), 1.0 - lum)
+	# a little brown dust where the ground meets nothing, so it is not dead flat
+	tone = tone.lerp(Color("#8a8073"), 0.18 * lum)
+	return tone
+
+
 func _build_ground() -> void :
 	# One flat colour across 3.2 km is the loudest "this is a game" signal there is: real ground
 	# is patchy - dry where the sun hits, dark under trees, worn where feet and tyres go. Vertex
@@ -2114,6 +2124,15 @@ func _build_ground() -> void :
 			var c1: = _ground_tone(n_broad, n_mid, n_worn, x + step, z)
 			var c2: = _ground_tone(n_broad, n_mid, n_worn, x + step, z + step)
 			var c3: = _ground_tone(n_broad, n_mid, n_worn, x, z + step)
+			# THE CITY IS NOT A FIELD. This ground carried the village's dry-olive field tone over the
+			# whole map, so between the buildings the city had yellow-green grass with dark smears -
+			# the owner's words, and he is right. Inside the city rect the ground is paving: a neutral
+			# concrete tone, its own patchiness kept, and no olive.
+			if absf(x) < WorldLayout.CITY_HALF + 30.0 and absf(z) < WorldLayout.CITY_HALF + 30.0:
+				c0 = _city_ground_tone(c0, x, z)
+				c1 = _city_ground_tone(c1, x + step, z)
+				c2 = _city_ground_tone(c2, x + step, z + step)
+				c3 = _city_ground_tone(c3, x, z + step)
 			_ground_quad(st, x, z, x + step, z + step, c0, c1, c2, c3)
 			z += step
 		x += step
@@ -5102,6 +5121,35 @@ func _build_shadow_proxies() -> void :
 	# Instead each building drops a 12-triangle box that renders ONLY into the shadow map
 	# (SHADOW_CASTING_SETTING_SHADOWS_ONLY): the colour pass pays nothing, and the street gets a
 	# real building shadow instead of a flat lit plane.
+	if OS.get_environment("IBS_LAYOUT") != "":
+		# What is actually around the judge-A camera: how far the nearest road is, how far the nearest
+		# building is, and which block this point belongs to. Numbers, not a guess from a frame.
+		var q: Vector3 = Vector3(25.2, 0.0, 10.5)
+		var best_road: float = 1e9
+		var best_road_kind: String = ""
+		for r in WorldLayout.roads():
+			for pt in _sample_polyline(r["points"], 3.0):
+				var d: float = Vector2(float(pt.x) - q.x, float(pt.z) - q.z).length()
+				if d < best_road:
+					best_road = d
+					best_road_kind = String(r["kind"])
+		var best_b: float = 1e9
+		var best_bp: Vector3 = Vector3.ZERO
+		for bx in _bld_boxes:
+			var bp: Vector3 = bx[0] if bx is Array else Vector3.ZERO
+			var d2: float = Vector2(bp.x - q.x, bp.z - q.z).length()
+			if d2 < best_b:
+				best_b = d2
+				best_bp = bp
+		print("LAYOUT nearest_road=%.1f m kind=%s nearest_bld_centre=%.1f m at %s" % [best_road, best_road_kind, best_b, str(best_bp)])
+		var city_area: float = (WorldLayout.CITY_HALF * 2.0) * (WorldLayout.CITY_HALF * 2.0)
+		var world_area: float = (WorldLayout.WORLD_HALF * 2.0) * (WorldLayout.WORLD_HALF * 2.0)
+		print("LAYOUT ground city_share=%.1f%% world=%.0f m city=%.0f m" % [100.0 * city_area / world_area, WorldLayout.WORLD_HALF * 2.0, WorldLayout.CITY_HALF * 2.0])
+		var blocks: Array = WorldLayout.city_blocks()
+		for b in blocks:
+			var rc: Rect2 = b["rect"] if b is Dictionary and b.has("rect") else Rect2()
+			if rc.has_point(Vector2(q.x, q.z)):
+				print("LAYOUT block=", b.get("id", "?"), " rect=", rc)
 	if OS.get_environment("IBS_NODEDUMP") != "":
 		for _n in root.get_children():
 			if _n is MeshInstance3D or _n is MultiMeshInstance3D:
