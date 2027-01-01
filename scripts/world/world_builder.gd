@@ -9327,11 +9327,13 @@ func _taper_vc(st: SurfaceTool, centre: Vector3, r_bot: float, r_top: float, h: 
 		var t0: Vector3 = centre + Vector3(cos(a0) * r_top, y1 - centre.y, sin(a0) * r_top)
 		var t1: Vector3 = centre + Vector3(cos(a1) * r_top, y1 - centre.y, sin(a1) * r_top)
 		var nn: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
-		for v in [b0, b1, t1, b0, t1, t0]:
+		var c_bot: Color = col
+		var c_top: Color = col.lightened(0.24)
+		for pr in [[b0, c_bot], [b1, c_bot], [t1, c_top], [b0, c_bot], [t1, c_top], [t0, c_top]]:
 			st.set_uv(Vector2.ZERO)
-			st.set_color(col)
+			st.set_color(pr[1])
 			st.set_normal(nn)
-			st.add_vertex(v)
+			st.add_vertex(pr[0])
 
 
 func _leaf_quad(st: SurfaceTool, c: Vector3, dir: Vector3, s: float, roll: float, col: Color) -> void :
@@ -9370,8 +9372,13 @@ func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, varian
 		var rad: float = sqrt(maxf(0.0, 1.0 - y * y))
 		var th: float = float(k) * 2.399963 + 0.7 * float(variant) + 0.3 * float(sd)
 		var dir: Vector3 = Vector3(cos(th) * rad, y * 1.15, sin(th) * rad)
-		var pos: Vector3 = c + dir * r * 0.52
-		var sz: float = s * (0.78 + 0.12 * float((k + sd + variant) % 4))
+		# THREE SHELLS, not one ring (parent, 1 Jan): cards on a single radius made a flat disc.
+		# Small cards sit deep in the clump, big ones on the outside, so the mass is a ball.
+		var shell: int = k % 3
+		var rf: float = 0.30 + 0.18 * float(shell)
+		var sf: float = 0.78 + 0.18 * float(shell)
+		var pos: Vector3 = c + dir * r * rf
+		var sz: float = s * sf * (0.86 + 0.10 * float((k + sd + variant) % 4))
 		# TONE BY HEIGHT (parent, 1 Jan): the top of a tree is in the light and the bottom is in its
 		# own shade. One flat tone made the canopy read as a sheet; this is a colour, not a light.
 		var hf: float = clampf((pos.y - 0.50) / 0.42, 0.0, 1.0)
@@ -9389,7 +9396,7 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sl: = SurfaceTool.new()
 	sl.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark: Color = Color("#6a5540").lerp(Color("#7d6448"), 0.30 * float(variant))
+	var bark: Color = Color("#8a6f52").lerp(Color("#9d8060"), 0.30 * float(variant))
 	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
 	var bb: = Basis()
 	var th: float = 0.54
@@ -9397,15 +9404,19 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
-		var tip: Vector3 = Vector3(cos(ang) * 0.225, th + 0.185, sin(ang) * 0.225)
-		_bark_bar(st, Vector3(0, th * 0.84, 0), tip, 0.013, bark)
+		# The branch runs PAST the clump centre (parent, 1 Jan): a tip that stops at the clump edge left
+		# every clump looking like a ball floating beside its branch.
+		var tip: Vector3 = Vector3(cos(ang) * 0.205, th + 0.170, sin(ang) * 0.205)
+		var reach: Vector3 = Vector3(cos(ang) * 0.238, th + 0.200, sin(ang) * 0.238)
+		_bark_bar(st, Vector3(0, th * 0.84, 0), reach, 0.013, bark)
 		for j in range(2):
 			var ang2: float = ang + float(j) * 1.4
-			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.055, 0.015 + 0.062 * float(j), sin(ang2) * 0.055)
+			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.030, 0.010 + 0.050 * float(j), sin(ang2) * 0.030)
 			# NO core drum: the debug-paint test proved every "grey box" in the canopy was this drum,
 			# and it read as a slab however it was coloured. The card cloud carries the canopy.
-			_leaf_clump(sl, cp, 0.145, 0.032, 24, variant, i * 2 + j, leaf)
-	_leaf_clump(sl, Vector3(0, th + 0.26, 0), 0.165, 0.034, 26, variant, 9, leaf.lightened(0.10))
+			_leaf_clump(sl, cp, 0.150, 0.034, 34, variant, i * 2 + j, leaf)
+	_bark_bar(st, Vector3(0, th * 0.98, 0), Vector3(0, th + 0.34, 0), 0.014, bark)
+	_leaf_clump(sl, Vector3(0, th + 0.26, 0), 0.170, 0.036, 36, variant, 9, leaf.lightened(0.10))
 	# TWO meshes, not two surfaces of one mesh: the bark carries no UVs and the leaf cards do, and one
 	# ArrayMesh with mixed vertex formats spams format errors on every commit.
 	var bmesh: = st.commit()
@@ -9435,7 +9446,7 @@ func _village_treeline() -> void :
 	# branches and leaf clumps at the branch ends, built at unit height and scaled per instance, in
 	# three variants so a row is not one repeated stamp. ~130 triangles a tree against 30 for the
 	# sphere it replaces: about +32k drawn primitives for 312 trees, well inside the 1M line.
-	var bmat: = _mat(Color("#6a5540"), 0.0, 0.95)
+	var bmat: = _mat(Color("#8a6f52"), 0.0, 0.95)
 	bmat.vertex_color_use_as_albedo = true
 	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
 	lmat.vertex_color_use_as_albedo = true
@@ -9463,7 +9474,11 @@ func _village_treeline() -> void :
 				var sp2: Dictionary = arr2[i]
 				var p2: Vector3 = sp2["p"]
 				var h2: float = sp2["h"]
-				var yb: = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(h2 * 0.85, h2, h2 * 0.85))
+				var r2: = RandomNumberGenerator.new()
+				r2.seed = 7000 + i * 13 + v
+				var hj: float = r2.randf_range(0.86, 1.14)
+				var wj: float = r2.randf_range(0.80, 1.05)
+				var yb: = Basis(Vector3.UP, r2.randf_range(0.0, TAU)).scaled(Vector3(h2 * wj, h2 * hj, h2 * wj))
 				mm3.set_instance_transform(i, Transform3D(yb, p2))
 			var mmi4: = MultiMeshInstance3D.new()
 			mmi4.name = ("VillageTreeline%d" if part == 0 else "VillageLeaves%d") % v
