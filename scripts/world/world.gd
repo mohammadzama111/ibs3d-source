@@ -354,8 +354,17 @@ func _spawn_traffic() -> void :
 	# from a random seed, so two runs of the SAME build differ where traffic sits (measured: 821 px) and
 	# an A/B on them proves nothing. With this set, a before/after frame differs only by the change.
 	var _nt: = OS.get_environment("IBS_NOTRAFFIC") == "1"
-	traffic.setup(builder.circuits, builder.signals, bike, 
-		0 if _nt else int(quality.get("traffic", 16)), 0 if _nt else int(quality.get("peds", 20)))
+	var _tn: int = 0 if _nt else int(quality.get("traffic", 16))
+	var _pn: int = 0 if _nt else int(quality.get("peds", 20))
+	# IBS_TRAFFICN / IBS_PEDN (2 Jan): the CAP audit showed traffic costs 91 draws on top of the
+	# 496 the city costs. To cut that the per-actor cost has to be measurable one group at a time:
+	# these two let a run hold the city fixed and vary only vehicles, or only pedestrians, so
+	# "draws per car" is a subtraction and not a guess.
+	if OS.get_environment("IBS_TRAFFICN") != "":
+		_tn = int(OS.get_environment("IBS_TRAFFICN"))
+	if OS.get_environment("IBS_PEDN") != "":
+		_pn = int(OS.get_environment("IBS_PEDN"))
+	traffic.setup(builder.circuits, builder.signals, bike, _tn, _pn)
 
 
 func _spawn_coins() -> void :
