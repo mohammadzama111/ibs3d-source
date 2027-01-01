@@ -8066,11 +8066,18 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 
 	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
 	# the roof ends as a flat cut and the building reads as a box with the lid off.
+	# The pale tray is the MODEL's own white roof slab, inside its mesh: proved with IBS_DBG_ROOFCAP,
+	# where the cap went red and the tray stayed white, and with IBS_SCREENBOX, where the whole
+	# rectangle held only one building MultiMesh. No colour of mine reaches it, so cover it - a dark
+	# deck inside the parapet, just under the cap line, which is what a real roof reads as from the
+	# road. 0.10 m thick, 12 triangles a building.
+	var deck_y: float = top - 0.45 + ph - 0.12
+	_box_vc(st, pos + b * Vector3(0, deck_y, 0), Vector3(foot - 0.10, 0.10, half * 2.0 - 0.10), b, Color("#4a4741"))
 	# IBS_DBG_ROOFCAP=1 paints the cap bright red: identify a pale slab before changing its size.
-	var cap_col: Color = Color(1.0, 0.0, 0.0) if OS.get_environment("IBS_DBG_ROOFCAP") == "1" else conc_d
+	var cap_col: Color = Color(1.0, 0.0, 0.0) if OS.get_environment("IBS_DBG_ROOFCAP") == "1" else conc_d.darkened(0.30)
 	for sx5: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, cap_col)
-		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, cap_col)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.16, 0.20, pw + 0.18), b, cap_col)
+		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.18, 0.20, foot - pw * 2.0), b, cap_col)
 
 	# Corner shadow. Measured: the sun leaves BOTH visible faces of a block lit (dot with the sun
 	# +0.34 and +0.48), so a corner has almost no tone step and the building reads as a carton. A thin
@@ -8200,7 +8207,9 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var slab_y: float = fy2
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
-			Vector3(bw, 0.24, bd), b, conc.darkened(0.12))
+			Vector3(bw, 0.24, bd), b, conc.darkened(0.28))
+		# fascia on the outer edge, darker: without it the slab edge reads as a white sheet
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.03, face_sgn * (half + bd - 0.04)), Vector3(bw + 0.02, 0.26, 0.14), b, conc_d.darkened(0.22))
 		# The slab and its parapet were both the same light concrete, so from the street the balcony
 		# read as a white shelf stuck on the wall: no thickness, no shadow, nothing under it. A 7 cm
 		# dark rim under the slab edge gives it the soffit shadow a real cantilever throws, and a dark
@@ -8739,7 +8748,10 @@ func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float,
 	var bd: float = 0.95 + 0.15 * float(idx % 3)
 	var bx: float = bx_in if bx_in < 1.0e8 else (0.0 if idx % 2 == 0 else (half - bw * 0.5 - 0.35) * (1.0 if idx % 4 == 1 else - 1.0))
 	# slab
-	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc.darkened(0.12))
+	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc.darkened(0.28))
+	# FASCIA (parent, 1 Jan): the tray edge stayed pale when seen from the side, so the slab still read
+	# as a white sheet. A 14 cm deep band on the outer edge, darker than the slab, closes it.
+	_box_vc(st, pos + b * Vector3(bx, slab_y + 0.02, face_sgn * (half + bd - 0.03)), Vector3(bw + 0.02, 0.20, 0.14), b, conc_d.darkened(0.22))
 	# a dark rim under the slab edge: a pale slab on a pale wall has no underside and floats
 	_box_vc(st, pos + b * Vector3(bx, slab_y - 0.11, face_sgn * (half + bd * 0.5)), Vector3(bw + 0.01, 0.06, bd + 0.01), b, Color("#5f5a52"))
 	# RAILING (parent, 1 Jan): the pale open frame read as scaffolding. Two real kinds only -
