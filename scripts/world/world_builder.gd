@@ -12537,7 +12537,9 @@ func _city_road_patches() -> void :
 					var lat2: float = rp.randf_range( - hw * 0.55, hw * 0.55)
 					var plen: float = rp.randf_range(3.0, 7.5)
 					var pwid: float = rp.randf_range(1.4, 3.2)
-					var tone: float = rp.randf_range(0.70, 1.60)
+					# LIGHTER ONLY (parent, 1 Jan): a repair is lighter than old asphalt, never darker.
+					# With tones down to 0.70 the road started to read blotchy rather than repaired.
+					var tone: float = rp.randf_range(1.00, 1.60)
 					var pc: Color = Color(col.r * tone, col.g * tone, col.b * tone)
 					# ABOVE THE ROAD, not under it (found 1 Jan): the patch quads sat at y 0.045-0.05 while
 					# the asphalt surface is above that, so no patch has ever been drawn - the road has
