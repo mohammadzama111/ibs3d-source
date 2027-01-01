@@ -2365,18 +2365,21 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	var w: = n_worn.get_noise_2d(x, z) * 0.5 + 0.5
 	# UP ka maidan lawn nahi hai: dhool bhara, patchy, peela-hara, aur jagah-jagah mitti khuli. The
 	# base was a neutral 0.80/0.82/0.78 multiplied into a green tile, which came out neon.
-	var c: = Color(0.88, 0.85, 0.72)
-	c = c.lerp(Color(1.18, 1.03, 0.64), clampf((a - 0.34) * 2.6, 0.0, 1.0))
-	c = c.lerp(Color(0.68, 0.77, 0.60), clampf((0.44 - a) * 1.5, 0.0, 1.0))
-	var k: = 0.74 + b * 0.44
+	# Parent (1 Jan): the trees were standing on one flat yellow field, and grass vs dirt is what
+	# makes ground read. More green, more contrast between dry and green, and bigger, browner bare
+	# soil patches - all still vertex colour, so no extra draw call and nothing for the phone to pay.
+	var c: = Color(0.76, 0.80, 0.60)
+	c = c.lerp(Color(1.10, 0.96, 0.58), clampf((a - 0.34) * 2.8, 0.0, 1.0))
+	c = c.lerp(Color(0.46, 0.66, 0.34), clampf((0.46 - a) * 2.0, 0.0, 1.0))
+	var k: = 0.68 + b * 0.52
 	c = Color(c.r * k, c.g * k, c.b * k, 1.0)
 	# bare soil: bigger, browner patches, and a second softer ring round each of them
-	if w > 0.50:
-		var t: = clampf((w - 0.50) * 2.4, 0.0, 1.0) * 0.80
-		c = c.lerp(Color(0.70, 0.61, 0.47, 1.0), t)
-	elif w > 0.42:
-		var t2: = clampf((w - 0.42) * 3.0, 0.0, 1.0) * 0.35
-		c = c.lerp(Color(0.86, 0.80, 0.62, 1.0), t2)
+	if w > 0.46:
+		var t: = clampf((w - 0.46) * 2.6, 0.0, 1.0) * 0.88
+		c = c.lerp(Color(0.58, 0.48, 0.34, 1.0), t)
+	elif w > 0.38:
+		var t2: = clampf((w - 0.38) * 3.0, 0.0, 1.0) * 0.40
+		c = c.lerp(Color(0.78, 0.72, 0.52, 1.0), t2)
 	return c
 
 
@@ -9544,7 +9547,13 @@ func _village_treeline() -> void :
 		var sp4: Dictionary = spots[i]
 		var p4: Vector3 = sp4["p"]
 		var h4: float = sp4["h"]
-		cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(h4 * 0.44, 1.0, h4 * 0.44)), p4 + Vector3(0, 0.10, 0)))
+		# SUN DIRECTION (parent, 1 Jan): a disc centred under the tree reads as ambient occlusion, not
+		# sunlight. The shadow is pushed away from the sun by 0.26*h and stretched along that line, so
+		# the scene reads as lit from one side.
+		var sun_az: float = 2.35
+		var off: Vector3 = Vector3(cos(sun_az), 0.0, sin(sun_az)) * h4 * 0.26
+		var sb: = Basis(Vector3.UP, sun_az).scaled(Vector3(h4 * 0.62, 1.0, h4 * 0.40))
+		cmm.set_instance_transform(i, Transform3D(sb, p4 + off + Vector3(0, 0.10, 0)))
 	var cmmi: = MultiMeshInstance3D.new()
 	cmmi.name = "VillageTreeShadows"
 	cmmi.multimesh = cmm
