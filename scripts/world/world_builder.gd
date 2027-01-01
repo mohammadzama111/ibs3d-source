@@ -815,7 +815,12 @@ func _make_materials() -> void :
 	if OS.get_environment("IBS_MATDBG") != "":
 		mat_asphalt = _mat(Color("#00ff00"), 0.0, 1.0)
 	else:
-		mat_asphalt = _mat(Color("#34393f"), 0.0, 0.82)
+		# STREET CONTRAST (parent, 1 Jan). Measured at the 45 m street camera: asphalt L 76-81 and the
+		# kerb-top walking surface L 100-112, i.e. only 1.28x, so the footpath and the road read as one
+		# surface. HIDE-by-name proved those pixels: IBS_HIDE=asphalt dropped (300,470) from 77 to the
+		# 107 slab under it, and IBS_HIDE=kerb dropped (700,430) from 100 to 75. Asphalt goes down two
+		# steps and the walking surface goes up, so the gap is ~2x instead of 1.28x.
+		mat_asphalt = _mat(Color("#26292e"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
 	_apply_asphalt_texture(mat_asphalt)
 	# The road is drawn with a tiny shader instead of the standard material. Reason, measured:
@@ -858,7 +863,7 @@ func _make_materials() -> void :
 		mat_joint_slab = _mat(Color("#454648"), 0.0, 1.0)
 	# a shade darker than the footpath top so the kerb face reads as its own edge, not as part of
 	# the same slab
-	mat_kerb = _mat(Color("#7d7b76"), 0.0, 0.95)
+	mat_kerb = _mat(Color("#6a6862"), 0.0, 0.95)
 	# tyre-wear bands: a shade darker than the asphalt and a touch smoother, which is what polished
 	# tarmac looks like next to untouched tarmac
 	if OS.get_environment("IBS_WEARRED") != "":
@@ -873,7 +878,7 @@ func _make_materials() -> void :
 	# the band quads are emitted as flat ribbons over a curving centre line, so their winding flips
 	# with the direction of travel; drawing both faces is cheaper than a second pass that reorders them
 	mat_road_wear.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat_footpath = _mat(Color("#8f8f8a"), 0.0, 0.95)
+	mat_footpath = _mat(Color("#a8a69f"), 0.0, 0.95)
 	if OS.get_environment("IBS_FOOTMAG") == "1":
 		var _fm: = _mat(Color(1, 0, 1), 0.0, 1.0)
 		_fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
