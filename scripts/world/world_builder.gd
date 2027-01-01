@@ -2218,7 +2218,12 @@ func _build_environment() -> void :
 		sun.light_energy = float(_se)
 		print("SUNEN ", sun.light_energy)
 	sun.light_color = Color("#fff3e0")
-	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == ""
+	# TWO SWITCHES, ONE OF THEM DEAD (found 1 Jan): this line overwrote the IBS_NOSHADOW check above
+	# with the quality preset, so every A/B run with IBS_NOSHADOW came back with ZERO changed pixels -
+	# which reads as "shadows do nothing" and cost a round of wrong conclusions. Both spellings now
+	# turn shadows off here, and IBS_SHADOWDBG prints the state at shot time so the next A/B proves
+	# itself instead of being trusted.
+	sun.shadow_enabled = bool(quality.get("shadows", true)) and OS.get_environment("IBS_NOSHADOWS") == "" and OS.get_environment("IBS_NOSHADOW") == ""
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = float(quality.get("shadow_dist", 80.0))
 	# Shadow acne on near-vertical facades: with shadows on, a white wall grew diagonal light

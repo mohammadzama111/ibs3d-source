@@ -80,6 +80,22 @@ func _ready() -> void :
 			gi.material_override = m
 			print("ID %d %s %d,%d,%d" % [idx_id, String(n.name), int(m.albedo_color.r8), int(m.albedo_color.g8), int(m.albedo_color.b8)])
 			idx_id += 1
+	# IBS_SHADOWDBG=1: print the actual sun/shadow state at shot time. An A/B with IBS_NOSHADOW came
+	# back with ZERO changed pixels across the whole frame, which can mean "shadows are off" just as
+	# easily as "nothing casts", and guessing between those two wastes a round.
+	if OS.get_environment("IBS_SHADOWDBG") != "":
+		var sn: Node = world.get("sun")
+		if sn != null:
+			var sl: DirectionalLight3D = sn
+			print("SHADOWDBG sun visible=", sl.visible, " shadow_enabled=", sl.shadow_enabled,
+				" energy=", sl.light_energy, " rot=", sl.rotation_degrees,
+				" max_dist=", sl.directional_shadow_max_distance, " mode=", sl.directional_shadow_mode)
+		else:
+			print("SHADOWDBG sun is null on world")
+		for _px in world.find_children("CityBuildingShadowProxies", "MultiMeshInstance3D", true, false):
+			var _pmi: MultiMeshInstance3D = _px
+			print("SHADOWDBG proxies count=", _pmi.multimesh.instance_count if _pmi.multimesh else -1,
+				" cast=", _pmi.cast_shadow, " visible=", _pmi.visible)
 	var cam: Node = world.get("cam")
 	# IBS_CAMOFF="x,y,z" nudges the still camera (used to frame a shop board from a known distance);
 	# the world itself does not move, so two shots with the same offset are still comparable
