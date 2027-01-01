@@ -12457,6 +12457,9 @@ func _city_road_patches() -> void :
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pr: = RandomNumberGenerator.new()
 	pr.seed = 20261230
+	# LOCAL rng for the new patch shapes: adding draws to `pr` would re-roll every road in the city
+	var rp: = RandomNumberGenerator.new()
+	rp.seed = 90210
 	var col: = Color("#413d36")
 	if OS.get_environment("IBS_PATCHDBG") != "":
 		col = Color(1, 0, 1)
@@ -12486,10 +12489,11 @@ func _city_road_patches() -> void :
 				on = not on
 			if not on:
 				continue
-			# trench 0.44 m wide, sitting in the wheel-polished middle of a lane
-			var tw: float = 0.22
-			var c0: Vector3 = q0 + nr * lane + Vector3(0, 0.045, 0)
-			var c1: Vector3 = q1 + nr * lane + Vector3(0, 0.045, 0)
+			# trench 0.9 m wide (parent, 1 Jan): at 0.44 m the repair trench was invisible from the
+			# 45 m camera, which is the only distance that counts on a 3 GB phone screen.
+			var tw: float = 0.45
+			var c0: Vector3 = q0 + nr * lane + Vector3(0, 0.095, 0)
+			var c1: Vector3 = q1 + nr * lane + Vector3(0, 0.095, 0)
 			for v in _wind3(c0 - nr * tw, c0 + nr * tw, c1 + nr * tw) + _wind3(c0 - nr * tw, c1 + nr * tw, c1 - nr * tw):
 				st.set_uv(Vector2.ZERO)
 				st.set_color(col)
@@ -12508,20 +12512,57 @@ func _city_road_patches() -> void :
 					sd = sd.normalized()
 					var sn: = Vector3( - sd.z, 0.0, sd.x)
 					var sw: float = 0.17
-					var sm: Vector3 = qa + Vector3(0, 0.045, 0)
+					var sm: Vector3 = qa + Vector3(0, 0.095, 0)
 					for v in _wind3(sm - sn * hw - sd * sw, sm + sn * hw - sd * sw, sm + sn * hw + sd * sw) + _wind3(sm - sn * hw - sd * sw, sm + sn * hw + sd * sw, sm - sn * hw + sd * sw):
 						st.set_uv(Vector2.ZERO)
 						st.set_color(col)
 						st.add_vertex(v)
 					n += 1
 			ts += pr.randf_range(35.0, 45.0)
+		# RESURFACED RECTANGLES (parent, 1 Jan): a road that has been dug up and re-laid shows its
+		# repairs as harder-edged rectangles of a different tone, 2-7 m across, and those are what the
+		# eye reads at 45 m. Drawn with their own local RNG (seed 90210) so the city's own random
+		# draws do not shift and the whole map does not re-roll for a road detail.
+		var rs: float = rp.randf_range(10.0, 26.0)
+		while rs < (pts.size() - 1) * 7.0:
+			var ri: int = int(rs / 7.0)
+			if ri >= 0 and ri < pts.size() - 1:
+				var ra: Vector3 = pts[ri]
+				var rb: Vector3 = pts[ri + 1]
+				var rd: Vector3 = rb - ra
+				rd.y = 0.0
+				if rd.length() > 0.4:
+					rd = rd.normalized()
+					var rn2: = Vector3( - rd.z, 0.0, rd.x)
+					var lat2: float = rp.randf_range( - hw * 0.55, hw * 0.55)
+					var plen: float = rp.randf_range(3.0, 7.5)
+					var pwid: float = rp.randf_range(1.4, 3.2)
+					var tone: float = rp.randf_range(0.70, 1.60)
+					var pc: Color = Color(col.r * tone, col.g * tone, col.b * tone)
+					# ABOVE THE ROAD, not under it (found 1 Jan): the patch quads sat at y 0.045-0.05 while
+					# the asphalt surface is above that, so no patch has ever been drawn - the road has
+					# looked unpatched since the day the patches were added. 0.095 clears the markings.
+					var ctr: Vector3 = ra + rn2 * lat2 + Vector3(0, 0.095, 0)
+					var e0: Vector3 = ctr - rd * plen * 0.5
+					var e1: Vector3 = ctr + rd * plen * 0.5
+					for v in _wind3(e0 - rn2 * pwid, e0 + rn2 * pwid, e1 + rn2 * pwid) + _wind3(e0 - rn2 * pwid, e1 + rn2 * pwid, e1 - rn2 * pwid):
+						st.set_uv(Vector2.ZERO)
+						st.set_color(pc)
+						st.add_vertex(v)
+					n += 1
+			rs += rp.randf_range(20.0, 38.0)
 	if OS.get_environment("IBS_PATCHDBG") != "":
 		var dm: = StandardMaterial3D.new()
 		dm.albedo_color = Color(1, 1, 1)
 		dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_finish_surface(st, dm, "CityRoadPatches")
 	else:
-		_finish_surface(st, mat_drain, "CityRoadPatches")
+		# CONTRAST (found 1 Jan): the patches were drawn all along - a debug render paints them white and
+		# they are there - but they used mat_drain (#4a463f) with a #413d36 vertex tone on a road whose
+		# shader base is 0.150, so a dark patch on a dark road moved the pixel by almost nothing. A
+		# dedicated, lighter cement-grey base lets the per-patch tone (0.70-1.60) actually read.
+		var _pm: = _mat(Color("#6f6a60"), 0.0, 0.95)
+		_finish_surface(st, _pm, "CityRoadPatches")
 	if OS.get_environment("IBS_PATCHPROBE") != "":
 		print("CITYPATCH ", n)
 
