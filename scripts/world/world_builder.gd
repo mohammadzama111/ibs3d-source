@@ -7788,7 +7788,10 @@ func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx
 	# cream building in the 45 m frame, and it is the class of bug, not one building. A corner shop
 	# in India has a front on BOTH streets, so the end buildings get a second, simpler frontage on
 	# their x face: a plinth, a steel shutter and a board over it.
-	var w: float = foot * 0.72
+	# FULL SIDE FRONTAGE (parent, 1 Jan): 0.72 of the footprint left a bare tan strip at each end of
+	# the face, and a pixelprobe at (620,315) proved that strip is the SAME wall (@StaticBody3D@96) -
+	# so it was the width maths, not a missing front. 0.92 covers the face.
+	var w: float = foot * 0.92
 	var xf: float = sx * (foot * 0.5 + 0.03)
 	var cols: = [Color("#f0c93a"), Color("#d94f3d"), Color("#f4f1e6"), Color("#3f8fbf"), Color("#2f8f5b")]
 	var bc: Color = cols[(idx + 2) % cols.size()]
