@@ -2425,7 +2425,16 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	# ~40 points. Range doubled, patches made much bigger (noise frequencies cut roughly in half),
 	# so from 38 m three or four clearly different areas are visible instead of fine mottling.
 	var c: = Color(0.78, 0.82, 0.58)
-	c = c.lerp(Color(1.02, 0.98, 0.76), clampf((a - 0.40) * 3.0, 0.0, 1.0))
+	# Parent (1 Jan): the far ground still had a yellow band that did not merge into olive with
+	# distance. The dry extreme was the yellowest thing in the palette (R-B 0.26) and its curve
+	# saturated early, so whole far areas sat at full dry as one flat strip. Blue raised to cut the
+	# R-B gap in half, the curve saturates later, and the dry weight is now modulated by the mid
+	# octave so the dry areas break into patches instead of one band.
+	# MEASURED (flat-ground probe, same 38 m camera): with the vertex tone forced to white the grass
+	# tile alone renders R-B 63 far and 54 near, so the tile is the yellow source and the tone can only
+	# cool it by carrying MORE blue than red. The dry extreme is therefore blue-leaning (B above R),
+	# which multiplies the khaki tile down to an olive-grey instead of a yellow.
+	c = c.lerp(Color(0.68, 0.76, 0.88), clampf((a - 0.42) * 2.4, 0.0, 1.0) * (0.55 + 0.45 * b))
 	c = c.lerp(Color(0.28, 0.52, 0.20), clampf((0.48 - a) * 2.6, 0.0, 1.0))
 	var k: = 0.62 + b * 0.62
 	# SMALL scale (parent, 1 Jan): big areas alone read as two flat colours. A cheap deterministic
