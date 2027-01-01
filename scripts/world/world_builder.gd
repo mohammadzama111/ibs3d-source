@@ -8060,9 +8060,14 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# white roof slab, and a parapet that only sits on top of it leaves that slab showing as a white
 	# tray. Probed: with every piece of my detail geometry forced magenta, the white rows did not
 	# change, so those trays are the model's, not mine. Cover them.
+	# CROWN (measured, 1 Jan): the building MODEL carries its own parapet about a metre ABOVE the
+	# height the layout hands me. Raycast at a block whose h is 10.35 hit a vertical pale face from
+	# y 9.3 to 11.3 - the model's own parapet, above my cap, and no colour of mine reaches it. So my
+	# parapet runs up over it: 1.15 m of crown, and the cap goes on top of that.
+	var crown: float = 1.15
 	for sx: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph, pw), b, conc)
-		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + ph * 0.5, 0), Vector3(pw, ph, foot - pw * 2.0), b, conc)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + (ph + crown) * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph + crown, pw), b, conc)
+		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + (ph + crown) * 0.5, 0), Vector3(pw, ph + crown, foot - pw * 2.0), b, conc)
 
 	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
 	# the roof ends as a flat cut and the building reads as a box with the lid off.
@@ -8071,13 +8076,13 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# rectangle held only one building MultiMesh. No colour of mine reaches it, so cover it - a dark
 	# deck inside the parapet, just under the cap line, which is what a real roof reads as from the
 	# road. 0.10 m thick, 12 triangles a building.
-	var deck_y: float = top - 0.45 + ph - 0.12
+	var deck_y: float = top - 0.45 + ph + crown - 0.14
 	_box_vc(st, pos + b * Vector3(0, deck_y, 0), Vector3(foot - 0.10, 0.10, half * 2.0 - 0.10), b, Color("#4a4741"))
 	# IBS_DBG_ROOFCAP=1 paints the cap bright red: identify a pale slab before changing its size.
 	var cap_col: Color = Color(1.0, 0.0, 0.0) if OS.get_environment("IBS_DBG_ROOFCAP") == "1" else conc_d.darkened(0.30)
 	for sx5: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.16, 0.20, pw + 0.18), b, cap_col)
-		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.18, 0.20, foot - pw * 2.0), b, cap_col)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + crown + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.16, 0.20, pw + 0.18), b, cap_col)
+		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + crown + 0.06, 0), Vector3(pw + 0.18, 0.20, foot - pw * 2.0), b, cap_col)
 
 	# Corner shadow. Measured: the sun leaves BOTH visible faces of a block lit (dot with the sun
 	# +0.34 and +0.48), so a corner has almost no tone step and the building reads as a carton. A thin
