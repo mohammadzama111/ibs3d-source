@@ -9327,8 +9327,8 @@ func _taper_vc(st: SurfaceTool, centre: Vector3, r_bot: float, r_top: float, h: 
 		var t0: Vector3 = centre + Vector3(cos(a0) * r_top, y1 - centre.y, sin(a0) * r_top)
 		var t1: Vector3 = centre + Vector3(cos(a1) * r_top, y1 - centre.y, sin(a1) * r_top)
 		var nn: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
-		var c_bot: Color = col
-		var c_top: Color = col.lightened(0.24)
+		var c_bot: Color = col.darkened(0.10)
+		var c_top: Color = col
 		for pr in [[b0, c_bot], [b1, c_bot], [t1, c_top], [b0, c_bot], [t1, c_top], [t0, c_top]]:
 			st.set_uv(Vector2.ZERO)
 			st.set_color(pr[1])
@@ -9403,7 +9403,10 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	var bb: = Basis()
 	var th: float = 0.42
 	_taper_vc(st, Vector3(0, 0.004, 0), 0.061, 0.036, 0.040, 8, bark.darkened(0.10))
-	_taper_vc(st, Vector3(0, (th + 0.020) * 0.5, 0), 0.036, 0.019, th - 0.020, 8, bark)
+	# Gradient ONLY over the bottom fifth (parent, 1 Jan): a full-height gradient made the trunk two
+	# colours, half dark and half light, which read worse than any wrong tone. Above it, one tone.
+	_taper_vc(st, Vector3(0, 0.040 + th * 0.10, 0), 0.036, 0.0345, th * 0.20, 8, bark)
+	_taper_vc(st, Vector3(0, 0.040 + th * 0.60, 0), 0.0345, 0.019, th * 0.80, 8, bark)
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
@@ -9521,15 +9524,16 @@ func _village_treeline() -> void :
 		var tri: Array = [[Vector3.ZERO, Vector2(0.5, 0.5)], [q0, Vector2(0.5 + cos(a0) * 0.5, 0.5 + sin(a0) * 0.5)], [q1, Vector2(0.5 + cos(a1) * 0.5, 0.5 + sin(a1) * 0.5)]]
 		for pr in tri:
 			cst.set_uv(pr[1])
-			cst.set_color(Color(0.09, 0.08, 0.07, 0.6))
+			cst.set_color(Color(1, 1, 1, 1))
 			cst.set_normal(Vector3.UP)
 			cst.add_vertex(pr[0])
 	var csh: = cst.commit()
 	var cmat: = _mat(Color(1, 1, 1), 0.0, 1.0)
+	cmat.albedo_color = Color(0.10, 0.09, 0.08, 1.0)
 	cmat.albedo_texture = _soft_disc_tex()
 	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.vertex_color_use_as_albedo = true
+	cmat.vertex_color_use_as_albedo = false
 	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	csh.surface_set_material(0, cmat)
 	var cmm: = MultiMesh.new()
@@ -9540,10 +9544,11 @@ func _village_treeline() -> void :
 		var sp4: Dictionary = spots[i]
 		var p4: Vector3 = sp4["p"]
 		var h4: float = sp4["h"]
-		cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(h4 * 0.46, 1.0, h4 * 0.46)), p4 + Vector3(0, 0.05, 0)))
+		cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(h4 * 0.44, 1.0, h4 * 0.44)), p4 + Vector3(0, 0.10, 0)))
 	var cmmi: = MultiMeshInstance3D.new()
 	cmmi.name = "VillageTreeShadows"
 	cmmi.multimesh = cmm
+	cmmi.material_override = cmat
 	cmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(cmmi)
 	print("treeline trees: ", spots.size())
