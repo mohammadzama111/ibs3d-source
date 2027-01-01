@@ -1544,16 +1544,21 @@ func _win_trim(centre: Vector3, b: Basis, n: Vector3, u: Vector3, half: float, o
 	var bb: = b * Basis(Vector3.UP, atan2(n.x, n.z))
 	var base: Vector3 = centre + b * (u * off + n * (half + 0.07) + Vector3(0.0, y, 0.0))
 	var bright: bool = OS.get_environment("IBS_SILL") != "0"
+	# BOLDER TRIM (parent, 1 Jan): the trim existed but at the distance the street is judged from a
+	# 1.3 m window is about 10 px and a 10 cm sill is one pixel, so the whole opening read as a dark
+	# sticker. Every piece is deeper and thicker now (sill 14 cm and 42 cm out, chhajja 15 cm and 60 cm
+	# out, jambs 16 cm, lintel 14 cm) - same six boxes, same triangle count, but it survives the
+	# downscale to a phone screen.
 	var pieces: = [
-		[Vector3(win_w + 0.20, 0.10, 0.30), Vector3(0, - win_h * 0.5 - 0.05, 0.05), _trim_use(_trim_sill_mat if bright else _trim_mat)],
-		[Vector3(win_w + 0.26, 0.09, 0.42), Vector3(0, win_h * 0.5 + 0.11, 0.13), _trim_use(_trim_shade_mat)],
-		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(- (win_w * 0.5 + 0.05), 0, 0.02), _trim_use(_trim_mat)],
-		[Vector3(0.10, win_h + 0.04, 0.16), Vector3(win_w * 0.5 + 0.05, 0, 0.02), _trim_use(_trim_mat)],
-		[Vector3(win_w + 0.20, 0.10, 0.16), Vector3(0, win_h * 0.5 + 0.02, 0.02), _trim_use(_trim_mat)],
+		[Vector3(win_w + 0.26, 0.14, 0.42), Vector3(0, - win_h * 0.5 - 0.07, 0.10), _trim_use(_trim_sill_mat if bright else _trim_mat)],
+		[Vector3(win_w + 0.34, 0.15, 0.60), Vector3(0, win_h * 0.5 + 0.14, 0.22), _trim_use(_trim_shade_mat)],
+		[Vector3(0.16, win_h + 0.06, 0.26), Vector3(- (win_w * 0.5 + 0.08), 0, 0.08), _trim_use(_trim_mat)],
+		[Vector3(0.16, win_h + 0.06, 0.26), Vector3(win_w * 0.5 + 0.08, 0, 0.08), _trim_use(_trim_mat)],
+		[Vector3(win_w + 0.26, 0.14, 0.26), Vector3(0, win_h * 0.5 + 0.02, 0.08), _trim_use(_trim_mat)],
 	]
 	if bright:
 		# the shadow line directly under the ledge
-		pieces.append([Vector3(win_w + 0.16, 0.035, 0.20), Vector3(0, - win_h * 0.5 - 0.11, 0.06), _trim_under_mat])
+		pieces.append([Vector3(win_w + 0.22, 0.05, 0.30), Vector3(0, - win_h * 0.5 - 0.15, 0.10), _trim_under_mat])
 	for pc in pieces:
 		var sz: Vector3 = pc[0]
 		var xf: = Transform3D(bb * Basis.from_scale(sz), base + bb * (pc[1] as Vector3))
@@ -5613,6 +5618,12 @@ func _build_city() -> void :
 			var bld_one: = SurfaceTool.new()
 			bld_one.begin(Mesh.PRIMITIVE_TRIANGLES)
 			_building_extras(bld_one, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx, front_side)
+			# PLINTH (parent, 1 Jan): the wall met the pavement with no base course, so from the road a
+			# building looked like a slab set down on the ground rather than built into it. A 26 cm
+			# cement course standing 3 cm proud does that job; it is one box per building, and the
+			# lighter tone catches the sun along the bottom of every wall on the street.
+			_box_vc(bld_one, Vector3(px, 0.05 + 0.13, pz),
+				Vector3(foot * 1.015, 0.26, foot * 1.015), Basis(Vector3.UP, deg_to_rad(yaw_b)), Color("#a89e8c"))
 			_meter_box(bld_one, Vector3(px, 0.05, pz), foot, front_side, idx)
 			bld_one.generate_normals()
 			var bld_mesh: = bld_one.commit()
