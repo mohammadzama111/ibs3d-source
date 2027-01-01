@@ -121,7 +121,14 @@ func _ready() -> void:
 					t3 += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 				elif arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
 					t3 += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
-			rows.append([t3 * mult, t3, mult, String(world.get_path_to(gi2))])
+			var ab: AABB = m3.get_aabb()
+			var mat_name: String = ""
+			if m3.get_surface_count() > 0:
+				var sm: Material = m3.surface_get_material(0)
+				if sm is StandardMaterial3D:
+					var st3: StandardMaterial3D = sm
+					mat_name = ("tex:" + String(st3.albedo_texture.resource_path).get_file()) if st3.albedo_texture != null else ("col:" + str(st3.albedo_color))
+			rows.append([t3 * mult, t3, mult, String(world.get_path_to(gi2)) + "  aabb=" + str(ab.size) + " " + mat_name])
 		rows.sort_custom(func(r1, r2): return int(r1[0]) > int(r2[0]))
 		for k2 in range(mini(15, rows.size())):
 			var r: Array = rows[k2]
