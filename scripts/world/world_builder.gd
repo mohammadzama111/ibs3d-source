@@ -9523,23 +9523,33 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	var bark: Color = Color("#3a2c22").lerp(Color("#4a392c"), 0.34 * float(variant))
 	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
 	var bb: = Basis()
-	var th: float = 0.42
+	# BRANCH/STRUCTURE VARIETY (parent, 1 Jan): height, branch count, branch angle, branch base height
+	# and branch length all move with the variant, so a row of trees is not one stamp repeated. Six
+	# variants, 2-5 branches each, no extra draw call per tree (one multimesh per variant).
+	var th: float = 0.400 + 0.020 * float(variant % 3)
 	_taper_vc(st, Vector3(0, 0.004, 0), 0.061, 0.036, 0.040, 8, bark.darkened(0.10))
 	# Gradient ONLY over the bottom fifth (parent, 1 Jan): a full-height gradient made the trunk two
 	# colours, half dark and half light, which read worse than any wrong tone. Above it, one tone.
 	_taper_vc(st, Vector3(0, 0.040 + th * 0.10, 0), 0.036, 0.0345, th * 0.20, 8, bark)
 	_taper_vc(st, Vector3(0, 0.040 + th * 0.60, 0), 0.0345, 0.019, th * 0.80, 8, bark)
-	for i in range(3):
-		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
+	var nb: int = 2 + (variant % 4)
+	for i in range(nb):
+		var ang: float = TAU * float(i) / float(nb) + 0.9 * float(variant) + 0.30 * float(i % 2)
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
 		# The branch runs PAST the clump centre (parent, 1 Jan): a tip that stops at the clump edge left
 		# every clump looking like a ball floating beside its branch.
 		# CROWN WIDTH (parent, 1 Jan): the crown read as 25-30% of the trunk height, a lollipop. Branch
 		# tips now reach 0.31 out and the clumps are bigger, so the crown spans about 0.95 of the tree's
 		# height instead of 0.78 - a tree, not a pole with a ball on top.
-		var tip: Vector3 = Vector3(cos(ang) * 0.270, th + 0.150, sin(ang) * 0.270)
-		var reach: Vector3 = Vector3(cos(ang) * 0.310, th + 0.185, sin(ang) * 0.310)
-		var base: Vector3 = Vector3(0, th * 0.62, 0)
+		# CROWN SHAPE (parent, 1 Jan): 0.95H wide with no height made every tree an umbrella. A real
+		# crown is about as tall as it is wide, so the reach comes in to 0.155-0.179 (crown ~0.65H wide
+		# with the clumps) and the clumps are spread over a DOME - outer ones low, inner ones higher,
+		# the top clump on the leader - for ~0.46H of vertical extent.
+		var bl: float = 0.155 + 0.012 * float((variant + i) % 3)
+		var by: float = 0.105 + 0.015 * float((variant + i) % 3)
+		var tip: Vector3 = Vector3(cos(ang) * (bl - 0.040), th + by, sin(ang) * (bl - 0.040))
+		var reach: Vector3 = Vector3(cos(ang) * bl, th + by + 0.035, sin(ang) * bl)
+		var base: Vector3 = Vector3(0, th * (0.54 + 0.04 * float(i % 2)), 0)
 		var mid1: Vector3 = base.lerp(reach, 0.34) + Vector3(0, 0.012, 0)
 		var mid2: Vector3 = base.lerp(reach, 0.68) + Vector3(0, 0.016, 0)
 		_bark_bar(st, base, mid1, 0.017, bark)
@@ -9547,12 +9557,16 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 		_bark_bar(st, mid2, reach, 0.009, bark)
 		for j in range(2):
 			var ang2: float = ang + float(j) * 1.4
-			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.030, 0.010 + 0.050 * float(j), sin(ang2) * 0.030)
+			# DOME, not a ring: the outer clump sits low on the branch tip, the inner one rides higher
+			# and further in, so the mass has a top, a middle and a bottom instead of one flat plate.
+			var inw: float = 0.42 if j == 0 else 1.0
+			var rise: float = 0.085 if j == 0 else 0.0
+			var cp: Vector3 = Vector3(cos(ang2) * (bl * inw + 0.012), th + by + rise + 0.030, sin(ang2) * (bl * inw + 0.012))
 			# NO core drum: the debug-paint test proved every "grey box" in the canopy was this drum,
 			# and it read as a slab however it was coloured. The card cloud carries the canopy.
-			_leaf_clump(sl, cp, 0.190, 0.042, 34, variant, i * 2 + j, leaf)
+			_leaf_clump(sl, cp, 0.150 if j == 1 else 0.138, 0.040, 34, variant, i * 2 + j, leaf)
 	_bark_bar(st, Vector3(0, th * 0.94, 0), Vector3(0, th + 0.30, 0), 0.014, bark)
-	_leaf_clump(sl, Vector3(0, th + 0.24, 0), 0.210, 0.046, 36, variant, 9, leaf.lightened(0.10))
+	_leaf_clump(sl, Vector3(0, th + 0.245, 0), 0.165, 0.042, 36, variant, 9, leaf.lightened(0.10))
 	# TWO meshes, not two surfaces of one mesh: the bark carries no UVs and the leaf cards do, and one
 	# ArrayMesh with mixed vertex formats spams format errors on every commit.
 	var bmesh: = st.commit()
@@ -9641,13 +9655,16 @@ func _village_treeline() -> void :
 	lmat.alpha_scissor_threshold = 0.5
 	lmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	lmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	var nv: int = 6
 	var trees: Array = []
-	for v in range(3):
+	for v in range(nv):
 		trees.append(_broadleaf_mesh(v, bmat, lmat))  # [bark_mesh, leaf_mesh]
-	var buckets: Array = [[], [], []]
+	var buckets: Array = []
+	for v in range(nv):
+		buckets.append([])
 	for i in range(spots.size()):
-		buckets[i % 3].append(spots[i])
-	for v in range(3):
+		buckets[i % nv].append(spots[i])
+	for v in range(nv):
 		var arr2: Array = buckets[v]
 		if arr2.is_empty():
 			continue
