@@ -7774,25 +7774,21 @@ func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: Surface
 	# both. Both were drawn on the same panel, so on the 34 labelled shops the fake bars ran straight
 	# through the real name - two lines on top of each other and a black stripe across the middle.
 	var will_label: bool = _shop_label_count < 34 and foot > 9.0 and absf(pos.x) < 200.0 and absf(pos.z) < 200.0
-	var gspec: = [[0.23, 0.30, 1.05], [0.15, 0.19, 1.12], [0.26, 0.27, 1.04]]
-	var gtotal: float = 0.0
-	for sp in gspec:
-		gtotal += w * float(sp[0])
-	var ggap: float = maxf(0.06, (w * 0.84 - gtotal) * 0.5)
-	var gx2: float = - w * 0.42
-	for sp in gspec:
-		if will_label:
-			break
-		var bw2: float = w * float(sp[0])
-		var bh2: float = float(sp[1])
-		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.14, bfz), Vector3(bw2, bh2, 0.12), Basis(), ghost)
-		# the shirorekha: the line the letters hang from, a touch wider than the word
-		_box_vc(shop_st, pos + Vector3(gx2 + bw2 * 0.5, by + 0.14 + bh2 * 0.5 + 0.035, bfz),
-			Vector3(bw2 * float(sp[2]), 0.06, 0.12), Basis(), ghost)
-		gx2 += bw2 + ggap
-	# the smaller line under it, one short word, off centre
+	# A BOARD IS NEVER LEFT BLANK (parent, 1 Jan). Shops away from the centre get no Label3D - a label
+	# is a draw call each and there are 108 shops - so they were given three word-sized dark bars as
+	# "painted lettering". On the real street that read as a white panel with black dashes on it: the
+	# parent looked at a frame and said every board in it looks broken. A painted sign needs a shape,
+	# not fake text, so an unlabelled board now carries a brand mark and two word blocks: a solid logo
+	# panel on the left, a long bar and a shorter one beside it, all in the board's ink, which is what
+	# a real shop board with a painted name looks like from 20 m.
 	if not will_label:
-		_box_vc(shop_st, pos + Vector3( - w * 0.06, by - 0.30, bfz), Vector3(w * 0.34, 0.10, 0.12), Basis(), ghost)
+		var lw: float = w * 0.20
+		_box_vc(shop_st, pos + Vector3( - w * 0.30, by + 0.02, bfz), Vector3(lw, bh * 0.60, 0.12), Basis(), ink2)
+		# a light keyline inside the logo panel so it reads as a mark and not as a filled box
+		_box_vc(shop_st, pos + Vector3( - w * 0.30, by + 0.02, bfz + side * 0.01), Vector3(lw * 0.62, bh * 0.30, 0.12), Basis(), bc)
+		_box_vc(shop_st, pos + Vector3(w * 0.04, by + 0.16, bfz), Vector3(w * 0.40, bh * 0.30, 0.12), Basis(), ink2)
+		_box_vc(shop_st, pos + Vector3(w * 0.00, by - 0.16, bfz), Vector3(w * 0.32, bh * 0.22, 0.12), Basis(), ink2)
+		_box_vc(shop_st, pos + Vector3(w * 0.40, by - 0.16, bfz), Vector3(w * 0.08, bh * 0.22, 0.12), Basis(), ink2)
 	if _board_st != null:
 		# Indian shop boards are backlit at night. This is a thin unshaded quad in front of the
 		# painted board, hidden in daylight: a sign that lights up with no light in the scene.
@@ -8097,11 +8093,18 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# 5.42 m, a dark soffit line under its outer edge, and two brackets back to the wall so it reads as
 	# built and not as a tray stuck on. Street face only - the sides and back keep the plain cornice.
 	var fs2: float = signf(front) if absf(front) > 0.01 else 1.0
-	_box_vc(st, pos + b * Vector3(0, 5.42, fs2 * (half + 0.33)), Vector3(foot + 0.10, 0.13, 0.66), b, conc)
-	_box_vc(st, pos + b * Vector3(0, 5.335, fs2 * (half + 0.60)), Vector3(foot + 0.10, 0.05, 0.09), b, conc_d.darkened(0.25))
-	for sxc: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(sxc * (half - 0.55), 5.17, fs2 * (half + 0.24)),
-			Vector3(0.12, 0.38, 0.46), b, conc_d.darkened(0.10))
+	# 0.95 m deep, not 0.66: at 20 m from the road a 0.66 m projection was a grey line the eye did
+	# not pick up (parent: "before aur after side-by-side rakhe to farq dhoondhna padta hai"). A real
+	# shop chhajja is a metre deep and throws a hard shadow band on the wall under it, and that band is
+	# what the eye actually reads - so the slab is deeper, the soffit is dark, and a shadow strip is
+	# painted on the wall directly beneath it.
+	if OS.get_environment("IBS_NOCHHAJJA2") == "":
+		_box_vc(st, pos + b * Vector3(0, 5.42, fs2 * (half + 0.475)), Vector3(foot + 0.10, 0.14, 0.95), b, conc)
+		_box_vc(st, pos + b * Vector3(0, 5.325, fs2 * (half + 0.88)), Vector3(foot + 0.10, 0.09, 0.14), b, Color("#3a352f"))
+		_box_vc(st, pos + b * Vector3(0, 5.20, fs2 * (half + 0.012)), Vector3(foot + 0.02, 0.30, 0.04), b, Color("#4b453d"))
+		for sxc: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(sxc * (half - 0.55), 5.14, fs2 * (half + 0.36)),
+				Vector3(0.13, 0.44, 0.70), b, conc_d.darkened(0.22))
 
 	# NO continuous floor bands. The old code ran a 0.46 m ledge right round every building at
 	# three heights, and with the model's own sills on top of it the whole facade read as a railing
@@ -8125,13 +8128,18 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			_box_vc(st, pos + b * Vector3(0, ly2, sx4 * (half + 0.05)), Vector3(foot + 0.10, 0.12, 0.10), b, conc_d)
 			_box_vc(st, pos + b * Vector3(sx4 * (half + 0.05), ly2, 0), Vector3(0.10, 0.12, foot + 0.10), b, conc_d)
 	for fl in range(1, floors):
-		if rng.randf() < 0.42:
+		# Every building gets one balcony on its top usable floor, on the STREET face. Balconies used
+		# to be a dice roll per floor (58%) with a 60/40 face split, so a whole row of shops could
+		# come out with nothing over the street - the parent asked to see a balcony on the building
+		# and there was none to see. The rest of the floors keep their dice, so the row still varies.
+		var force_bal: bool = (fl == floors - 1)
+		if not force_bal and rng.randf() < 0.42:
 			continue
 		var fy2: float = floor_h * float(fl) + 0.06
 		if fy2 < 5.4 or fy2 > top - 1.6:
 			continue
 		# which face: the street face most often, sometimes a side
-		var face_sgn: float = 1.0 if rng.randf() < 0.6 else - 1.0
+		var face_sgn: float = (signf(front) if absf(front) > 0.01 else 1.0) if force_bal else (1.0 if rng.randf() < 0.6 else - 1.0)
 		# A balcony is 2-3 m wide whatever the building is. Scaled off the footprint it came out 8-12 m
 		# wide on a 19 m block: a full floor slab hanging off the wall, which is exactly the "grey slab
 		# floating in the air" that was reported. Capped, it reads as a balcony.
@@ -8321,7 +8329,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	if idx % 2 == 0:
 		var ay: float = h * 0.75
 		if ay < top - 0.8:
-			var sgn: float = 1.0 if idx % 4 == 0 else - 1.0
+			# the split unit belongs on the street face, where a real one hangs over the shop; it used
+			# to go on the street face only for every fourth building and on the back for the rest,
+			# so from the road most blocks had no AC at all
+			var sgn: float = signf(front) if absf(front) > 0.01 else 1.0
 			var ax0: float = - foot * 0.22
 			var az0: float = sgn * (half + 0.28)
 			# recorded so a still camera can be aimed at a real unit instead of hunting for one
