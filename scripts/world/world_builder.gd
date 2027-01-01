@@ -7833,7 +7833,10 @@ func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx
 		var c: Color = Color("#dfe3e6").lerp(Color("#b2b8bc"), t0)
 		var y0: float = bottom + (top - bottom) * t0
 		var y1: float = bottom + (top - bottom) * float(si + 1) / 6.0
-		_box_vc(st, pos + Vector3(xf - sx * 0.06, (y0 + y1) * 0.5, 0), Vector3(0.07, y1 - y0 + 0.02, w), Basis(), c)
+		# STANDING PROUD, NOT SUNK (found 1 Jan): this was xf - sx*0.06, which for sx=+1 put the whole
+		# shutter 5.5 cm INSIDE the wall, so the face stayed bare however wide the front was. The
+		# shutter now sits out from the frame on the same side the frame does.
+		_box_vc(st, pos + Vector3(xf + sx * 0.06, (y0 + y1) * 0.5, 0), Vector3(0.07, y1 - y0 + 0.02, w), Basis(), c)
 	# board over the shutter, where a rider reads the shop name
 	_box_vc(st, pos + Vector3(xf, 3.05, 0), Vector3(0.14, 0.62, w + 0.20), Basis(), bc)
 	_box_vc(st, pos + Vector3(xf + sx * 0.09, 3.05, 0), Vector3(0.05, 0.40, w * 0.72), Basis(), bc.darkened(0.45))
