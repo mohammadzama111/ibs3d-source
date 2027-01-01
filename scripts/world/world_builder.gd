@@ -9220,6 +9220,29 @@ func _village_ground_patches() -> void :
 	root.add_child(mi)
 
 
+func _broadleaf_mesh(variant: int) -> ArrayMesh :
+	# A broadleaf tree in layers, at unit height: a tapered trunk, three thick branches angled out and
+	# up, and a leaf clump at each branch end plus one on the crown. Variant shifts the branch angle
+	# and the leaf tone, so three trees in a row are three different trees.
+	var st: = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bark: Color = Color("#4e3d2b").lerp(Color("#66523a"), 0.30 * float(variant))
+	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
+	var bb: = Basis()
+	var th: float = 0.54
+	_cyl_vc(st, Vector3(0, th * 0.5, 0), 0.048, th, 6, bb, bark)
+	for i in range(3):
+		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
+		var tip: Vector3 = Vector3(cos(ang) * 0.17, th + 0.15, sin(ang) * 0.17)
+		_bar(st, Vector3(0, th * 0.86, 0), tip, 0.036, bark)
+		for j in range(2):
+			var ang2: float = ang + float(j) * 1.4
+			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.07, 0.02 + 0.07 * float(j), sin(ang2) * 0.07)
+			_cyl_vc(st, cp, 0.145, 0.23, 8, bb, leaf.lerp(Color("#74b356"), 0.35 * float(j)))
+	_cyl_vc(st, Vector3(0, th + 0.25, 0), 0.165, 0.25, 8, bb, leaf.lightened(0.09))
+	return st.commit()
+
+
 func _village_treeline() -> void :
 	# UP ke gaon ke kinare par bald pahaad nahi hota - ghana ped hota hai. Four staggered rows of
 	# broadleaf trees (trunk + three canopy blobs, two draw calls total) between the village and the
@@ -9235,69 +9258,39 @@ func _village_treeline() -> void :
 				spots.append({"p": Vector3(x0 + rng.randf_range(-6.0, 6.0), 0.0, z + rng.randf_range(-3.0, 3.0)), 
 					"h": rng.randf_range(12.0, 27.0), "row": r})
 			z += rng.randf_range(7.5, 12.0)
-	var trunk: = CylinderMesh.new()
-	trunk.top_radius = 0.17
-	trunk.bottom_radius = 0.32
-	trunk.height = 1.0
-	trunk.radial_segments = 5
-	trunk.rings = 1
-	var canopy: = SphereMesh.new()
-	canopy.radius = 1.0
-	canopy.height = 1.75
-	# TRIM 3. 936 canopy spheres at 70 triangles each were 65,520 drawn triangles - the second
-	# heaviest node in the frame - and they sit 150-640 m away, where a canopy is a blob. At 5 x 3 the
-	# sphere is 30 triangles and the silhouette at that distance is the same. IBS_TREEHI=1 restores
-	# the old sphere so one camera can be rendered both ways and the frames diffed.
-	var tree_hi: bool = OS.get_environment("IBS_TREEHI") == "1"
-	canopy.radial_segments = 7 if tree_hi else 5
-	canopy.rings = 4 if tree_hi else 3
-	var tmat: = _mat(Color("#5a4632"), 0.0, 0.95)
+	# LAYERED TREES (parent, 1 Jan): three stacked spheres on a thin pole read as a flat blob, and a
+	# row of them is what made the treeline look cheap. Each tree is now a tapered trunk, three thick
+	# branches and leaf clumps at the branch ends, built at unit height and scaled per instance, in
+	# three variants so a row is not one repeated stamp. ~130 triangles a tree against 30 for the
+	# sphere it replaces: about +32k drawn primitives for 312 trees, well inside the 1M line.
+	var trees: Array = []
+	for v in range(3):
+		trees.append(_broadleaf_mesh(v))
 	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
 	lmat.vertex_color_use_as_albedo = true
-	var tmm: = MultiMesh.new()
-	tmm.transform_format = MultiMesh.TRANSFORM_3D
-	tmm.mesh = trunk
-	tmm.instance_count = spots.size()
-	var cmm: = MultiMesh.new()
-	cmm.transform_format = MultiMesh.TRANSFORM_3D
-	cmm.use_colors = true
-	cmm.mesh = canopy
-	cmm.instance_count = spots.size() * 3
-	var ci: = 0
+	var buckets: Array = [[], [], []]
 	for i in range(spots.size()):
-		var sp: Dictionary = spots[i]
-		var pos: Vector3 = sp["p"]
-		var h: float = sp["h"]
-		var yaw: = rng.randf_range(0.0, TAU)
-		var tb: = Basis(Vector3.UP, yaw).scaled(Vector3(1.0, h * 0.46, 1.0))
-		tmm.set_instance_transform(i, Transform3D(tb, Vector3(pos.x, h * 0.23, pos.z)))
-		# front rows deep green, back rows a cooler blue-green: distance reads as depth, not one flat mass
-		var rowi: int = int(sp["row"])
-		var base: Color
-		if rowi <= 1:
-			base = Color(0.52 + rng.randf_range(0.0, 0.16), 0.72 + rng.randf_range(0.0, 0.18), 0.46 + rng.randf_range(0.0, 0.12))
-		else:
-			base = Color(0.54 + rng.randf_range(0.0, 0.12), 0.70 + rng.randf_range(0.0, 0.14), 0.62 + rng.randf_range(0.0, 0.12))
-		for k in range(3):
-			var off: Vector3 = Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)) * (h * 0.09)
-			var cy: float = h * (0.40 + 0.17 * float(k))
-			var cs: float = h * (0.38 - 0.04 * float(k))
-			var cb: = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(cs, cs * 0.92, cs))
-			cmm.set_instance_transform(ci, Transform3D(cb, Vector3(pos.x + off.x, cy, pos.z + off.z)))
-			cmm.set_instance_color(ci, base)
-			ci += 1
-	var tmi: = MultiMeshInstance3D.new()
-	tmi.name = "VillageTreelineTrunks"
-	tmi.multimesh = tmm
-	tmi.material_override = tmat
-	tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(tmi)
-	var cmi: = MultiMeshInstance3D.new()
-	cmi.name = "VillageTreelineCanopy"
-	cmi.multimesh = cmm
-	cmi.material_override = lmat
-	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(cmi)
+		buckets[i % 3].append(spots[i])
+	for v in range(3):
+		var arr2: Array = buckets[v]
+		if arr2.is_empty():
+			continue
+		var mm3: = MultiMesh.new()
+		mm3.transform_format = MultiMesh.TRANSFORM_3D
+		mm3.mesh = trees[v]
+		mm3.instance_count = arr2.size()
+		for i in range(arr2.size()):
+			var sp2: Dictionary = arr2[i]
+			var p2: Vector3 = sp2["p"]
+			var h2: float = sp2["h"]
+			var yb: = Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(h2 * 0.85, h2, h2 * 0.85))
+			mm3.set_instance_transform(i, Transform3D(yb, p2))
+		var mmi4: = MultiMeshInstance3D.new()
+		mmi4.name = "VillageTreeline%d" % v
+		mmi4.multimesh = mm3
+		mmi4.material_override = lmat
+		mmi4.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi4)
 	print("treeline trees: ", spots.size())
 
 func _ridge_h(x: float, gap_c: float, gap_h: float) -> float :
