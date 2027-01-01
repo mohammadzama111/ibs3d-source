@@ -9220,10 +9220,48 @@ func _village_ground_patches() -> void :
 	root.add_child(mi)
 
 
+func _leaf_quad(st: SurfaceTool, c: Vector3, dir: Vector3, s: float, roll: float, col: Color) -> void :
+	# A leaf is ONE flat quad, not a box and not a sphere. At 12-27 m tree scale a 0.14 clump reads as
+	# a cube, which is exactly what the first layered pass looked like on screen (parent, 1 Jan: "gehre
+	# hare chaukor guchhe"). Each leaf fans out on its own angle, so the silhouette is ragged.
+	var d: Vector3 = dir.normalized()
+	var up: Vector3 = Vector3.UP if absf(d.dot(Vector3.UP)) < 0.92 else Vector3.RIGHT
+	var t1: Vector3 = d.cross(up).normalized()
+	var t2: Vector3 = d.cross(t1).normalized()
+	var cr: float = cos(roll)
+	var sr: float = sin(roll)
+	var a1: Vector3 = t1 * cr + t2 * sr
+	var a2: Vector3 = - t1 * sr + t2 * cr
+	var w: float = s
+	var h: float = s * 1.35
+	var p0: Vector3 = c - a1 * w - a2 * h * 0.30
+	var p1: Vector3 = c + a1 * w - a2 * h * 0.30
+	var p2: Vector3 = c + a1 * w * 0.65 + a2 * h
+	var p3: Vector3 = c - a1 * w * 0.65 + a2 * h
+	st.set_color(col)
+	for v in [p0, p1, p2, p0, p2, p3]:
+		st.set_normal(d)
+		st.add_vertex(v)
+
+
+func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, variant: int, sd: int, col: Color) -> void :
+	# One clump = n leaves spread over a sphere (golden-angle spiral, so they never line up), each
+	# leaf turned to its own direction and roll, each a slightly different size and tone.
+	for k in range(n):
+		var fi: float = (float(k) + 0.5) / float(n)
+		var y: float = 1.0 - 2.0 * fi
+		var rad: float = sqrt(maxf(0.0, 1.0 - y * y))
+		var th: float = float(k) * 2.399963 + 0.7 * float(variant) + 0.3 * float(sd)
+		var dir: Vector3 = Vector3(cos(th) * rad, y * 1.15, sin(th) * rad)
+		var pos: Vector3 = c + dir * r * 0.60
+		var sz: float = s * (0.78 + 0.12 * float((k + sd + variant) % 4))
+		_leaf_quad(st, pos, dir, sz, th * 1.7, col.lerp(Color("#8ac768"), 0.22 * float(k % 3)))
+
+
 func _broadleaf_mesh(variant: int) -> ArrayMesh :
 	# A broadleaf tree in layers, at unit height: a tapered trunk, three thick branches angled out and
-	# up, and a leaf clump at each branch end plus one on the crown. Variant shifts the branch angle
-	# and the leaf tone, so three trees in a row are three different trees.
+	# up, and a leaf clump at each branch end plus one on the crown. Each clump is 8-9 flat leaves.
+	# Variant shifts the branch angle and the leaf tone, so three trees in a row are three trees.
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bark: Color = Color("#4e3d2b").lerp(Color("#66523a"), 0.30 * float(variant))
@@ -9234,12 +9272,12 @@ func _broadleaf_mesh(variant: int) -> ArrayMesh :
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
 		var tip: Vector3 = Vector3(cos(ang) * 0.17, th + 0.15, sin(ang) * 0.17)
-		_bar(st, Vector3(0, th * 0.86, 0), tip, 0.036, bark)
+		_bar(st, Vector3(0, th * 0.86, 0), tip, 0.030, bark)
 		for j in range(2):
 			var ang2: float = ang + float(j) * 1.4
 			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.07, 0.02 + 0.07 * float(j), sin(ang2) * 0.07)
-			_cyl_vc(st, cp, 0.145, 0.23, 8, bb, leaf.lerp(Color("#74b356"), 0.35 * float(j)))
-	_cyl_vc(st, Vector3(0, th + 0.25, 0), 0.165, 0.25, 8, bb, leaf.lightened(0.09))
+			_leaf_clump(st, cp, 0.155, 0.085, 8, variant, i * 2 + j, leaf)
+	_leaf_clump(st, Vector3(0, th + 0.25, 0), 0.175, 0.090, 9, variant, 9, leaf.lightened(0.06))
 	return st.commit()
 
 
@@ -9268,6 +9306,7 @@ func _village_treeline() -> void :
 		trees.append(_broadleaf_mesh(v))
 	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
 	lmat.vertex_color_use_as_albedo = true
+	lmat.cull_mode = BaseMaterial3D.CULL_DISABLED  # leaves are single-sided quads
 	var buckets: Array = [[], [], []]
 	for i in range(spots.size()):
 		buckets[i % 3].append(spots[i])
@@ -9292,6 +9331,9 @@ func _village_treeline() -> void :
 		mmi4.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi4)
 	print("treeline trees: ", spots.size())
+	if OS.get_environment("IBS_TREEPROBE") != "":
+		for i in range(mini(6, spots.size())):
+			print("TREEPOS ", i, " ", spots[i]["p"], " h=", spots[i]["h"])
 
 func _ridge_h(x: float, gap_c: float, gap_h: float) -> float :
 	# 34-46 m with two crest lines so the skyline is not one smooth arc, and a dip at the road
