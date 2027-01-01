@@ -8149,7 +8149,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# what the eye actually reads - so the slab is deeper, the soffit is dark, and a shadow strip is
 	# painted on the wall directly beneath it.
 	if OS.get_environment("IBS_NOCHHAJJA2") == "":
-		_box_vc(st, pos + b * Vector3(0, 5.42, fs2 * (half + 0.475)), Vector3(foot + 0.10, 0.14, 0.95), b, conc)
+		_box_vc(st, pos + b * Vector3(0, 5.42, fs2 * (half + 0.475)), Vector3(foot + 0.10, 0.14, 0.95), b, Color(1,0,1) if OS.get_environment("IBS_DBG_SHOPCJ") == "1" else conc)
 		_box_vc(st, pos + b * Vector3(0, 5.325, fs2 * (half + 0.88)), Vector3(foot + 0.10, 0.09, 0.14), b, Color("#3a352f"))
 		_box_vc(st, pos + b * Vector3(0, 5.20, fs2 * (half + 0.012)), Vector3(foot + 0.02, 0.30, 0.04), b, Color("#4b453d"))
 		for sxc: float in [ - 1.0, 1.0]:
