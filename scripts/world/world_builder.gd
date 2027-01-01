@@ -8066,9 +8066,11 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 
 	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
 	# the roof ends as a flat cut and the building reads as a box with the lid off.
+	# IBS_DBG_ROOFCAP=1 paints the cap bright red: identify a pale slab before changing its size.
+	var cap_col: Color = Color(1.0, 0.0, 0.0) if OS.get_environment("IBS_DBG_ROOFCAP") == "1" else conc_d
 	for sx5: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, conc_d)
-		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, conc_d)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.12, 0.12, pw + 0.14), b, cap_col)
+		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + 0.06, 0), Vector3(pw + 0.14, 0.12, foot - pw * 2.0), b, cap_col)
 
 	# Corner shadow. Measured: the sun leaves BOTH visible faces of a block lit (dot with the sun
 	# +0.34 and +0.48), so a corner has almost no tone step and the building reads as a carton. A thin
@@ -8424,7 +8426,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			_box_vc(st, pos + b * Vector3(jx2, jy, jz2 - 0.05), Vector3(1.6, 1.5, 0.05), b, Color("#3c3a34"))
 			for sxi in range(7):
 				var jxo: float = - 0.66 + 0.22 * float(sxi)
-				_box_vc(st, pos + b * Vector3(jx2 + jxo, jy, jz2), Vector3(0.075, 1.42, 0.09), b, Color("#8f7f66"))
+				_box_vc(st, pos + b * Vector3(jx2 + jxo, jy, jz2), Vector3(0.075, 1.42, 0.09), b, Color(0.0, 0.0, 1.0) if OS.get_environment("IBS_DBG_JAMB") == "1" else Color("#8f7f66"))
 			for jyi in range(3):
 				var jyo: float = - 0.56 + 0.56 * float(jyi)
 				_box_vc(st, pos + b * Vector3(jx2, jy + jyo, jz2 + 0.01), Vector3(1.5, 0.07, 0.1), b, Color("#8f7f66"))
