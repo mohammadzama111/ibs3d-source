@@ -415,6 +415,7 @@ var _grime_st: SurfaceTool = null
 # even from a 10 cm grazing camera. Every new marking uses this, so none of them picks its own height.
 const PAINT_Y: float = 0.02 + 0.04
 var mat_marking: StandardMaterial3D
+var mat_patch: StandardMaterial3D
 var mat_drain: StandardMaterial3D
 var village_pois: Array = []
 var mat_grass: StandardMaterial3D
@@ -812,7 +813,7 @@ func _make_materials() -> void :
 	if OS.get_environment("IBS_MATDBG") != "":
 		mat_asphalt = _mat(Color("#00ff00"), 0.0, 1.0)
 	else:
-		mat_asphalt = _mat(Color("#3a4048"), 0.0, 0.82)
+		mat_asphalt = _mat(Color("#34393f"), 0.0, 0.82)
 	mat_asphalt.vertex_color_use_as_albedo = true
 	_apply_asphalt_texture(mat_asphalt)
 	# The road is drawn with a tiny shader instead of the standard material. Reason, measured:
@@ -1035,6 +1036,9 @@ func _make_materials() -> void :
 	# did not exist on screen (the earlier clip to 255 was measured under a brighter sun than the one
 	# the frame runs now). Road paint is a worn off-white: light enough to read as a line against
 	# L 90 asphalt, still under clipping.
+	mat_patch = _mat(Color(1, 1, 1), 0.0, 0.95)
+	mat_patch.vertex_color_use_as_albedo = true
+	mat_patch.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_marking = _mat(Color("#cfcabb"), 0.0, 0.75)
 	mat_drain = _mat(Color("#4a463f"), 0.0, 1.0)
 	mat_marking.emission_enabled = true
@@ -2115,9 +2119,9 @@ func _build_environment() -> void :
 	# line. The pale band above the barrier was the sky horizon colour itself (#b7c9d8, pixel
 	# 186,201,216); with haze this close to it, the empty distance reads as distance.
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 60.0
-	env.fog_depth_end = 520.0
-	env.fog_depth_curve = 1.4
+	env.fog_depth_begin = 55.0
+	env.fog_depth_end = 340.0
+	env.fog_depth_curve = 1.15
 	env.fog_light_color = Color("#9fb8cd")
 	env.fog_sky_affect = 0.0
 	env.fog_density = float(quality.get("fog_density", 0.0055))
@@ -2242,15 +2246,15 @@ func _build_ground() -> void :
 	# call or texture (the 3 GB phone pays nothing for this).
 	var n_broad: = FastNoiseLite.new()
 	n_broad.seed = 20913
-	n_broad.frequency = 0.0028
+	n_broad.frequency = 0.0015
 	n_broad.fractal_octaves = 3
 	var n_mid: = FastNoiseLite.new()
 	n_mid.seed = 88117
-	n_mid.frequency = 0.0061
+	n_mid.frequency = 0.0030
 	n_mid.fractal_octaves = 2
 	var n_worn: = FastNoiseLite.new()
 	n_worn.seed = 5512
-	n_worn.frequency = 0.0105
+	n_worn.frequency = 0.0042
 	n_worn.fractal_octaves = 2
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2329,15 +2333,15 @@ func _ground_tone_at(x: float, z: float) -> Color :
 	if _gt_nb == null:
 		_gt_nb = FastNoiseLite.new()
 		_gt_nb.seed = 20913
-		_gt_nb.frequency = 0.0028
+		_gt_nb.frequency = 0.0015
 		_gt_nb.fractal_octaves = 3
 		_gt_nm = FastNoiseLite.new()
 		_gt_nm.seed = 88117
-		_gt_nm.frequency = 0.0061
+		_gt_nm.frequency = 0.0030
 		_gt_nm.fractal_octaves = 2
 		_gt_nw = FastNoiseLite.new()
 		_gt_nw.seed = 5512
-		_gt_nw.frequency = 0.0105
+		_gt_nw.frequency = 0.0042
 		_gt_nw.fractal_octaves = 2
 	var half: = WorldLayout.WORLD_HALF
 	var step: = 25.0
@@ -2368,18 +2372,21 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	# Parent (1 Jan): the trees were standing on one flat yellow field, and grass vs dirt is what
 	# makes ground read. More green, more contrast between dry and green, and bigger, browner bare
 	# soil patches - all still vertex colour, so no extra draw call and nothing for the phone to pay.
-	var c: = Color(0.76, 0.80, 0.60)
-	c = c.lerp(Color(1.10, 0.96, 0.58), clampf((a - 0.34) * 2.8, 0.0, 1.0))
-	c = c.lerp(Color(0.46, 0.66, 0.34), clampf((0.46 - a) * 2.0, 0.0, 1.0))
-	var k: = 0.68 + b * 0.52
+	# Parent (1 Jan): the maidan still read as ONE olive tone at 38 m - the measured range was only
+	# ~40 points. Range doubled, patches made much bigger (noise frequencies cut roughly in half),
+	# so from 38 m three or four clearly different areas are visible instead of fine mottling.
+	var c: = Color(0.78, 0.82, 0.58)
+	c = c.lerp(Color(1.26, 1.02, 0.50), clampf((a - 0.36) * 3.4, 0.0, 1.0))
+	c = c.lerp(Color(0.28, 0.52, 0.20), clampf((0.48 - a) * 2.6, 0.0, 1.0))
+	var k: = 0.62 + b * 0.62
 	c = Color(c.r * k, c.g * k, c.b * k, 1.0)
 	# bare soil: bigger, browner patches, and a second softer ring round each of them
-	if w > 0.46:
-		var t: = clampf((w - 0.46) * 2.6, 0.0, 1.0) * 0.88
-		c = c.lerp(Color(0.58, 0.48, 0.34, 1.0), t)
-	elif w > 0.38:
-		var t2: = clampf((w - 0.38) * 3.0, 0.0, 1.0) * 0.40
-		c = c.lerp(Color(0.78, 0.72, 0.52, 1.0), t2)
+	if w > 0.44:
+		var t: = clampf((w - 0.44) * 2.8, 0.0, 1.0) * 0.92
+		c = c.lerp(Color(0.46, 0.34, 0.22, 1.0), t)
+	elif w > 0.34:
+		var t2: = clampf((w - 0.34) * 3.0, 0.0, 1.0) * 0.45
+		c = c.lerp(Color(0.74, 0.66, 0.44, 1.0), t2)
 	return c
 
 
@@ -3545,6 +3552,8 @@ func _build_roads() -> void :
 	road_skirt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var wear_st: = SurfaceTool.new()
 	wear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var apatch_st: = SurfaceTool.new()
+	apatch_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# per-slab tone: one quad per concrete slab, tinted a few percent either way
 	var slab_st: = SurfaceTool.new()
 	slab_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -3659,6 +3668,9 @@ func _build_roads() -> void :
 				# the 7 m footpath are one grey field: the eye has no edge to read, which is most of why
 				# the street looked like a wide painted slab. Same 0.15 m strip, 30-45 cm inside the kerb.
 				_edge_lines(mark_st, samples, float(road["width"]) * 0.5)
+				# repair patches on the carriageway: a city street of one flat grey tone was the
+				# parent's complaint, and a patch is the cheapest thing that breaks it up
+				_asphalt_patches(apatch_st, samples, float(road["width"]) * 0.5, 0.034)
 			elif kind_m == "mountain":
 				# A hill road with no line at all reads as a footpath, whatever its width. The ghat
 				# gets edge lines on both sides and no centre dashes: on a 10 m two-lane climb the
@@ -3730,6 +3742,7 @@ func _build_roads() -> void :
 	_city_zebra(mark_st)
 	if OS.get_environment("IBS_NOMARK") == "":
 		_finish_surface(mark_st, mat_marking, "RoadMarkings")
+	_finish_surface(apatch_st, mat_patch, "RoadAsphaltPatches")
 	_drain_st = null
 	_finish_surface(_drain_st_local, mat_drain, "FootpathDrains")
 	_finish_surface(slab_st, mat_slab, "RoadSlabTones")
@@ -3936,6 +3949,40 @@ func _road_patches(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float
 				var uy: = nrm * cos(ang) - dir * sin(ang)
 				_quad(st, c - ux * l - uy * wd, c + ux * l - uy * wd, c + ux * l + uy * wd, c - ux * l + uy * wd)
 			t += rng.randf_range(3.5, 7.5)
+
+
+func _asphalt_patches(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
+	# A repaired stretch of city asphalt: a squarer, darker cut-out with a dusty tone, laid a few cm
+	# above the road. LOCAL rng on purpose - drawing from the shared one would shift every later draw
+	# and re-roll the whole city (seed 20261222).
+	var r2: = RandomNumberGenerator.new()
+	r2.seed = 481516
+	for i in range(pts.size() - 1):
+		var p0: = pts[i]
+		var p1: = pts[i + 1]
+		var d: = p1 - p0
+		d.y = 0.0
+		var seg: = d.length()
+		if seg < 0.5:
+			continue
+		var dir: = d / seg
+		var nrm: = Vector3( - dir.z, 0.0, dir.x)
+		var t: float = r2.randf_range(0.0, 9.0)
+		while t < seg:
+			if r2.randf() < 0.34:
+				var c: Vector3 = p0 + dir * t + nrm * r2.randf_range( - hw * 0.72, hw * 0.72) + Vector3(0, y, 0)
+				var l: float = r2.randf_range(0.9, 2.4)
+				var wd: float = r2.randf_range(0.6, 1.6)
+				var ang: float = r2.randf_range( - 0.22, 0.22)
+				var ux: = dir * cos(ang) + nrm * sin(ang)
+				var uy: = nrm * cos(ang) - dir * sin(ang)
+				var tone: float = r2.randf_range(0.15, 0.31)
+				var col: = Color(tone, tone * 1.03, tone * 1.08)
+				for v in [c - ux * l - uy * wd, c + ux * l - uy * wd, c + ux * l + uy * wd, c - ux * l - uy * wd, c + ux * l + uy * wd, c - ux * l + uy * wd]:
+					st.set_color(col)
+					st.set_normal(Vector3.UP)
+					st.add_vertex(v)
+			t += r2.randf_range(6.0, 13.0)
 
 
 func _edge_bites(st: SurfaceTool, pts: PackedVector3Array, hw: float, y: float) -> void :
