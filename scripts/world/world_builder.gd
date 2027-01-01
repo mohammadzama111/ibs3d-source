@@ -9848,6 +9848,28 @@ func _city_wires() -> void :
 	# Cement pole, near-black wire. The first shot had the wires at metallic 0.4, so they caught the
 	# sky and rendered as bright white threads - they read as lines, not cable.
 	var pole_mat: = _mat(Color("#7a736a"), 0.0, 0.92)
+	# POLE SKIN (parent, 1 Jan): a flat colour on a plain box gave one hard vertical highlight and read
+	# as a plastic pipe. Cement poles are mottled and stained, so the material gets a 64 px tile of
+	# cement grain plus a few dark water stains, triplanar (the boxes carry no UVs) at about 1 m, so the
+	# texture follows the pole and never stretches.
+	var _pimg: = Image.create(64, 64, false, Image.FORMAT_RGB8)
+	var _pn: = FastNoiseLite.new()
+	_pn.seed = 6133
+	_pn.frequency = 0.22
+	var _pn2: = FastNoiseLite.new()
+	_pn2.seed = 9021
+	_pn2.frequency = 0.05
+	for _py in range(64):
+		for _px in range(64):
+			var _g: float = _pn.get_noise_2d(float(_px), float(_py)) * 0.5 + 0.5
+			var _st: float = _pn2.get_noise_2d(float(_px), float(_py)) * 0.5 + 0.5
+			var _v: float = 0.78 + 0.22 * _g - 0.18 * maxf(0.0, _st - 0.62) * 3.0
+			_pimg.set_pixel(_px, _py, Color(_v, _v * 0.985, _v * 0.955))
+	_pimg.generate_mipmaps()
+	pole_mat.albedo_texture = ImageTexture.create_from_image(_pimg)
+	pole_mat.uv1_triplanar = true
+	pole_mat.uv1_world_triplanar = true
+	pole_mat.uv1_scale = Vector3(1.1, 1.1, 1.1)
 	var wire_mat: = _mat(Color("#14141a"), 0.0, 0.85)
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -9885,7 +9907,9 @@ func _city_wires() -> void :
 				var st_use: SurfaceTool = st
 				if OS.get_environment("IBS_WIREOLD1") != "1":
 					st_use = _wire_st(pole_tiles, Vector3(bx.x, by, bx.z))
-				_box_mesh(st_use, Vector3(bx.x, by + 4.3, bx.z), Vector3(0.34, 8.6, 0.34), Basis.IDENTITY)
+				# THINNER (parent, 1 Jan): 0.34 m square read as a fat post from the bike; a real cement
+				# pole on a city street is about 0.26 m at the top of the run.
+				_box_mesh(st_use, Vector3(bx.x, by + 4.3, bx.z), Vector3(0.26, 8.6, 0.26), Basis.IDENTITY)
 				_box_mesh(st_use, Vector3(bx.x, by + 7.9, bx.z), Vector3(1.8, 0.14, 0.14), Basis.IDENTITY)
 				pole_n += 1
 				var top: = Vector3(bx.x, by + 7.9, bx.z)
