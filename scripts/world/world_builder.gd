@@ -473,6 +473,10 @@ var _bld_shadow: Array[Transform3D] = []
 # on the street. This counter is printed with the row total, so a building that silently loses its
 # frontage shows up in the build log instead of shipping as a blank ground floor.
 var _shop_fronts: int = 0
+# the last placed model's scaled AABB size and centre offset, so a caller can put geometry on the
+# model's ACTUAL face instead of on the nominal footprint
+var _last_model_size: Vector3 = Vector3.ZERO
+var _last_model_off: Vector3 = Vector3.ZERO
 var _shop_blds: int = 0
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
@@ -4974,7 +4978,7 @@ func _facade_for(i: int, floors: int = 0) -> Material:
 	return flat_src[absi(i) % flat_src.size()]
 
 
-func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null, board_side: float = 0.0) -> void :
+func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, facade: Material = null, board_side: float = 0.0) -> Vector3 :
 	var s: = _scene(path)
 	if s == null:
 		# a missing asset used to vanish without a trace, which is how four of every five
@@ -4982,7 +4986,7 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 		if not _missing_assets.has(path):
 			_missing_assets[path] = true
 			push_warning("missing model: " + path)
-		return
+		return Vector3.ZERO
 	var box: = _aabb_of(path)
 	var size: = box.size
 	var scale_mul: = 1.0
@@ -5015,6 +5019,14 @@ func _place_model(path: String, pos: Vector3, yaw_deg: float, target: Vector3, f
 	shape.position = pos + Vector3(0, bs.size.y * 0.5, 0)
 	body.add_child(shape)
 	root.add_child(body)
+	# ACTUAL FOOTPRINT (parent, 1 Jan): the kit is scaled by min(target.x/size.x, target.z/size.z),
+	# so the real footprint is NOT `foot` - one side comes out larger. Shop fronts sized from
+	# `foot` left a bare strip on that larger face; the caller now sizes the front from this. The
+	# centre offset matters just as much: the AABB centre is often not the model origin, so a front
+	# centred on `pos` lands off-centre on the face and leaves a bare strip at one end.
+	_last_model_size = size * scale_mul
+	_last_model_off = c_offset
+	return _last_model_size
 
 
 
@@ -5605,7 +5617,7 @@ func _build_city() -> void :
 			idx += 1
 			var height: = rng.randf_range(7.0, 16.0)
 			var yaw_b: = rng.randf_range( - 2.0, 2.0)
-			_place_model(path, Vector3(px, 0.05, pz), yaw_b, 
+			var _msize: Vector3 = _place_model(path, Vector3(px, 0.05, pz), yaw_b,
 				Vector3(foot, height, foot), _facade_for(idx, int(round(height / 2.9))), front_side)
 			_bld_boxes.append([Vector3(px, 0.0, pz), foot, height, path])
 			if OS.get_environment("IBS_BUILDPROBE") != "" and _bld_probe_count < 8:
@@ -5653,16 +5665,22 @@ func _build_city() -> void :
 				var sh_new: = SurfaceTool.new()
 				sh_new.begin(Mesh.PRIMITIVE_TRIANGLES)
 				shutter_cells[_ck] = sh_new
-			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz) + Vector3(_last_model_off.x, 0.0, _last_model_off.z), foot, front_side, idx, _msize.x, _msize.z)
 			# EVERY ROAD-FACING FACE, not just the row front (parent, 1 Jan): the row front faces z, so
 			# a plot that ends, or a row that turns a corner, left a blank plaster wall looking straight
 			# down the street - pixelprobe named it (@StaticBody3D@96, constant-x wall at -290.575).
 			# Both x faces of a row building look along the street, so both get a front now. That is
 			# three frontages per building, counted and asserted below.
-			_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, -1.0, idx)
-			_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, 1.0, idx)
-			_shop_fronts += 3
+			# the BACK z face is a street face too wherever a plot backs onto the next street: the tan
+			# wall right of the shutter in the 45 m frame was exactly that face, bare.
+			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz) + Vector3(_last_model_off.x, 0.0, _last_model_off.z), foot, - front_side, idx, _msize.x, _msize.z)
+			_shop_side_front(shop_st, Vector3(px, 0.05, pz) + Vector3(_last_model_off.x, 0.0, _last_model_off.z), foot, -1.0, idx, _msize.z, _msize.x)
+			_shop_side_front(shop_st, Vector3(px, 0.05, pz) + Vector3(_last_model_off.x, 0.0, _last_model_off.z), foot, 1.0, idx, _msize.z, _msize.x)
+			_shop_fronts += 4
 			_shop_blds += 1
+			if OS.get_environment("IBS_SHOPDBG") != "":
+				print("SHOPDBG idx=%d pos=(%.1f,%.1f) foot=%.2f model=(%.2f,%.2f) off=(%.2f,%.2f) front_w=%.2f side_w=%.2f" % [
+					idx, px, pz, foot, _msize.x, _msize.z, _last_model_off.x, _last_model_off.z, _msize.x * 0.96, _msize.z * 0.96])
 			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			# A frontage carries either a market cart or parked two-wheelers, never both: they were
@@ -5704,7 +5722,7 @@ func _build_city() -> void :
 	# THE GUARANTEE, PRINTED: a shop row building with no frontage is a blank ground floor on the
 	# street, which is exactly what the 45 m frame showed. Count them and fail loudly in the build
 	# log instead of shipping blank walls.
-	var _faces_expected: int = _shop_blds * 3
+	var _faces_expected: int = _shop_blds * 4
 	print("SHOPFRONT buildings=%d fronts=%d expected=%d missing=%d" % [_shop_blds, _shop_fronts, _faces_expected, _faces_expected - _shop_fronts])
 	if _shop_fronts < _faces_expected:
 		push_error("SHOPFRONT: %d of %d road-facing faces have no shop front" % [_faces_expected - _shop_fronts, _faces_expected])
@@ -7782,7 +7800,7 @@ func _end_face_ground(shop_st: SurfaceTool, pos: Vector3, foot: float, idx: int)
 			_box_vc(shop_st, pos + Vector3(zf + s2 * 0.035, ry, 0.0), Vector3(0.05, 0.06, bw - 0.05), Basis(), rib_col)
 
 
-func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx: int) -> void :
+func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx: int, face_w: float = 0.0, face_d: float = 0.0) -> void :
 	# CORNER SHOPS (parent, 1 Jan): a block's shop row faces the city centre along z, so the two
 	# buildings at the ENDS of the row show a blank plaster wall to the cross street - that is the
 	# cream building in the 45 m frame, and it is the class of bug, not one building. A corner shop
@@ -7791,8 +7809,13 @@ func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx
 	# FULL SIDE FRONTAGE (parent, 1 Jan): 0.72 of the footprint left a bare tan strip at each end of
 	# the face, and a pixelprobe at (620,315) proved that strip is the SAME wall (@StaticBody3D@96) -
 	# so it was the width maths, not a missing front. 0.92 covers the face.
-	var w: float = foot * 0.92
-	var xf: float = sx * (foot * 0.5 + 0.03)
+	# WIDTH IS NOT DEPTH (parent, 1 Jan): the front on an X face spans the model's Z size but must stand
+	# off the model's X half-extent. Using one number for both put the whole front 1.8 m INSIDE the wall
+	# on a 19 m kit, which is why the face still looked bare after the width fix.
+	var _fw: float = face_w if face_w > 0.01 else foot
+	var _fd: float = face_d if face_d > 0.01 else foot
+	var w: float = _fw * 0.96
+	var xf: float = sx * (_fd * 0.5 + 0.03)
 	var cols: = [Color("#f0c93a"), Color("#d94f3d"), Color("#f4f1e6"), Color("#3f8fbf"), Color("#2f8f5b")]
 	var bc: Color = cols[(idx + 2) % cols.size()]
 	# plinth + grime line, same as the main front so the corner reads as one shop
@@ -7816,15 +7839,17 @@ func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx
 	_box_vc(st, pos + Vector3(xf + sx * 0.09, 3.05, 0), Vector3(0.05, 0.40, w * 0.72), Basis(), bc.darkened(0.45))
 
 
-func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
+func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, face_w: float = 0.0, face_d: float = 0.0) -> void :
 	# The ground floor is what makes a block a bazaar. A whitewashed frame with glass or a rolling
 	# shutter, a painted board over it, and the shop's name where a rider can read it at speed.
 	# FULL FRONTAGE (parent, 1 Jan): at 0.78 of the footprint the front covered most of the wall but
 	# left a bare strip each side, and from the road that strip is what the eye lands on - the cream
 	# building in the 45 m frame showed one small dark shutter in a large blank tan wall. 0.94 fills
 	# the frontage, which is what a bazaar row looks like.
-	var w: float = foot * 0.94
-	var zf: float = side * (foot * 0.5 + 0.03)
+	var _fw: float = face_w if face_w > 0.01 else foot
+	var _fd: float = face_d if face_d > 0.01 else foot
+	var w: float = _fw * 0.96
+	var zf: float = side * (_fd * 0.5 + 0.03)
 	# the paint schemes an Indian shop board actually uses: haldi yellow under red lettering, white
 	# under blue, gerua, firozi, hara - not six shades of cream
 	var board_cols: = [Color("#f0c93a"), Color("#d94f3d"), Color("#f4f1e6"), Color("#3f8fbf"),
