@@ -9255,7 +9255,11 @@ func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, varian
 		var dir: Vector3 = Vector3(cos(th) * rad, y * 1.15, sin(th) * rad)
 		var pos: Vector3 = c + dir * r * 0.60
 		var sz: float = s * (0.78 + 0.12 * float((k + sd + variant) % 4))
-		_leaf_quad(st, pos, dir, sz, th * 1.7, col.lerp(Color("#8ac768"), 0.22 * float(k % 3)))
+		# TONE BY HEIGHT (parent, 1 Jan): the top of a tree is in the light and the bottom is in its
+		# own shade. One flat tone made the canopy read as a sheet; this is a colour, not a light.
+		var hf: float = clampf((pos.y - 0.50) / 0.42, 0.0, 1.0)
+		var tc: Color = col.darkened(0.34).lerp(col.lightened(0.20), hf)
+		_leaf_quad(st, pos, dir, sz, th * 1.7, tc.lerp(Color("#8ac768"), 0.18 * float(k % 3)))
 
 
 func _broadleaf_mesh(variant: int) -> ArrayMesh :
@@ -9268,16 +9272,25 @@ func _broadleaf_mesh(variant: int) -> ArrayMesh :
 	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
 	var bb: = Basis()
 	var th: float = 0.54
-	_cyl_vc(st, Vector3(0, th * 0.5, 0), 0.048, th, 6, bb, bark)
+	# TAPER (parent, 1 Jan): a straight cylinder read as a pole with a bunch on top. Two stacked drums,
+	# the lower one thicker, give the trunk a real taper from 0.068 to 0.030 over its height.
+	_cyl_vc(st, Vector3(0, th * 0.26, 0), 0.068, th * 0.52, 6, bb, bark.darkened(0.10))
+	_cyl_vc(st, Vector3(0, th * 0.75, 0), 0.045, th * 0.46, 6, bb, bark)
+	var core: Color = leaf.darkened(0.26)
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
-		var tip: Vector3 = Vector3(cos(ang) * 0.17, th + 0.15, sin(ang) * 0.17)
-		_bar(st, Vector3(0, th * 0.86, 0), tip, 0.030, bark)
+		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
+		var tip: Vector3 = Vector3(cos(ang) * 0.225, th + 0.185, sin(ang) * 0.225)
+		_bar(st, Vector3(0, th * 0.84, 0), tip, 0.030, bark)
 		for j in range(2):
 			var ang2: float = ang + float(j) * 1.4
-			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.07, 0.02 + 0.07 * float(j), sin(ang2) * 0.07)
-			_leaf_clump(st, cp, 0.155, 0.085, 8, variant, i * 2 + j, leaf)
-	_leaf_clump(st, Vector3(0, th + 0.25, 0), 0.175, 0.090, 9, variant, 9, leaf.lightened(0.06))
+			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.055, 0.015 + 0.062 * float(j), sin(ang2) * 0.055)
+			# CORE FIRST (parent, 1 Jan): leaf cards alone never look dense, least of all at 45 m. A
+			# cheap dark mass sits inside every clump; the cards give the edge, the core gives the body.
+			_cyl_vc(st, cp, 0.098, 0.170, 6, bb, core.lerp(core.lightened(0.10), 0.5 * float(j)))
+			_leaf_clump(st, cp, 0.150, 0.052, 14, variant, i * 2 + j, leaf)
+	_cyl_vc(st, Vector3(0, th + 0.25, 0), 0.150, 0.235, 6, bb, core.lightened(0.10))
+	_leaf_clump(st, Vector3(0, th + 0.26, 0), 0.170, 0.055, 16, variant, 9, leaf.lightened(0.10))
 	return st.commit()
 
 
