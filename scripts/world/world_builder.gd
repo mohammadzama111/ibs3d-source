@@ -3743,7 +3743,9 @@ func _build_roads() -> void :
 				_ribbon(target, samples, float(road["width"]) * 0.5, 0.02)
 
 			if OS.get_environment("IBS_NOTSH") == "":
-				_ribbon(target, samples, float(road["width"]) * 0.5 + 1.6, 0.008, true)
+				# the shoulder ribbon only needs to sit UNDER the kerb now: it used to run 1.6 m out in
+				# asphalt tone, which is the strip that hid the footpath.
+				_ribbon(target, samples, float(road["width"]) * 0.5 + 0.30, 0.008, true)
 			# every road gets the same edge treatment: fill where the ground falls away, cut where it
 			# rises. A highway across a valley has the same floating edge as the ghat road.
 			var kind_here: String = String(road["kind"])
@@ -3802,7 +3804,11 @@ func _build_roads() -> void :
 				# 4.2 m: the strip a pedestrian actually walks on. At 1.5 m the paving stopped at the
 				# kerb and everything between it and the block edge was grass - the "footpath is
 				# grass" the parent called out.
-				_road_footpath(kerb_face, kerb_top, samples, float(road["width"]) * 0.5 + 1.55, 4.2)
+				# THE FOOTPATH STARTS AT THE KERB (parent, 1 Jan): it used to start 1.55 m out, and the
+				# asphalt shoulder ribbon filled that gap, so from the road the left side had no visible
+				# footpath at all - the road appeared to run straight into the ground. The paving now
+				# begins 12 cm outside the carriageway edge, behind the kerb face.
+				_road_footpath(kerb_face, kerb_top, samples, float(road["width"]) * 0.5 + 0.12, 4.2)
 		var circuit: = WorldLayout.road_circuit(road)
 		if circuit.size() > 3:
 			circuits.append({"name": String(road["name"]), "points": circuit, 
