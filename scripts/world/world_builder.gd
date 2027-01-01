@@ -387,7 +387,11 @@ void fragment() {
 	// distance. One extra sample on the biggest surface in the frame, nothing more.
 	vec3 macro = texture(grain, wpos.xz * 0.05).rgb;
 	float mo = clamp(1.0 + (macro.r - 1.0) * 2.4, 0.74, 1.24);
-	vec3 base = vec3(0.205, 0.203, 0.198);
+	// STREET CONTRAST (parent, 1 Jan): measured at the 45 m street camera the asphalt sat at L 76-81
+	// against a footpath at L 100-112, so road and footpath read as one surface. The road is drawn by
+	// THIS shader, not by mat_asphalt (changing that material's albedo moved no pixel - proved by
+	// rendering after the change and measuring the same five road pixels). Base drops 0.205 -> 0.150.
+	vec3 base = vec3(0.150, 0.149, 0.145);
 	ALBEDO = base * g * mo * mix(vec3(1.0), COLOR.rgb, use_vertex_color);
 	if (flat_normal > 0.5) {
 		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
