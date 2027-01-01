@@ -210,6 +210,9 @@ func _ready() -> void:
 			var best_node: String = "none"
 			var best_mat: String = "none"
 			var best_surf: int = -1
+			var best_uv: Vector2 = Vector2(-1, -1)
+			var best_u: float = 0.0
+			var best_v: float = 0.0
 			var n_tris: int = 0
 			var n_nodes: int = 0
 			for n3 in world.find_children("*", "GeometryInstance3D", true, false):
@@ -241,6 +244,7 @@ func _ready() -> void:
 					for si2 in range(m5.get_surface_count()):
 						var arr2: Array = m5.surface_get_arrays(si2)
 						var vs: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+						var uvs: PackedVector2Array = arr2[Mesh.ARRAY_TEX_UV] if arr2.size() > Mesh.ARRAY_TEX_UV and arr2[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 						var idx: PackedInt32Array = arr2[Mesh.ARRAY_INDEX] if arr2[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 						var tri: int = idx.size() / 3 if idx.size() > 0 else vs.size() / 3
 						n_tris += tri
@@ -267,6 +271,10 @@ func _ready() -> void:
 							var tt: float = e2.dot(qv) * inv_det
 							if tt > 1e-4 and tt < best_t:
 								best_t = tt
+								best_u = uu
+								best_v = vv
+								if uvs.size() > 0:
+									best_uv = uvs[i0] * (1.0 - uu - vv) + uvs[i1] * uu + uvs[i2] * vv
 								var lp: Vector3 = lo + ld * tt
 								best_p = xfi * lp
 								var ln: Vector3 = e1.cross(e2).normalized()
@@ -287,6 +295,35 @@ func _ready() -> void:
 								else:
 									best_mat = mt2.get_class() + ":" + String(mt2.resource_path).get_file()
 			if best_node != "none":
+				# the atlas texel under the hit UV: a pale pixel on screen is only the texture's fault
+				# if the texel itself is pale, otherwise it is lighting or tonemapping
+				if best_uv.x >= 0.0:
+					var tm: Material = null
+					for n4 in world.find_children("*", "GeometryInstance3D", true, false):
+						var g4: GeometryInstance3D = n4
+						if String(world.get_path_to(g4)) != best_node:
+							continue
+						var m6: Mesh = null
+						if g4 is MeshInstance3D:
+							m6 = (g4 as MeshInstance3D).mesh
+						elif g4 is MultiMeshInstance3D and (g4 as MultiMeshInstance3D).multimesh:
+							m6 = (g4 as MultiMeshInstance3D).multimesh.mesh
+						if m6 != null and best_surf >= 0 and best_surf < m6.get_surface_count():
+							tm = m6.surface_get_material(best_surf)
+						break
+					if tm is StandardMaterial3D and (tm as StandardMaterial3D).albedo_texture != null:
+						var ti: Image = (tm as StandardMaterial3D).albedo_texture.get_image()
+						if ti != null:
+							if ti.is_compressed():
+								ti.decompress()
+							var tx: int = int(floor(best_uv.x * float(ti.get_width()))) % ti.get_width()
+							var ty: int = int(floor(best_uv.y * float(ti.get_height()))) % ti.get_height()
+							if tx < 0:
+								tx += ti.get_width()
+							if ty < 0:
+								ty += ti.get_height()
+							var tc: Color = ti.get_pixel(tx, ty)
+							print("RAYUV (%d,%d) uv=(%.3f,%.3f) texel=(%d,%d) rgb=(%.2f,%.2f,%.2f) lum=%.1f" % [int(spx), int(spy), best_uv.x, best_uv.y, tx, ty, tc.r, tc.g, tc.b, 255.0 * (0.2126 * tc.r + 0.7152 * tc.g + 0.0722 * tc.b)])
 				print("RAYPIX (%d,%d) hit=%s normal=(%.2f,%.2f,%.2f) dist=%.2f surf=%d node=%s mat=%s" % [int(spx), int(spy), str(best_p), best_n.x, best_n.y, best_n.z, best_t, best_surf, best_node, best_mat])
 			else:
 				print("RAYPIX (%d,%d) hit=none nodes=%d tris=%d" % [int(spx), int(spy), n_nodes, n_tris])

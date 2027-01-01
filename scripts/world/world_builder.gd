@@ -8066,9 +8066,13 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# y 9.3 to 11.3 - the model's own parapet, above my cap, and no colour of mine reaches it. So my
 	# parapet runs up over it: 1.15 m of crown, and the cap goes on top of that.
 	var crown: float = 1.15
+	# PARAPET TONE (measured, 1 Jan): the ID pass put 58% of the pale pixels on one batched mesh and an
+	# orange debug paint proved it is this parapet - my own concrete, lit by sun + ambient up past 200
+	# however the base tone was set. So the parapet gets its own, darker tone instead of the wall's.
+	var par_col: Color = Color(1.0, 0.5, 0.0) if OS.get_environment("IBS_DBG_PARAPET") == "1" else conc.darkened(0.34)
 	for sx: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + (ph + crown) * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph + crown, pw), b, conc)
-		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + (ph + crown) * 0.5, 0), Vector3(pw, ph + crown, foot - pw * 2.0), b, conc)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + (ph + crown) * 0.5, sx * (half - pw * 0.5)), Vector3(foot, ph + crown, pw), b, par_col)
+		_box_vc(st, pos + b * Vector3(sx * (half - pw * 0.5), top - 0.45 + (ph + crown) * 0.5, 0), Vector3(pw, ph + crown, foot - pw * 2.0), b, par_col)
 
 	# roof cap: a 12 cm band overhanging the parapet by 6 cm, with the drip on the outside. Without it
 	# the roof ends as a flat cut and the building reads as a box with the lid off.
@@ -8170,9 +8174,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var ly2: float = floor_h * float(fl2)
 		if ly2 < 5.45 or ly2 > top - 1.5:
 			continue
+		var fl_col: Color = Color(1.0, 0.0, 1.0) if OS.get_environment("IBS_DBG_FLOORLINE") == "1" else conc_d
 		for sx4: float in [ - 1.0, 1.0]:
-			_box_vc(st, pos + b * Vector3(0, ly2, sx4 * (half + 0.05)), Vector3(foot + 0.10, 0.12, 0.10), b, conc_d)
-			_box_vc(st, pos + b * Vector3(sx4 * (half + 0.05), ly2, 0), Vector3(0.10, 0.12, foot + 0.10), b, conc_d)
+			_box_vc(st, pos + b * Vector3(0, ly2, sx4 * (half + 0.05)), Vector3(foot + 0.10, 0.12, 0.10), b, fl_col)
+			_box_vc(st, pos + b * Vector3(sx4 * (half + 0.05), ly2, 0), Vector3(0.10, 0.12, foot + 0.10), b, fl_col)
 	for fl in range(1, floors):
 		# Pinning a balcony on every building's top floor was tried on 1 Jan and pulled straight back
 		# out: with the AC also forced onto the street face it pushed the CAP camera from 980,739 to
@@ -8290,8 +8295,9 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var pil_y: float = (pil_top + pil_bot) * 0.5
 		for sx3: float in [ - 1.0, 1.0]:
 			for sz3: float in [ - 1.0, 1.0]:
+				var pil_col: Color = Color(0.0, 1.0, 1.0) if OS.get_environment("IBS_DBG_PILASTER") == "1" else conc_b
 				_box_vc(st, pos + b * Vector3(sx3 * (half - 0.15), pil_y, sz3 * (half - 0.15)), 
-					Vector3(0.34, pil_h, 0.34), b, conc_b)
+					Vector3(0.34, pil_h, 0.34), b, pil_col)
 
 	# Panel joints: one recessed groove down the middle third of every face, so a wall that is 9-19 m
 	# wide is no longer one unbroken pastel panel. They sit 0.02 m proud of the wall (a real recess

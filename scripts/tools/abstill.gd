@@ -63,6 +63,23 @@ func _ready() -> void :
 				gi.visible = false
 				hid += 1
 		print("HIDE ", hide_kw, " nodes=", hid)
+	# IBS_IDPASS=1: paint every top-level geometry node in its own flat colour, no lighting and no
+	# texture, and print the legend. One render then names the node that owns a pale band: the pixels
+	# that are pale in the normal frame are looked up in this frame, and the colour that fills them is
+	# the owner. Six hide-renders become one.
+	if OS.get_environment("IBS_IDPASS") != "":
+		var idx_id: int = 0
+		for n in world.get_children():
+			if not (n is GeometryInstance3D):
+				continue
+			var gi: GeometryInstance3D = n
+			var m: StandardMaterial3D = StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color8((idx_id * 37) % 251, (idx_id * 91) % 241, (idx_id * 53) % 239)
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			gi.material_override = m
+			print("ID %d %s %d,%d,%d" % [idx_id, String(n.name), int(m.albedo_color.r8), int(m.albedo_color.g8), int(m.albedo_color.b8)])
+			idx_id += 1
 	var cam: Node = world.get("cam")
 	# IBS_CAMOFF="x,y,z" nudges the still camera (used to frame a shop board from a known distance);
 	# the world itself does not move, so two shots with the same offset are still comparable
