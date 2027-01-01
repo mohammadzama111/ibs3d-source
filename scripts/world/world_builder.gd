@@ -8163,13 +8163,17 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		# out: with the AC also forced onto the street face it pushed the CAP camera from 980,739 to
 		# 1,083,611 drawn primitives, over the 1M line the parent set for a 3 GB phone. Pinning comes
 		# back only together with a cut somewhere else.
-		if rng.randf() < 0.42:
+		# PINNED (parent, 1 Jan): every building gets one balcony on its top usable floor, on the
+		# STREET face. As a dice roll a whole row of shops could come out with nothing over the street,
+		# so the frame the parent asked for had no balcony in it to see. Other floors keep their dice.
+		var force_bal: bool = (fl == floors - 1)
+		if not force_bal and rng.randf() < 0.42:
 			continue
 		var fy2: float = floor_h * float(fl) + 0.06
 		if fy2 < 5.4 or fy2 > top - 1.6:
 			continue
 		# which face: the street face most often, sometimes a side
-		var face_sgn: float = 1.0 if rng.randf() < 0.6 else - 1.0
+		var face_sgn: float = (signf(front) if absf(front) > 0.01 else 1.0) if force_bal else (1.0 if rng.randf() < 0.6 else - 1.0)
 		# A balcony is 2-3 m wide whatever the building is. Scaled off the footprint it came out 8-12 m
 		# wide on a 19 m block: a full floor slab hanging off the wall, which is exactly the "grey slab
 		# floating in the air" that was reported. Capped, it reads as a balcony.
@@ -8359,7 +8363,9 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	if idx % 2 == 0:
 		var ay: float = h * 0.75
 		if ay < top - 0.8:
-			var sgn: float = 1.0 if idx % 4 == 0 else - 1.0
+			# PINNED: the split unit hangs on the street face, where a real one sits over the shop.
+			# As a dice roll it was on the street face for every fourth building only.
+			var sgn: float = signf(front) if absf(front) > 0.01 else 1.0
 			var ax0: float = - foot * 0.22
 			var az0: float = sgn * (half + 0.28)
 			# recorded so a still camera can be aimed at a real unit instead of hunting for one
@@ -9267,7 +9273,12 @@ func _wire_st(tiles: Dictionary, p: Vector3) -> SurfaceTool :
 	# 200 m tiles, not 110: measured at the bike camera, 110 m = 825,935 prim / 614 dc, 200 m =
 	# 834,019 / 588, 320 m = 845,435 / 586. A draw call is worth more than 8k far triangles, and
 	# 200 m is where the dc curve flattens. IBS_WIRETILE overrides it.
-	var _wt: float = 200.0
+	# PINNED BALCONY/AC + 180 m lamps (parent, 1 Jan): the pinning costs 12 dc, so the dc has to come
+	# back from the same lever the parent named - a bigger cell. 320 m wire tiles: measured with the
+	# pinned build at the CAP camera, 200 m = 937,047 prim / 601 dc, 320 m = 948,587 / 588. Prim is
+	# under the 1M line with 51k spare, dc is back under the parent's 590. The still camera is
+	# pixel-identical (0 of 504,000 px) between the two, so the far-wire chunking is invisible.
+	var _wt: float = 320.0
 	if OS.get_environment("IBS_WIRETILE") != "":
 		_wt = maxf(60.0, float(OS.get_environment("IBS_WIRETILE")))
 	var key: Vector2i = Vector2i(int(floor(p.x / _wt)), int(floor(p.z / _wt)))
@@ -11624,7 +11635,9 @@ func _lamp_cell(pos: Vector3) -> Dictionary :
 	# 150 m cells, not 120: a draw call costs more on a 3 GB phone than a few far triangles, and the
 	# road split needs the draw calls back. Measured: 120 m = 824,027 prim / 621 dc, 150 m = 825,935 /
 	# 614, 180 m = 827,951 / 614, 240 m = 837,791 / 618. 150 is the knee. IBS_LAMPCELL overrides it.
-	var _lc: float = 150.0
+	# PINNED (parent, 1 Jan): 180 m, not 150. With the balcony/AC pinning the CAP camera sat at 601 dc,
+	# 11 over the parent's ceiling; 180 m cells bring it to 588 with prim still under 1M.
+	var _lc: float = 180.0
 	if OS.get_environment("IBS_LAMPCELL") != "":
 		_lc = maxf(60.0, float(OS.get_environment("IBS_LAMPCELL")))
 	var key: String = "%d_%d" % [int(floor(pos.x / _lc)), int(floor(pos.z / _lc))]
