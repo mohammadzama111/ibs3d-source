@@ -2022,6 +2022,14 @@ func build_all(parts: PackedStringArray = PackedStringArray()) -> void :
 		_batcher.flush(root)
 		batch_static_props()
 	fix_flat_winding()
+	# TRIM 4. Every ghat node stops drawing past 340 m. Measured from the bike camera: the ghat is not
+	# visible at all there (0 pixels differ with it on and off), yet it was the heaviest thing in the
+	# frame at 144,548 primitives. Nothing on the river is readable at 340 m, and the ghat has its own
+	# close-up cameras when the bike rides down to it.
+	for _gn in root.get_children():
+		if _gn is GeometryInstance3D and String(_gn.name).begins_with("Ghat"):
+			(_gn as GeometryInstance3D).visibility_range_end = 340.0
+			(_gn as GeometryInstance3D).visibility_range_end_margin = 30.0
 
 
 func _build_environment() -> void :
@@ -11032,6 +11040,12 @@ func _ghat_rock_cut() -> void :
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatRockCut"
 	mi.mesh = mesh
+	# TRIM 4 (parent's own instruction for the ghat): it is 300+ m from the city and it was the single
+	# heaviest thing the bike camera drew - 144,548 primitives across 6 nodes, more than the whole road
+	# surface. The mesh is not split; it just stops drawing past 340 m, which is where a rock cut on the
+	# river is no longer readable anyway.
+	mi.visibility_range_end = 340.0
+	mi.visibility_range_end_margin = 30.0
 	root.add_child(mi)
 	# solid, so the bike cannot ride through the cut face
 	var body: = StaticBody3D.new()
@@ -11164,6 +11178,8 @@ func _ghat_embankment() -> void :
 	var mi: = MeshInstance3D.new()
 	mi.name = "GhatEmbankment"
 	mi.mesh = mesh
+	mi.visibility_range_end = 340.0
+	mi.visibility_range_end_margin = 30.0
 	root.add_child(mi)
 
 
