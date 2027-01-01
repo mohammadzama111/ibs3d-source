@@ -9144,8 +9144,13 @@ func _village_treeline() -> void :
 	var canopy: = SphereMesh.new()
 	canopy.radius = 1.0
 	canopy.height = 1.75
-	canopy.radial_segments = 7
-	canopy.rings = 4
+	# TRIM 3. 936 canopy spheres at 70 triangles each were 65,520 drawn triangles - the second
+	# heaviest node in the frame - and they sit 150-640 m away, where a canopy is a blob. At 5 x 3 the
+	# sphere is 30 triangles and the silhouette at that distance is the same. IBS_TREEHI=1 restores
+	# the old sphere so one camera can be rendered both ways and the frames diffed.
+	var tree_hi: bool = OS.get_environment("IBS_TREEHI") == "1"
+	canopy.radial_segments = 7 if tree_hi else 5
+	canopy.rings = 4 if tree_hi else 3
 	var tmat: = _mat(Color("#5a4632"), 0.0, 0.95)
 	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
 	lmat.vertex_color_use_as_albedo = true
