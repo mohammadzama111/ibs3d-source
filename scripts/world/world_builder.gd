@@ -8198,7 +8198,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var slab_y: float = fy2
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
-			Vector3(bw, 0.24, bd), b, conc)
+			Vector3(bw, 0.24, bd), b, conc.darkened(0.12))
 		# The slab and its parapet were both the same light concrete, so from the street the balcony
 		# read as a white shelf stuck on the wall: no thickness, no shadow, nothing under it. A 7 cm
 		# dark rim under the slab edge gives it the soffit shadow a real cantilever throws, and a dark
@@ -8737,12 +8737,22 @@ func _balcony(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: float,
 	var bd: float = 0.95 + 0.15 * float(idx % 3)
 	var bx: float = bx_in if bx_in < 1.0e8 else (0.0 if idx % 2 == 0 else (half - bw * 0.5 - 0.35) * (1.0 if idx % 4 == 1 else - 1.0))
 	# slab
-	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc)
-	# front parapet, waist high
-	_box_vc(st, pos + b * Vector3(bx, slab_y + 0.54, face_sgn * (half + bd - 0.06)), Vector3(bw, 0.92, 0.14), b, conc_d)
+	_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), Vector3(bw, 0.18, bd), b, conc.darkened(0.12))
+	# a dark rim under the slab edge: a pale slab on a pale wall has no underside and floats
+	_box_vc(st, pos + b * Vector3(bx, slab_y - 0.11, face_sgn * (half + bd * 0.5)), Vector3(bw + 0.01, 0.06, bd + 0.01), b, Color("#5f5a52"))
+	# RAILING (parent, 1 Jan): the pale open frame read as scaffolding. Two real kinds only -
+	# a solid plaster parapet, or straight vertical bars with a top rail. Every fourth balcony gets
+	# bars, so a row is not one repeated wall either.
+	if idx % 4 == 1:
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.97, face_sgn * (half + bd - 0.06)), Vector3(bw, 0.08, 0.10), b, Color("#4a4d4f"))
+		for kb in range(7):
+			var bxp: float = bx - bw * 0.5 + 0.12 + (bw - 0.24) * float(kb) / 6.0
+			_box_vc(st, pos + b * Vector3(bxp, slab_y + 0.54, face_sgn * (half + bd - 0.06)), Vector3(0.05, 0.86, 0.05), b, Color("#4a4d4f"))
+	else:
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.54, face_sgn * (half + bd - 0.06)), Vector3(bw, 0.92, 0.14), b, conc_d.darkened(0.12))
 	# returns on both sides, so the balcony reads as a box and not as a floating ledge
 	for sxe: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.07), slab_y + 0.54, face_sgn * (half + bd * 0.5)), Vector3(0.14, 0.92, bd), b, conc_d)
+		_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.07), slab_y + 0.54, face_sgn * (half + bd * 0.5)), Vector3(0.14, 0.92, bd), b, conc_d.darkened(0.12))
 	if light:
 		return
 	# chhajja eyebrow with two brackets
@@ -8779,10 +8789,12 @@ func _balcony_row(st: SurfaceTool, b: Basis, pos: Vector3, half: float, foot: fl
 	for k in range(3):
 		_balcony(st, b, pos, half, foot, slab_y, face_sgn, idx + k, conc, conc_d, x0 + float(k) * (bw + gap), true, bw)
 	# one chhajja slab over the whole row, with a bracket between the balconies
-	_box_vc(st, pos + b * Vector3(0.0, slab_y + 2.16, face_sgn * (half + bd * 0.55)), Vector3(span + 0.5, 0.12, bd * 0.95), b, conc)
+	# shallower and darker, and the supports are 26 cm walls, not 12 cm posts: a pale slab on thin
+	# posts is exactly the scaffolding look the parent called out
+	_box_vc(st, pos + b * Vector3(0.0, slab_y + 2.16, face_sgn * (half + bd * 0.42)), Vector3(span + 0.5, 0.14, bd * 0.72), b, conc.darkened(0.10))
 	for k2 in range(4):
 		var bx2: float = - span * 0.5 - 0.2 + float(k2) * (span + 0.4) / 3.0
-		_box_vc(st, pos + b * Vector3(bx2, slab_y + 2.00, face_sgn * (half + bd * 0.45)), Vector3(0.12, 0.40, 0.12), b, conc_d)
+		_box_vc(st, pos + b * Vector3(bx2, slab_y + 2.00, face_sgn * (half + bd * 0.36)), Vector3(0.26, 0.44, 0.26), b, conc_d.darkened(0.12))
 
 
 func _street_furniture(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int, first_in_block: bool) -> void :
