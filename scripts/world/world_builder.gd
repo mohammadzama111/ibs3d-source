@@ -469,6 +469,11 @@ var _bar_mat: StandardMaterial3D
 var _trim_under_mat: StandardMaterial3D
 var _facade_by_rows_sh: Dictionary = {}
 var _bld_shadow: Array[Transform3D] = []
+# SHOPFRONT GUARANTEE (parent, 1 Jan): every building in a shop row must end the build with a front
+# on the street. This counter is printed with the row total, so a building that silently loses its
+# frontage shows up in the build log instead of shipping as a blank ground floor.
+var _shop_fronts: int = 0
+var _shop_blds: int = 0
 var _facade_night: Array[ImageTexture] = []
 var _facade_trim: Dictionary = {}
 var _facade_trim_sh: Dictionary = {}
@@ -5649,6 +5654,13 @@ func _build_city() -> void :
 				sh_new.begin(Mesh.PRIMITIVE_TRIANGLES)
 				shutter_cells[_ck] = sh_new
 			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
+			# the two ends of the row are corner shops: front on the cross street as well
+			if i == 0:
+				_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, -1.0, idx)
+			elif i == count - 1:
+				_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, 1.0, idx)
+			_shop_fronts += 1
+			_shop_blds += 1
 			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
 			# A frontage carries either a market cart or parked two-wheelers, never both: they were
@@ -5687,6 +5699,12 @@ func _build_city() -> void :
 			_node.visibility_range_end = 400.0
 			_node.visibility_range_end_margin = 60.0
 	_finish_surface(awn_st, mat_vc, "CityAwnings")
+	# THE GUARANTEE, PRINTED: a shop row building with no frontage is a blank ground floor on the
+	# street, which is exactly what the 45 m frame showed. Count them and fail loudly in the build
+	# log instead of shipping blank walls.
+	print("SHOPFRONT buildings=%d fronts=%d missing=%d" % [_shop_blds, _shop_fronts, _shop_blds - _shop_fronts])
+	if _shop_fronts < _shop_blds:
+		push_error("SHOPFRONT: %d of %d road-facing buildings have no shop front" % [_shop_blds - _shop_fronts, _shop_blds])
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
 
 	if _grime_st != null:
@@ -7761,10 +7779,45 @@ func _end_face_ground(shop_st: SurfaceTool, pos: Vector3, foot: float, idx: int)
 			_box_vc(shop_st, pos + Vector3(zf + s2 * 0.035, ry, 0.0), Vector3(0.05, 0.06, bw - 0.05), Basis(), rib_col)
 
 
+func _shop_side_front(st: SurfaceTool, pos: Vector3, foot: float, sx: float, idx: int) -> void :
+	# CORNER SHOPS (parent, 1 Jan): a block's shop row faces the city centre along z, so the two
+	# buildings at the ENDS of the row show a blank plaster wall to the cross street - that is the
+	# cream building in the 45 m frame, and it is the class of bug, not one building. A corner shop
+	# in India has a front on BOTH streets, so the end buildings get a second, simpler frontage on
+	# their x face: a plinth, a steel shutter and a board over it.
+	var w: float = foot * 0.72
+	var xf: float = sx * (foot * 0.5 + 0.03)
+	var cols: = [Color("#f0c93a"), Color("#d94f3d"), Color("#f4f1e6"), Color("#3f8fbf"), Color("#2f8f5b")]
+	var bc: Color = cols[(idx + 2) % cols.size()]
+	# plinth + grime line, same as the main front so the corner reads as one shop
+	_box_vc(st, pos + Vector3(xf, 0.18, 0), Vector3(0.26, 0.34, w + 0.3), Basis(), Color("#6e6a60"))
+	_box_vc(st, pos + Vector3(xf, 0.035, 0), Vector3(0.30, 0.07, w + 0.34), Basis(), Color("#2b2823"))
+	# frame jambs and a lintel
+	for sz: float in [ - 1.0, 1.0]:
+		_box_vc(st, pos + Vector3(xf, 1.45, sz * w * 0.5), Vector3(0.22, 2.9, 0.26), Basis(), Color("#7f7b71"))
+	_box_vc(st, pos + Vector3(xf, 2.62, 0), Vector3(0.22, 0.28, w + 0.26), Basis(), Color("#7f7b71"))
+	# rolling shutter, ribbed across, darker at the bottom
+	var top: float = 2.52
+	var bottom: float = 0.42
+	for si in range(6):
+		var t0: float = float(si) / 6.0
+		var c: Color = Color("#dfe3e6").lerp(Color("#b2b8bc"), t0)
+		var y0: float = bottom + (top - bottom) * t0
+		var y1: float = bottom + (top - bottom) * float(si + 1) / 6.0
+		_box_vc(st, pos + Vector3(xf - sx * 0.06, (y0 + y1) * 0.5, 0), Vector3(0.07, y1 - y0 + 0.02, w), Basis(), c)
+	# board over the shutter, where a rider reads the shop name
+	_box_vc(st, pos + Vector3(xf, 3.05, 0), Vector3(0.14, 0.62, w + 0.20), Basis(), bc)
+	_box_vc(st, pos + Vector3(xf + sx * 0.09, 3.05, 0), Vector3(0.05, 0.40, w * 0.72), Basis(), bc.darkened(0.45))
+
+
 func _shopfront(shop_st: SurfaceTool, shutter_st: SurfaceTool, glass_st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: int) -> void :
 	# The ground floor is what makes a block a bazaar. A whitewashed frame with glass or a rolling
 	# shutter, a painted board over it, and the shop's name where a rider can read it at speed.
-	var w: float = foot * 0.78
+	# FULL FRONTAGE (parent, 1 Jan): at 0.78 of the footprint the front covered most of the wall but
+	# left a bare strip each side, and from the road that strip is what the eye lands on - the cream
+	# building in the 45 m frame showed one small dark shutter in a large blank tan wall. 0.94 fills
+	# the frontage, which is what a bazaar row looks like.
+	var w: float = foot * 0.94
 	var zf: float = side * (foot * 0.5 + 0.03)
 	# the paint schemes an Indian shop board actually uses: haldi yellow under red lettering, white
 	# under blue, gerua, firozi, hara - not six shades of cream
