@@ -8091,6 +8091,18 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			_box_vc(st, pos + b * Vector3(sx * (half + 0.03), 1.52, 0), Vector3(0.06, 2.74, foot + 0.06), b, gfc)
 			_box_vc(st, pos + b * Vector3(sx * (half + 0.05), 2.93, 0), Vector3(0.10, 0.10, foot + 0.10), b, conc_d)
 
+	# SHOP CHHAJJA (parent, 1 Jan: "chhajja overhang"). Every building had a flat 13 cm cornice above
+	# the board and nothing that leans out over the street, so at eye level the whole row was a flat
+	# wall with a painted line on it. This is the real thing: a 0.66 m slab over the full frontage at
+	# 5.42 m, a dark soffit line under its outer edge, and two brackets back to the wall so it reads as
+	# built and not as a tray stuck on. Street face only - the sides and back keep the plain cornice.
+	var fs2: float = signf(front) if absf(front) > 0.01 else 1.0
+	_box_vc(st, pos + b * Vector3(0, 5.42, fs2 * (half + 0.33)), Vector3(foot + 0.10, 0.13, 0.66), b, conc)
+	_box_vc(st, pos + b * Vector3(0, 5.335, fs2 * (half + 0.60)), Vector3(foot + 0.10, 0.05, 0.09), b, conc_d.darkened(0.25))
+	for sxc: float in [ - 1.0, 1.0]:
+		_box_vc(st, pos + b * Vector3(sxc * (half - 0.55), 5.17, fs2 * (half + 0.24)),
+			Vector3(0.12, 0.38, 0.46), b, conc_d.darkened(0.10))
+
 	# NO continuous floor bands. The old code ran a 0.46 m ledge right round every building at
 	# three heights, and with the model's own sills on top of it the whole facade read as a railing
 	# that went on for ever and round the corner - a hospital, not a UP house. A real house has a
