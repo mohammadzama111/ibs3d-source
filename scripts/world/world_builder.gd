@@ -8128,18 +8128,17 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			_box_vc(st, pos + b * Vector3(0, ly2, sx4 * (half + 0.05)), Vector3(foot + 0.10, 0.12, 0.10), b, conc_d)
 			_box_vc(st, pos + b * Vector3(sx4 * (half + 0.05), ly2, 0), Vector3(0.10, 0.12, foot + 0.10), b, conc_d)
 	for fl in range(1, floors):
-		# Every building gets one balcony on its top usable floor, on the STREET face. Balconies used
-		# to be a dice roll per floor (58%) with a 60/40 face split, so a whole row of shops could
-		# come out with nothing over the street - the parent asked to see a balcony on the building
-		# and there was none to see. The rest of the floors keep their dice, so the row still varies.
-		var force_bal: bool = (fl == floors - 1)
-		if not force_bal and rng.randf() < 0.42:
+		# Pinning a balcony on every building's top floor was tried on 1 Jan and pulled straight back
+		# out: with the AC also forced onto the street face it pushed the CAP camera from 980,739 to
+		# 1,083,611 drawn primitives, over the 1M line the parent set for a 3 GB phone. Pinning comes
+		# back only together with a cut somewhere else.
+		if rng.randf() < 0.42:
 			continue
 		var fy2: float = floor_h * float(fl) + 0.06
 		if fy2 < 5.4 or fy2 > top - 1.6:
 			continue
 		# which face: the street face most often, sometimes a side
-		var face_sgn: float = (signf(front) if absf(front) > 0.01 else 1.0) if force_bal else (1.0 if rng.randf() < 0.6 else - 1.0)
+		var face_sgn: float = 1.0 if rng.randf() < 0.6 else - 1.0
 		# A balcony is 2-3 m wide whatever the building is. Scaled off the footprint it came out 8-12 m
 		# wide on a 19 m block: a full floor slab hanging off the wall, which is exactly the "grey slab
 		# floating in the air" that was reported. Capped, it reads as a balcony.
@@ -8329,10 +8328,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	if idx % 2 == 0:
 		var ay: float = h * 0.75
 		if ay < top - 0.8:
-			# the split unit belongs on the street face, where a real one hangs over the shop; it used
-			# to go on the street face only for every fourth building and on the back for the rest,
-			# so from the road most blocks had no AC at all
-			var sgn: float = signf(front) if absf(front) > 0.01 else 1.0
+			var sgn: float = 1.0 if idx % 4 == 0 else - 1.0
 			var ax0: float = - foot * 0.22
 			var az0: float = sgn * (half + 0.28)
 			# recorded so a still camera can be aimed at a real unit instead of hunting for one
