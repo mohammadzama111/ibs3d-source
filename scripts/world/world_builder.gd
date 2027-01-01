@@ -5844,6 +5844,17 @@ func _build_shadow_proxies() -> void :
 	mmi.name = "CityBuildingShadowProxies"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	# IBS_SHOWPROXIES=1 paints the proxy boxes so a frame shows where they actually sit against the
+	# buildings they are meant to stand in for. A shadow that never lands can be a proxy in the wrong
+	# place or the wrong size, and this makes that visible instead of argued about.
+	if OS.get_environment("IBS_SHOWPROXIES") != "":
+		var _dm: = StandardMaterial3D.new()
+		_dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_dm.albedo_color = Color(1.0, 0.0, 1.0, 0.35)
+		_dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mmi.material_override = _dm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(mmi)
 
 
