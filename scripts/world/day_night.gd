@@ -7,7 +7,10 @@ extends Node
 signal hour_changed(hours: float)
 
 var hours: = 10.0
-var hour_seconds: = 60.0
+# DAY LENGTH (parent, 1 Jan): one real minute per game hour meant a whole day in 24 minutes - arcade,
+# not real. 180 s per hour makes a day 72 real minutes, and a ride that starts at 10:00 reaches the
+# long-shadow afternoon on its own. Nothing else reads this value: it only scales the clock.
+var hour_seconds: = 180.0
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var env: Environment
