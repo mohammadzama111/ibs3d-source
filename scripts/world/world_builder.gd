@@ -2314,8 +2314,8 @@ func _build_ground() -> void :
 	for layer in range(2):
 		var rad: float = half + 80.0 + float(layer) * 260.0
 		var segs: int = 144
-		var c_lo: Color = Color("#93a8bd").lerp(Color("#a7bacd"), 0.5 * float(layer))
-		var c_hi: Color = Color("#aabecd").lerp(Color("#c2d2de"), 0.5 * float(layer))
+		var c_lo: Color = Color("#6f869e").lerp(Color("#8499ae"), 0.5 * float(layer))
+		var c_hi: Color = Color("#8fa4b6").lerp(Color("#a8bccb"), 0.5 * float(layer))
 		for i in range(segs):
 			var a0: float = TAU * float(i) / float(segs)
 			var a1: float = TAU * float(i + 1) / float(segs)
@@ -2425,7 +2425,7 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	# ~40 points. Range doubled, patches made much bigger (noise frequencies cut roughly in half),
 	# so from 38 m three or four clearly different areas are visible instead of fine mottling.
 	var c: = Color(0.78, 0.82, 0.58)
-	c = c.lerp(Color(1.14, 0.99, 0.64), clampf((a - 0.40) * 3.4, 0.0, 1.0))
+	c = c.lerp(Color(1.02, 0.98, 0.76), clampf((a - 0.40) * 3.0, 0.0, 1.0))
 	c = c.lerp(Color(0.28, 0.52, 0.20), clampf((0.48 - a) * 2.6, 0.0, 1.0))
 	var k: = 0.62 + b * 0.62
 	# SMALL scale (parent, 1 Jan): big areas alone read as two flat colours. A cheap deterministic
@@ -9584,7 +9584,9 @@ func _soft_disc_tex() -> ImageTexture :
 			var n11: float = grid[iy + 1][ix + 1]
 			var nn: float = lerpf(lerpf(n00, n10, tx), lerpf(n01, n11, tx), ty)
 			a *= (0.45 + 0.75 * nn)
-			img.set_pixel(x, y, Color(1, 1, 1, clampf(a, 0.0, 1.0)))
+			# 0.55x: a real shadow lets the grass colour show through. The first mask was so dense
+			# that two or three shadows merged into one black area (parent, 1 Jan).
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(a * 0.55, 0.0, 1.0)))
 	return ImageTexture.create_from_image(img)
 
 
@@ -9685,7 +9687,7 @@ func _village_treeline() -> void :
 		# the scene reads as lit from one side.
 		var sun_az: float = 2.35
 		var off: Vector3 = Vector3(cos(sun_az), 0.0, sin(sun_az)) * h4 * 0.26
-		var sb: = Basis(Vector3.UP, sun_az).scaled(Vector3(h4 * 0.62, 1.0, h4 * 0.40))
+		var sb: = Basis(Vector3.UP, sun_az).scaled(Vector3(h4 * 0.42, 1.0, h4 * 0.28))
 		cmm.set_instance_transform(i, Transform3D(sb, p4 + off + Vector3(0, 0.10, 0)))
 	var cmmi: = MultiMeshInstance3D.new()
 	cmmi.name = "VillageTreeShadows"
