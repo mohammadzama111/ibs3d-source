@@ -214,6 +214,10 @@ func _ready() -> void:
 				var gi4: GeometryInstance3D = n3
 				if not gi4.is_visible_in_tree():
 					continue
+				# SHADOWS_ONLY nodes (the building shadow proxies) draw nothing on screen. The first
+				# version of this tool reported them as hits, which pointed at invisible geometry.
+				if gi4.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+					continue
 				var m5: Mesh = null
 				var xfs: Array = []
 				if gi4 is MeshInstance3D:
