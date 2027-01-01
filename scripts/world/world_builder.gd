@@ -8413,8 +8413,13 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# rooftop: water tank, antenna and the stair head, so the skyline is not a row of flat tops
 	var tank_x: float = foot * rng.randf_range( - 0.22, 0.22)
 	var tank_z: float = foot * rng.randf_range( - 0.22, 0.22)
-	_cyl_vc(st, pos + b * Vector3(tank_x, top + 0.55, tank_z), 0.62, 1.1, 8, b, Color("#26282a"))
-	_box_vc(st, pos + b * Vector3(tank_x, top + 1.14, tank_z), Vector3(0.3, 0.1, 0.3), b, Color("#3a3d40"))
+	# A tank lying flat on the roof slab sits entirely under the 1.24 m parapet, so from the road the
+	# skyline was a flat top with no tank in it: the parent's "tanki bhi dikhe" frame could not be shot
+	# at all. Real ones stand on a brick plinth. The plinth lifts the tank 0.75 m and it now clears the
+	# parapet by 0.6 m from a street camera. Geometry cost is one 12-triangle box per building.
+	_box_vc(st, pos + b * Vector3(tank_x, top + 0.37, tank_z), Vector3(0.95, 0.74, 0.95), b, Color("#8c8478"))
+	_cyl_vc(st, pos + b * Vector3(tank_x, top + 1.30, tank_z), 0.62, 1.1, 8, b, Color("#26282a"))
+	_box_vc(st, pos + b * Vector3(tank_x, top + 1.89, tank_z), Vector3(0.3, 0.1, 0.3), b, Color("#3a3d40"))
 	if idx % 2 == 1:
 		var ax: float = foot * 0.3
 		_box_vc(st, pos + b * Vector3(ax, top + 1.4, - tank_z), Vector3(0.07, 2.6, 0.07), b, Color("#8d9599"))
