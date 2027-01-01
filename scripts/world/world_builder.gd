@@ -8166,20 +8166,35 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		# PINNED (parent, 1 Jan): every building gets one balcony on its top usable floor, on the
 		# STREET face. As a dice roll a whole row of shops could come out with nothing over the street,
 		# so the frame the parent asked for had no balcony in it to see. Other floors keep their dice.
-		var force_bal: bool = (fl == floors - 1)
-		if not force_bal and rng.randf() < 0.42:
+		# VARIETY (parent, 1 Jan): a balcony on every floor made the whole facade one repeating
+		# pattern - the first thing the eye caught. The top floor keeps its guaranteed balcony (so a
+		# street never comes out bare, which is why it was pinned at all); the floor under it takes
+		# one on a dice; nothing below that.
+		var r_bal: float = rng.randf()
+		var r_face: float = rng.randf()
+		var is_top: bool = (fl == floors - 1)
+		if not is_top and not (fl == floors - 2 and r_bal < 0.45):
 			continue
 		var fy2: float = floor_h * float(fl) + 0.06
 		if fy2 < 5.4 or fy2 > top - 1.6:
 			continue
 		# which face: the street face most often, sometimes a side
-		var face_sgn: float = (signf(front) if absf(front) > 0.01 else 1.0) if force_bal else (1.0 if rng.randf() < 0.6 else - 1.0)
+		var face_sgn: float = signf(front) if absf(front) > 0.01 else 1.0
+		# three kinds, from a die already drawn: standard, narrow, long with a low wall
+		var btype: int = int(r_face * 2.999)
 		# A balcony is 2-3 m wide whatever the building is. Scaled off the footprint it came out 8-12 m
 		# wide on a 19 m block: a full floor slab hanging off the wall, which is exactly the "grey slab
 		# floating in the air" that was reported. Capped, it reads as a balcony.
 		var bw: float = clampf(foot * rng.randf_range(0.40, 0.62), 1.9, 3.3)
 		var bx: float = rng.randf_range( - (half - bw * 0.5 - 0.2), (half - bw * 0.5 - 0.2))
 		var bd: float = rng.randf_range(0.85, 1.15)
+		if btype == 1:
+			bw = maxf(1.5, bw * 0.62)
+			bd = minf(bd, 0.95)
+		elif btype == 2:
+			bw = minf(4.4, bw * 1.35)
+		bx = clampf(bx, - (half - bw * 0.5 - 0.2), half - bw * 0.5 - 0.2)
+		var bal_ph: float = 0.78 if btype == 2 else 0.98
 		var slab_y: float = fy2
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
@@ -8190,18 +8205,18 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		# coping on the parapet gives the waist-high wall a top edge instead of a soft cut.
 		_box_vc(st, pos + b * Vector3(bx, slab_y - 0.155, face_sgn * (half + bd * 0.5)),
 			Vector3(bw + 0.01, 0.07, bd + 0.01), b, Color("#5f5a52"))
-		_box_vc(st, pos + b * Vector3(bx, slab_y + 1.13, face_sgn * (half + bd - 0.055)),
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.12 + bal_ph + 0.03, face_sgn * (half + bd - 0.055)),
 			Vector3(bw + 0.06, 0.06, 0.19), b, Color("#5f5a52"))
 		if OS.has_environment("IBS_BALCONY"):
 			var _pw: Vector3 = pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5))
 			var _nn: Vector3 = b * Vector3(0, 0, face_sgn)
 			print("BALCX %.2f %.2f %.2f %.3f %.3f h=%.2f top=%.2f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z, h, top])
 		# solid parapet, waist high, plaster - the thing that replaces the railing
-		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.61, face_sgn * (half + bd - 0.055)), 
-			Vector3(bw, 0.98, 0.11), b, conc.darkened(0.10))
+		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.12 + bal_ph * 0.5, face_sgn * (half + bd - 0.055)), 
+			Vector3(bw, bal_ph, 0.11), b, conc.darkened(0.10))
 		for sxe: float in [ - 1.0, 1.0]:
-			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.055), slab_y + 0.61, face_sgn * (half + bd * 0.5)), 
-				Vector3(0.11, 0.98, bd), b, conc.darkened(0.10))
+			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.055), slab_y + 0.12 + bal_ph * 0.5, face_sgn * (half + bd * 0.5)), 
+				Vector3(0.11, bal_ph, bd), b, conc.darkened(0.10))
 		# a chhajja over the balcony: a thin concrete eyebrow that throws a shadow line
 		if OS.get_environment("IBS_NOCHHAJJA") == "":
 			# The eyebrow used to be a 12 cm slab reaching bd * 1.15 (over a metre) out of the wall with
@@ -8214,7 +8229,8 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				_box_vc(st, pos + b * Vector3(bx + sxe3 * (bw * 0.5 - 0.12), slab_y + 1.92, face_sgn * (half + cj_d * 0.42)), 
 					Vector3(0.11, 0.34, 0.11), b, conc.darkened(0.12))
 		# laundry line under the chhajja: two thin poles and a sagging wire with cloth on it
-		if rng.randf() < 0.55:
+		var r_lau: float = rng.randf()
+		if r_lau < 0.62:
 			for sxe2: float in [ - 1.0, 1.0]:
 				_box_vc(st, pos + b * Vector3(bx + sxe2 * (bw * 0.42), slab_y + 1.62, face_sgn * (half + bd * 0.92)), 
 					Vector3(0.05, 0.9, 0.05), b, Color("#6f7579"))
@@ -8229,7 +8245,10 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 				print("LAUNDRY pos=(%.1f,%.1f) wire_y=%.2f face=%.0f half=%.1f bd=%.2f bw=%.2f" % [pos.x, pos.z, wire_y, face_sgn, half, bd, bw])
 			_box_vc(st, pos + b * Vector3(bx, wire_y, face_sgn * (half + bd * 0.92)), 
 				Vector3(wlen, 0.022, 0.022), b, Color("#4c5155"))
-			for ci2 in range(3):
+			# how much washing: 1 to 3 pieces, and some balconies stay empty - every one carried
+			# the same three cloths, which read as a texture rather than laundry
+			var ncl: int = 1 + int(r_lau * 5.0) % 3
+			for ci2 in range(ncl):
 				var cx2: float = wx0 + wlen * (0.22 + 0.28 * float(ci2))
 				var ch: float = rng.randf_range(0.42, 0.72)
 				var lean: float = rng.randf_range( - 4.0, 4.0)
