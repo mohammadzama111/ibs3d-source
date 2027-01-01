@@ -9264,7 +9264,13 @@ func _wire_st(tiles: Dictionary, p: Vector3) -> SurfaceTool :
 	# Wires are one mesh for the whole city, so its AABB is the city and it is never culled: measured
 	# 73,248 drawn prims at the street camera, 7.4% of the frame. Chunked per 110 m tile the far ones
 	# fall out of the frustum and the cost drops without changing a single wire.
-	var key: Vector2i = Vector2i(int(floor(p.x / 110.0)), int(floor(p.z / 110.0)))
+	# 200 m tiles, not 110: measured at the bike camera, 110 m = 825,935 prim / 614 dc, 200 m =
+	# 834,019 / 588, 320 m = 845,435 / 586. A draw call is worth more than 8k far triangles, and
+	# 200 m is where the dc curve flattens. IBS_WIRETILE overrides it.
+	var _wt: float = 200.0
+	if OS.get_environment("IBS_WIRETILE") != "":
+		_wt = maxf(60.0, float(OS.get_environment("IBS_WIRETILE")))
+	var key: Vector2i = Vector2i(int(floor(p.x / _wt)), int(floor(p.z / _wt)))
 	if not tiles.has(key):
 		var s: = SurfaceTool.new()
 		s.begin(Mesh.PRIMITIVE_TRIANGLES)

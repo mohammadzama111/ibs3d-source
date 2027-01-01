@@ -66,7 +66,8 @@ func _ready() -> void:
 	var hidlist: = OS.get_environment("IBS_HIDELIST")
 	if hidlist != "":
 		var base: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-		print("HIDEBASE prim=%d" % base)
+		var dcbase: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		print("HIDEBASE prim=%d dc=%d" % [base, dcbase])
 		# the node list and each node's searchable text are built ONCE: rebuilding them per keyword
 		# walked the whole world fifteen times and the run never finished
 		var gis: Array = []
@@ -93,7 +94,8 @@ func _ready() -> void:
 			for i in range(2):
 				await get_tree().process_frame
 			var now: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-			print("HIDECAT %s nodes=%d prim=%d cost=%d" % [kw, hit.size(), now, base - now])
+			var dcnow: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+			print("HIDECAT %s nodes=%d prim=%d cost=%d dc_cost=%d" % [kw, hit.size(), now, base - now, dcbase - dcnow])
 			for gi in hit:
 				gi.visible = true
 			await get_tree().process_frame
