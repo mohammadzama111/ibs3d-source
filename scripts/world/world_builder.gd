@@ -972,7 +972,7 @@ func _make_materials() -> void :
 			if jx < 4 or jy < 4:
 				c = c.darkened(0.34)
 			elif jx < 6 or jy < 6:
-				c = c.darkened(0.18)
+				c = c.darkened(0.06)
 			# the macro field, bilinear from 64 px so there is no stair-stepping in the tile
 			var u2: float = float(px) * float(MW) / 512.0
 			var x0: int = int(u2) % MW
@@ -983,7 +983,11 @@ func _make_materials() -> void :
 			var m01: float = mfield[y1 * MW + x0]
 			var m11: float = mfield[y1 * MW + x1]
 			var mul: float = lerpf(lerpf(m00, m10, tx), lerpf(m01, m11, tx), ty)
-			# fine grain, so the paver face is concrete and not a plastic tile
+			# CONCRETE, NOT WET MUD (parent, 1 Jan): the macro field swung the paver tile far enough that
+			# the footpath read as dark blotches of wet mud at 10-20 m. Concrete is one light tone with a
+			# fine even grain, so the macro swing is compressed to 45% of its old range here, and the
+			# darkening step below is softened. The grain that gives the surface tooth is kept.
+			mul = 1.0 + (mul - 1.0) * 0.45
 			mul *= 0.97 + 0.06 * float((px * 7 + py * 11) % 5) / 4.0
 			pimg.set_pixel(px, py, Color(c.r * mul, c.g * mul, c.b * mul))
 	pimg.generate_mipmaps()
