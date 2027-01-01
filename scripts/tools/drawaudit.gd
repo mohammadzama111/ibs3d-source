@@ -97,6 +97,35 @@ func _ready() -> void:
 			for gi in hit:
 				gi.visible = true
 			await get_tree().process_frame
+	# IBS_TOPTRIS=1: the heaviest geometry nodes, by triangles x instances. The category numbers say
+	# "road costs 201,920" - this says which mesh inside it that is, which is what a trim needs.
+	if OS.get_environment("IBS_TOPTRIS") != "":
+		var rows: Array = []
+		for n in world.find_children("*", "GeometryInstance3D", true, false):
+			var gi2: GeometryInstance3D = n
+			if not gi2.visible:
+				continue
+			var m3: Mesh = null
+			var mult: int = 1
+			if gi2 is MeshInstance3D:
+				m3 = (gi2 as MeshInstance3D).mesh
+			elif gi2 is MultiMeshInstance3D and (gi2 as MultiMeshInstance3D).multimesh:
+				m3 = (gi2 as MultiMeshInstance3D).multimesh.mesh
+				mult = (gi2 as MultiMeshInstance3D).multimesh.instance_count
+			if m3 == null:
+				continue
+			var t3: int = 0
+			for si in range(m3.get_surface_count()):
+				var arr: Array = m3.surface_get_arrays(si)
+				if arr.size() > Mesh.ARRAY_INDEX and arr[Mesh.ARRAY_INDEX] != null:
+					t3 += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+				elif arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
+					t3 += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+			rows.append([t3 * mult, t3, mult, String(world.get_path_to(gi2))])
+		rows.sort_custom(func(r1, r2): return int(r1[0]) > int(r2[0]))
+		for k2 in range(mini(15, rows.size())):
+			var r: Array = rows[k2]
+			print("TOPTRIS total=%d mesh=%d x%d  %s" % [r[0], r[1], r[2], r[3]])
 	var prim: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var dcs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var objs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)

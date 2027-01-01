@@ -11562,40 +11562,54 @@ func _add_lamp_pool(pos: Vector3, yaw_deg: float) -> void :
 			_pool_st.add_vertex(p10)
 
 
+var _lamp_cells: Dictionary = {}
+
+
+func _lamp_cell(pos: Vector3) -> Dictionary :
+	# Lamps used to go into ONE merged mesh for the whole city, and a merged mesh cannot be culled: the
+	# CAP camera drew 39,120 lamp triangles - every lamp in the city, ~444 of them at 88 triangles
+	# each - while only a couple of dozen were in front of it. 88 triangles a lamp is fine; drawing
+	# all 444 is not. One mesh per 120 m cell, each with a distance cutoff, lets the renderer drop the
+	# cells behind it. Same triangles on screen nearby, a fifth of them drawn far away.
+	var key: String = "%d_%d" % [int(floor(pos.x / 120.0)), int(floor(pos.z / 120.0))]
+	if not _lamp_cells.has(key):
+		var d: Dictionary = {}
+		for k in ["pole", "head", "lens"]:
+			var st: = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			d[k] = st
+		_lamp_cells[key] = d
+	return _lamp_cells[key]
+
+
 func finish_lamps() -> void :
-	if _lamp_st == null:
+	if _lamp_cells.is_empty():
 		return
-	_lamp_st.generate_normals()
-	var mesh: = _lamp_st.commit()
 	# A neutral dark grey pole, not the bluish metal: at 30 m the blue read as a bright cross against
 	# the sky and the hill. A street lamp pole is the darkest thing on that edge, not the lightest.
 	if mat_lamp_pole == null:
 		mat_lamp_pole = _mat(Color("#3c3b38"), 0.55, 0.45)
-	mesh.surface_set_material(0, mat_lamp_pole)
-	var mi: = MeshInstance3D.new()
-	mi.name = "CityLampPoles"
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
-	_lamp_st = null
-	_lamp_head_st.generate_normals()
-	var hmesh: = _lamp_head_st.commit()
-	hmesh.surface_set_material(0, mat_lamp_head)
-	var hmi: = MeshInstance3D.new()
-	hmi.name = "CityLampHeads"
-	hmi.mesh = hmesh
-	hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(hmi)
-	_lamp_head_st = null
-	_lamp_lens_st.generate_normals()
-	var lmesh: = _lamp_lens_st.commit()
-	lmesh.surface_set_material(0, mat_lamp_lens)
-	var lmi: = MeshInstance3D.new()
-	lmi.name = "CityLampLenses"
-	lmi.mesh = lmesh
-	lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(lmi)
-	_lamp_lens_st = null
+	var ci: int = 0
+	for key in _lamp_cells.keys():
+		var d: Dictionary = _lamp_cells[key]
+		for pair in [["pole", "CityLampPoles", mat_lamp_pole], ["head", "CityLampHeads", mat_lamp_head], ["lens", "CityLampLenses", mat_lamp_lens]]:
+			var st2: SurfaceTool = d[pair[0]]
+			st2.generate_normals()
+			var m2: = st2.commit()
+			if m2.get_surface_count() == 0:
+				continue
+			m2.surface_set_material(0, pair[2])
+			var mi2: = MeshInstance3D.new()
+			mi2.name = "%s_%d" % [pair[1], ci]
+			mi2.mesh = m2
+			mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# 240 m: a lamp is a few pixels past that, and the head and lens glow are drawn anyway by
+			# the night pass. The cells behind the camera are dropped entirely.
+			mi2.visibility_range_end = 240.0
+			mi2.visibility_range_end_margin = 20.0
+			root.add_child(mi2)
+		ci += 1
+	_lamp_cells.clear()
 
 
 func finish_lamp_pools() -> void :
@@ -11651,21 +11665,18 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 		_add_lamp_pool(pos, yaw_deg)
 	# batched: every pole and every lamp head goes into one merged mesh each, so a street full of
 	# lamps costs two draw calls instead of two nodes per lamp (the phone has 3 GB, not 8).
-	if _lamp_st == null:
-		_lamp_st = SurfaceTool.new()
-		_lamp_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_lamp_head_st = SurfaceTool.new()
-		_lamp_head_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_lamp_lens_st = SurfaceTool.new()
-		_lamp_lens_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var _cell: Dictionary = _lamp_cell(pos)
+	var _lp: SurfaceTool = _cell["pole"]
+	var _lh: SurfaceTool = _cell["head"]
+	var _ll: SurfaceTool = _cell["lens"]
 	# A street lamp read as a blue cross from 30 m: the 0.18 m pole is under a pixel wide, so only the
 	# straight horizontal arm showed. Thicker pole, a small base, and the arm as three short segments
 	# that rise and then bend down to the head - a lamp silhouette instead of a T.
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), b)
+	_box_mesh(_lp, pos + b * Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), b)
 	# Pole to 7.50 with a flat cap on top. It was 7.60 and the arm's first ring reached 7.81, so a
 	# slanted stub stood out of the top of the pole - the "nok" in every close frame. A real pole ends
 	# in a cap, and the arm leaves through the SIDE of the pole, not out of its tip.
-	_box_mesh(_lamp_st, pos + b * Vector3(0, 3.75, 0), Vector3(0.26, 7.5, 0.26), b)
+	_box_mesh(_lp, pos + b * Vector3(0, 3.75, 0), Vector3(0.26, 7.5, 0.26), b)
 	# no separate cap plate: a 0.32 m plate on a 0.26 m pole overhung the pole and read as a small
 	# bar floating over the arm. The pole's own flat top is the cap.
 	# arm: shorter than the pole is tall, and it DROOPS - a real arm leaves the pole, runs out and
@@ -11683,7 +11694,7 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# Reach 1.92 m from the pole axis with a 0.80 m head: the head was 1.15 m on a 1.75 m arm, two
 	# thirds of the arm, so the lamp read as a box hanging off a stub. A real lamp is a slender long
 	# arm with a head about half its length, which is also what reads as a street lamp at 30 m.
-	_sweep_tube(_lamp_st, pos, b, [
+	_sweep_tube(_lp, pos, b, [
 		Vector3(0, 7.34, 0.12), Vector3(0, 7.36, -0.50), Vector3(0, 7.28, -1.20),
 		Vector3(0, 7.14, -1.66), Vector3(0, 7.08, -1.92),
 	], [0.125, 0.135, 0.125, 0.115, 0.11])
@@ -11696,10 +11707,10 @@ func _place_lamp(pos: Vector3, yaw_deg: float, pool: = true) -> void :
 	# plate top landed on the head bottom to the millimetre and the two coplanar faces z-fought:
 	# the close frame showed speckles inside the housing. Overlapping by 10 mm removes them and
 	# still leaves no gap to see through.
-	_box_mesh(_lamp_lens_st, pos + b * Vector3(0, 6.855, -1.60), Vector3(0.34, 0.06, 0.56), b)
+	_box_mesh(_ll, pos + b * Vector3(0, 6.855, -1.60), Vector3(0.34, 0.06, 0.56), b)
 	# 0.95 m wide, not 0.52: at 30-40 m a 0.5 m head is 2 px, and a lamp head that is 2 px is not a
 	# lamp head. This is the size that reads as a lamp at the distance the road is seen from.
-	_box_mesh(_lamp_head_st, pos + b * Vector3(0, 7.00, -1.60), Vector3(0.52, 0.26, 0.80), b)
+	_box_mesh(_lh, pos + b * Vector3(0, 7.00, -1.60), Vector3(0.52, 0.26, 0.80), b)
 
 
 
