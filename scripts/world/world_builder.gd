@@ -8045,7 +8045,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# few balconies, AC units, and a rooftop tank, antenna and stair head.
 	var b: = Basis(Vector3.UP, deg_to_rad(yaw))
 	var conc: = Color("#a49d8e")
-	var conc_d: = Color("#837c6e")
+	var conc_d: = Color(0.0, 1.0, 0.0) if OS.get_environment("IBS_DBG_CONCD") == "1" else Color("#837c6e")
 	# IBS_EXTRAMAGENTA paints every piece of building detail geometry magenta, so one frame says
 	# which extras actually reach the screen on a real building instead of being argued from code.
 	if OS.has_environment("IBS_EXTRAMAGENTA"):
@@ -8218,7 +8218,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 		var slab_y: float = fy2
 		# the slab the balcony stands on
 		_box_vc(st, pos + b * Vector3(bx, slab_y, face_sgn * (half + bd * 0.5)), 
-			Vector3(bw, 0.24, bd), b, conc.darkened(0.28))
+			Vector3(bw, 0.24, bd), b, (Color(1,0,1) if OS.get_environment("IBS_DBG_BALSLAB") == "1" else conc.darkened(0.28)))
 		# fascia on the outer edge, darker: without it the slab edge reads as a white sheet
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.03, face_sgn * (half + bd - 0.04)), Vector3(bw + 0.02, 0.26, 0.14), b, conc_d.darkened(0.22))
 		# The slab and its parapet were both the same light concrete, so from the street the balcony
@@ -8235,7 +8235,7 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 			print("BALCX %.2f %.2f %.2f %.3f %.3f h=%.2f top=%.2f" % [_pw.x, _pw.y, _pw.z, _nn.x, _nn.z, h, top])
 		# solid parapet, waist high, plaster - the thing that replaces the railing
 		_box_vc(st, pos + b * Vector3(bx, slab_y + 0.12 + bal_ph * 0.5, face_sgn * (half + bd - 0.055)), 
-			Vector3(bw, bal_ph, 0.11), b, conc.darkened(0.10))
+			Vector3(bw, bal_ph, 0.11), b, (Color(0,1,1) if OS.get_environment("IBS_DBG_BALPAR") == "1" else conc.darkened(0.10)))
 		for sxe: float in [ - 1.0, 1.0]:
 			_box_vc(st, pos + b * Vector3(bx + sxe * (bw * 0.5 - 0.055), slab_y + 0.12 + bal_ph * 0.5, face_sgn * (half + bd * 0.5)), 
 				Vector3(0.11, bal_ph, bd), b, conc.darkened(0.10))
