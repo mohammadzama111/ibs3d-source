@@ -9377,6 +9377,8 @@ func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, varian
 		var shell: int = k % 3
 		var rf: float = 0.30 + 0.18 * float(shell)
 		var sf: float = 0.78 + 0.18 * float(shell)
+		var tilt: Vector3 = Vector3(float((k * 37 + sd * 11) % 17) - 8.0, float((k * 53 + sd * 7) % 13) - 6.0, float((k * 29 + sd * 5) % 19) - 9.0) * 0.055
+		dir = (dir + tilt).normalized()
 		var pos: Vector3 = c + dir * r * rf
 		var sz: float = s * sf * (0.86 + 0.10 * float((k + sd + variant) % 4))
 		# TONE BY HEIGHT (parent, 1 Jan): the top of a tree is in the light and the bottom is in its
@@ -9384,8 +9386,8 @@ func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, varian
 		var hf: float = clampf((pos.y - 0.50) / 0.42, 0.0, 1.0)
 		# The TEXTURE carries the leaf shapes, so the vertex colour carries the tone only: a bright base
 		# multiplied by the texture gives green leaves instead of a black mass.
-		var tc: Color = Color(0.60, 0.72, 0.52).lerp(Color(1.0, 1.0, 0.90), hf)
-		_leaf_quad(st, pos, dir, sz, th * 1.7, tc.lerp(Color(1.0, 1.0, 1.0), 0.15 * float(k % 3)))
+		var tc: Color = Color(0.30, 0.42, 0.22).lerp(Color(0.58, 0.74, 0.44), hf)
+		_leaf_quad(st, pos, dir, sz, th * 1.7, tc.lerp(Color(0.70, 0.85, 0.55), 0.18 * float(k % 3)))
 
 
 func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: StandardMaterial3D) -> Array :
@@ -9396,11 +9398,12 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sl: = SurfaceTool.new()
 	sl.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark: Color = Color("#8a6f52").lerp(Color("#9d8060"), 0.30 * float(variant))
+	var bark: Color = Color("#5c4430").lerp(Color("#6b5038"), 0.30 * float(variant))
 	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
 	var bb: = Basis()
 	var th: float = 0.54
-	_taper_vc(st, Vector3(0, th * 0.5, 0), 0.036, 0.018, th, 8, bark)
+	_taper_vc(st, Vector3(0, 0.004, 0), 0.061, 0.036, 0.040, 8, bark.darkened(0.10))
+	_taper_vc(st, Vector3(0, (th + 0.020) * 0.5, 0), 0.036, 0.018, th - 0.020, 8, bark)
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
@@ -9408,7 +9411,12 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 		# every clump looking like a ball floating beside its branch.
 		var tip: Vector3 = Vector3(cos(ang) * 0.205, th + 0.170, sin(ang) * 0.205)
 		var reach: Vector3 = Vector3(cos(ang) * 0.238, th + 0.200, sin(ang) * 0.238)
-		_bark_bar(st, Vector3(0, th * 0.84, 0), reach, 0.013, bark)
+		var base: Vector3 = Vector3(0, th * 0.84, 0)
+		var mid1: Vector3 = base.lerp(reach, 0.34) + Vector3(0, 0.012, 0)
+		var mid2: Vector3 = base.lerp(reach, 0.68) + Vector3(0, 0.016, 0)
+		_bark_bar(st, base, mid1, 0.017, bark)
+		_bark_bar(st, mid1, mid2, 0.013, bark)
+		_bark_bar(st, mid2, reach, 0.009, bark)
 		for j in range(2):
 			var ang2: float = ang + float(j) * 1.4
 			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.030, 0.010 + 0.050 * float(j), sin(ang2) * 0.030)
@@ -9446,9 +9454,9 @@ func _village_treeline() -> void :
 	# branches and leaf clumps at the branch ends, built at unit height and scaled per instance, in
 	# three variants so a row is not one repeated stamp. ~130 triangles a tree against 30 for the
 	# sphere it replaces: about +32k drawn primitives for 312 trees, well inside the 1M line.
-	var bmat: = _mat(Color("#8a6f52"), 0.0, 0.95)
+	var bmat: = _mat(Color(1, 1, 1), 0.0, 0.95)
 	bmat.vertex_color_use_as_albedo = true
-	var lmat: = _mat(Color("#3d7a33"), 0.0, 0.95)
+	var lmat: = _mat(Color(1, 1, 1), 0.0, 0.95)
 	lmat.vertex_color_use_as_albedo = true
 	lmat.albedo_texture = _leaf_cluster_tex()
 	lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
