@@ -4950,11 +4950,15 @@ func _city_maidan() -> void :
 				acc -= float(sg[1])
 				while acc <= 0.0 and trees < max_trees and trees < want:
 					var tp: Vector3 = sg[0]
+					acc += step
+					# a point inside a building footprint is dropped, not moved: the next palm along the
+					# verge is 47 m away, so one missing tree reads better than a crown through a wall
+					if _palm_spot_blocked(tp):
+						continue
 					if trees == 0:
 						_maidan_first_tree = tp
 					_maidan_tree_pts.append([tp, float((trees * 47) % 360), 4.5 + 3.9 * float((trees * 29) % 100) / 99.0])
 					trees += 1
-					acc += step
 	if verge_segments > 0:
 		st.generate_normals()
 		var _vmat: Material = mat_ground_blend
@@ -5012,6 +5016,20 @@ func _city_maidan() -> void :
 		print("MAIDANPALMS near=", near_idx.size(), "x", full_tris, " far=", far_idx.size(), "x", cheap_tris,
 			" total_tris=", near_idx.size() * full_tris + far_idx.size() * cheap_tris, " near_radius=", near_r)
 	print("CITYMAIDAN verges=", verge_segments, " trees=", trees, " first=", _maidan_first, " firsttree=", _maidan_first_tree)
+
+
+func _palm_spot_blocked(p: Vector3) -> bool :
+	# A palm landed inside a building: its fronds came out over a shop sign in the side frame, because
+	# the verge quads are allowed to run under a wall (the wall hides them) and the palms stand on the
+	# same line. A tree is not hidden by anything, so the point is tested against every building
+	# footprint - an axis-aligned square, since the buildings are yawed by at most 2 degrees - with a
+	# 0.6 m margin so a crown does not poke through a wall either.
+	for bx in _bld_boxes:
+		var bp: Vector3 = bx[0] if bx is Array else Vector3.ZERO
+		var bf: float = float(bx[1]) if (bx is Array and bx.size() > 1) else 20.0
+		if absf(p.x - bp.x) < bf * 0.5 + 0.6 and absf(p.z - bp.z) < bf * 0.5 + 0.6:
+			return true
+	return false
 
 
 func _palm_mm(mesh: Mesh, idxs: Array, pts: Array) -> MultiMesh :
