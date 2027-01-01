@@ -9415,8 +9415,14 @@ func _leaf_cluster_tex() -> ImageTexture :
 					if w > 0.0001 and absf(ly) < w:
 						edge = maxf(edge, 1.0 - absf(ly) / w)
 			if edge > 0.0:
-				var tone: float = clampf(edge * 1.6, 0.0, 1.0)
-				var c: Color = Color(0.70, 0.82, 0.56).lerp(Color(1.0, 1.0, 0.94), tone)
+				# MEASURED (Python replica of this exact loop, 128x128): with the old mapping the tile
+				# averaged RGB (0.94,0.97,0.87) - nearly WHITE. edge is 1.0 at the leaf's spine and the
+				# tone curve saturates by edge 0.625, so only a 1-2 px border stayed green: a white leaf
+				# with a thin green outline, which is exactly the paper-cutout look the parent sees.
+				# Now the body is a light leaf green and the 2-3 px INSIDE the alpha boundary is a dark
+				# rim, the way a real leaf edge reads against the sky.
+				var rim: float = smoothstep(0.06, 0.34, edge)
+				var c: Color = Color(0.26, 0.32, 0.19).lerp(Color(0.80, 0.86, 0.70), rim)
 				# alpha-scissor needs hard edges: every pixel is either leaf or nothing. A few dapple
 				# holes keep the card from reading as one flat plate at close range.
 				var hs: int = (x * 73856093) ^ (y * 19349663)
@@ -9498,8 +9504,12 @@ func _leaf_clump(st: SurfaceTool, c: Vector3, r: float, s: float, n: int, varian
 		var hf: float = clampf((pos.y - 0.50) / 0.42, 0.0, 1.0)
 		# The TEXTURE carries the leaf shapes, so the vertex colour carries the tone only: a bright base
 		# multiplied by the texture gives green leaves instead of a black mass.
-		var tc: Color = Color(0.30, 0.42, 0.22).lerp(Color(0.58, 0.74, 0.44), hf)
-		_leaf_quad(st, pos, dir, sz, th * 1.7, tc.lerp(Color(0.70, 0.85, 0.55), 0.18 * float(k % 3)))
+		# DEEP LEAF GREENS (parent, 1 Jan): the canopy measured (156,199,114) - pale yellow-green. With
+		# the light multiplier measured off that same frame (about 2.2x R, 1.9x G, 2.4x B) the tone has
+		# to sit near (0.20,0.29,0.14) at the bottom and (0.36,0.49,0.24) at the top to land in the
+		# parent's target (85-120, 130-155, 60-90). Pale green now only appears on the sunlit crown top.
+		var tc: Color = Color(0.20, 0.29, 0.14).lerp(Color(0.36, 0.49, 0.24), hf)
+		_leaf_quad(st, pos, dir, sz, th * 1.7, tc.lerp(Color(0.44, 0.58, 0.30), 0.18 * float(k % 3)))
 
 
 func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: StandardMaterial3D) -> Array :
@@ -9524,8 +9534,11 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
 		# The branch runs PAST the clump centre (parent, 1 Jan): a tip that stops at the clump edge left
 		# every clump looking like a ball floating beside its branch.
-		var tip: Vector3 = Vector3(cos(ang) * 0.205, th + 0.135, sin(ang) * 0.205)
-		var reach: Vector3 = Vector3(cos(ang) * 0.238, th + 0.165, sin(ang) * 0.238)
+		# CROWN WIDTH (parent, 1 Jan): the crown read as 25-30% of the trunk height, a lollipop. Branch
+		# tips now reach 0.31 out and the clumps are bigger, so the crown spans about 0.95 of the tree's
+		# height instead of 0.78 - a tree, not a pole with a ball on top.
+		var tip: Vector3 = Vector3(cos(ang) * 0.270, th + 0.150, sin(ang) * 0.270)
+		var reach: Vector3 = Vector3(cos(ang) * 0.310, th + 0.185, sin(ang) * 0.310)
 		var base: Vector3 = Vector3(0, th * 0.62, 0)
 		var mid1: Vector3 = base.lerp(reach, 0.34) + Vector3(0, 0.012, 0)
 		var mid2: Vector3 = base.lerp(reach, 0.68) + Vector3(0, 0.016, 0)
@@ -9537,9 +9550,9 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 			var cp: Vector3 = tip + Vector3(cos(ang2) * 0.030, 0.010 + 0.050 * float(j), sin(ang2) * 0.030)
 			# NO core drum: the debug-paint test proved every "grey box" in the canopy was this drum,
 			# and it read as a slab however it was coloured. The card cloud carries the canopy.
-			_leaf_clump(sl, cp, 0.150, 0.034, 34, variant, i * 2 + j, leaf)
+			_leaf_clump(sl, cp, 0.190, 0.042, 34, variant, i * 2 + j, leaf)
 	_bark_bar(st, Vector3(0, th * 0.94, 0), Vector3(0, th + 0.30, 0), 0.014, bark)
-	_leaf_clump(sl, Vector3(0, th + 0.22, 0), 0.170, 0.036, 36, variant, 9, leaf.lightened(0.10))
+	_leaf_clump(sl, Vector3(0, th + 0.24, 0), 0.210, 0.046, 36, variant, 9, leaf.lightened(0.10))
 	# TWO meshes, not two surfaces of one mesh: the bark carries no UVs and the leaf cards do, and one
 	# ArrayMesh with mixed vertex formats spams format errors on every commit.
 	var bmesh: = st.commit()
