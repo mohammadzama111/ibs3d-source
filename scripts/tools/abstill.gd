@@ -142,6 +142,34 @@ func _ready() -> void :
 			for i in range(3):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
+	# IBS_PIXELPROBE="x,y;x,y": raycast through those screen pixels with the still camera and print
+	# what the ray hits (node name, surface meta, world point). The ID-colour pass cannot name a
+	# batched building - every cell is an anonymous @MeshInstance3D@ - so a wall that has no obvious
+	# owner gets identified by the physics body standing on it instead of by colour matching.
+	if OS.get_environment("IBS_PIXELPROBE") != "":
+		var _c3: Camera3D = null
+		if cam != null:
+			var _cv: Variant = cam.get("cam") if cam.get("cam") else cam
+			_c3 = _cv as Camera3D
+		if _c3 != null:
+			var _vp: Vector2 = get_viewport().get_visible_rect().size
+			for _one in OS.get_environment("IBS_PIXELPROBE").split(";"):
+				var _xy: = _one.split(",")
+				if _xy.size() < 2:
+					continue
+				var _pt: = Vector2(float(_xy[0]) * _vp.x / 900.0, float(_xy[1]) * _vp.y / 560.0)
+				var _o: Vector3 = _c3.project_ray_origin(_pt)
+				var _d: Vector3 = _c3.project_ray_normal(_pt)
+				var _q: = PhysicsRayQueryParameters3D.create(_o, _o + _d * 500.0)
+				var _hit: Dictionary = get_viewport().world_3d.direct_space_state.intersect_ray(_q)
+				if _hit.is_empty():
+					print("PIXELPROBE ", _one, " no hit")
+				else:
+					var _col: Object = _hit.get("collider")
+					print("PIXELPROBE ", _one, " pos=", _hit.get("position"),
+						" collider=", (String(_col.name) if _col != null else "?"),
+						" surface=", (String(_col.get_meta("surface", "")) if _col != null and _col.has_meta("surface") else "-"),
+						" path=", (_col.get_path() if _col != null else "?"))
 	# IBS_ACCAM=1: aim the still camera at the first AC unit the world builder placed, from 3.4 m
 	# out on its own wall normal, so the unit fills enough pixels to judge its shape.
 	if cam and OS.get_environment("IBS_ACCAM") != "":
