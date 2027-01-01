@@ -9398,20 +9398,20 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sl: = SurfaceTool.new()
 	sl.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark: Color = Color("#5c4430").lerp(Color("#6b5038"), 0.30 * float(variant))
+	var bark: Color = Color("#3a2c22").lerp(Color("#4a392c"), 0.34 * float(variant))
 	var leaf: Color = Color("#4f8a3c").lerp(Color("#66a84e"), 0.28 * float(variant))
 	var bb: = Basis()
-	var th: float = 0.54
+	var th: float = 0.42
 	_taper_vc(st, Vector3(0, 0.004, 0), 0.061, 0.036, 0.040, 8, bark.darkened(0.10))
-	_taper_vc(st, Vector3(0, (th + 0.020) * 0.5, 0), 0.036, 0.018, th - 0.020, 8, bark)
+	_taper_vc(st, Vector3(0, (th + 0.020) * 0.5, 0), 0.036, 0.019, th - 0.020, 8, bark)
 	for i in range(3):
 		var ang: float = TAU * float(i) / 3.0 + 0.9 * float(variant)
 		# branch tips reach PAST the clump edge so two or three bare branch ends show against the sky
 		# The branch runs PAST the clump centre (parent, 1 Jan): a tip that stops at the clump edge left
 		# every clump looking like a ball floating beside its branch.
-		var tip: Vector3 = Vector3(cos(ang) * 0.205, th + 0.170, sin(ang) * 0.205)
-		var reach: Vector3 = Vector3(cos(ang) * 0.238, th + 0.200, sin(ang) * 0.238)
-		var base: Vector3 = Vector3(0, th * 0.84, 0)
+		var tip: Vector3 = Vector3(cos(ang) * 0.205, th + 0.135, sin(ang) * 0.205)
+		var reach: Vector3 = Vector3(cos(ang) * 0.238, th + 0.165, sin(ang) * 0.238)
+		var base: Vector3 = Vector3(0, th * 0.62, 0)
 		var mid1: Vector3 = base.lerp(reach, 0.34) + Vector3(0, 0.012, 0)
 		var mid2: Vector3 = base.lerp(reach, 0.68) + Vector3(0, 0.016, 0)
 		_bark_bar(st, base, mid1, 0.017, bark)
@@ -9423,8 +9423,8 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 			# NO core drum: the debug-paint test proved every "grey box" in the canopy was this drum,
 			# and it read as a slab however it was coloured. The card cloud carries the canopy.
 			_leaf_clump(sl, cp, 0.150, 0.034, 34, variant, i * 2 + j, leaf)
-	_bark_bar(st, Vector3(0, th * 0.98, 0), Vector3(0, th + 0.34, 0), 0.014, bark)
-	_leaf_clump(sl, Vector3(0, th + 0.26, 0), 0.170, 0.036, 36, variant, 9, leaf.lightened(0.10))
+	_bark_bar(st, Vector3(0, th * 0.94, 0), Vector3(0, th + 0.30, 0), 0.014, bark)
+	_leaf_clump(sl, Vector3(0, th + 0.22, 0), 0.170, 0.036, 36, variant, 9, leaf.lightened(0.10))
 	# TWO meshes, not two surfaces of one mesh: the bark carries no UVs and the leaf cards do, and one
 	# ArrayMesh with mixed vertex formats spams format errors on every commit.
 	var bmesh: = st.commit()
@@ -9432,6 +9432,21 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	bmesh.surface_set_material(0, bark_mat)
 	lmesh.surface_set_material(0, leaf_mat)
 	return [bmesh, lmesh]
+
+
+func _soft_disc_tex() -> ImageTexture :
+	# A contact shadow only needs to be a soft dark blob on the ground. Procedural, 64x64, no asset.
+	var n: int = 64
+	var img: = Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	for y in range(n):
+		for x in range(n):
+			var u: float = (float(x) + 0.5) / float(n) * 2.0 - 1.0
+			var v: float = (float(y) + 0.5) / float(n) * 2.0 - 1.0
+			var r: float = sqrt(u * u + v * v)
+			var a: float = clampf(1.0 - r, 0.0, 1.0)
+			a = a * a * 0.85
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
 
 
 func _village_treeline() -> void :
@@ -9493,6 +9508,44 @@ func _village_treeline() -> void :
 			mmi4.multimesh = mm3
 			mmi4.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(mmi4)
+	# CONTACT SHADOW (parent, 1 Jan): without a dark patch under it a tree floats. One soft disc per
+	# tree, flat on the ground, alpha-blended - not a shadow map.
+	var cst: = SurfaceTool.new()
+	cst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg: int = 14
+	for i in range(seg):
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		var q0: Vector3 = Vector3(cos(a0), 0.0, sin(a0))
+		var q1: Vector3 = Vector3(cos(a1), 0.0, sin(a1))
+		var tri: Array = [[Vector3.ZERO, Vector2(0.5, 0.5)], [q0, Vector2(0.5 + cos(a0) * 0.5, 0.5 + sin(a0) * 0.5)], [q1, Vector2(0.5 + cos(a1) * 0.5, 0.5 + sin(a1) * 0.5)]]
+		for pr in tri:
+			cst.set_uv(pr[1])
+			cst.set_color(Color(0.09, 0.08, 0.07, 0.6))
+			cst.set_normal(Vector3.UP)
+			cst.add_vertex(pr[0])
+	var csh: = cst.commit()
+	var cmat: = _mat(Color(1, 1, 1), 0.0, 1.0)
+	cmat.albedo_texture = _soft_disc_tex()
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.vertex_color_use_as_albedo = true
+	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	csh.surface_set_material(0, cmat)
+	var cmm: = MultiMesh.new()
+	cmm.transform_format = MultiMesh.TRANSFORM_3D
+	cmm.mesh = csh
+	cmm.instance_count = spots.size()
+	for i in range(spots.size()):
+		var sp4: Dictionary = spots[i]
+		var p4: Vector3 = sp4["p"]
+		var h4: float = sp4["h"]
+		cmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(h4 * 0.46, 1.0, h4 * 0.46)), p4 + Vector3(0, 0.05, 0)))
+	var cmmi: = MultiMeshInstance3D.new()
+	cmmi.name = "VillageTreeShadows"
+	cmmi.multimesh = cmm
+	cmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(cmmi)
 	print("treeline trees: ", spots.size())
 	if OS.get_environment("IBS_TREEPROBE") != "":
 		for i in range(mini(6, spots.size())):
