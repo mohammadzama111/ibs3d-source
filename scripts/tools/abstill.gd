@@ -51,6 +51,18 @@ func _ready() -> void :
 	for i in range(settle):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	# IBS_HIDE=<keyword>: hide every geometry node whose path contains the keyword before the shot.
+	# A pale band in a frame belongs to exactly one node; hiding candidates one at a time and measuring
+	# the frame is how that node gets named instead of guessed.
+	var hide_kw: String = OS.get_environment("IBS_HIDE")
+	if hide_kw != "":
+		var hid: int = 0
+		for n in world.find_children("*", "GeometryInstance3D", true, false):
+			var gi: GeometryInstance3D = n
+			if String(world.get_path_to(gi)).to_lower().contains(hide_kw.to_lower()):
+				gi.visible = false
+				hid += 1
+		print("HIDE ", hide_kw, " nodes=", hid)
 	var cam: Node = world.get("cam")
 	# IBS_CAMOFF="x,y,z" nudges the still camera (used to frame a shop board from a known distance);
 	# the world itself does not move, so two shots with the same offset are still comparable

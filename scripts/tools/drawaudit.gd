@@ -283,7 +283,7 @@ func _ready() -> void:
 									best_mat = "Shader:" + (String(sh2.resource_path).get_file() if sh2 != null else "?")
 								elif mt2 is StandardMaterial3D:
 									var s3: StandardMaterial3D = mt2
-									best_mat = "Std:%s shade=%d vcol=%s albedo=%s" % [String(s3.resource_path).get_file(), s3.shading_mode, str(s3.vertex_color_use_as_albedo), str(s3.albedo_color)]
+									best_mat = "Std:%s shade=%d vcol=%s albedo=%s tex=%s transp=%d" % [String(s3.resource_path).get_file(), s3.shading_mode, str(s3.vertex_color_use_as_albedo), str(s3.albedo_color), (String(s3.albedo_texture.resource_path) if s3.albedo_texture != null else "none"), s3.transparency]
 								else:
 									best_mat = mt2.get_class() + ":" + String(mt2.resource_path).get_file()
 			if best_node != "none":
