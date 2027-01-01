@@ -967,12 +967,14 @@ func _make_materials() -> void :
 			elif h2 > 0.92:
 				tone = minf(1.26, tone * 1.18)
 			var c: Color = Color("#8b8072") * tone
-			# joint: 4 px of shadow and 2 px of soft edge, at a 0.40 darkening so the grid is still
-			# there after the mipmap has eaten three quarters of it
-			if jx < 4 or jy < 4:
-				c = c.darkened(0.34)
-			elif jx < 6 or jy < 6:
-				c = c.darkened(0.06)
+			# JOINT WIDTH (parent, 1 Jan): at 4 px the joint broke into a dotted sewing line once the
+			# mipmap averaged the tile. A paver joint is a continuous groove, so it is 6 px of shadow
+			# with a 3 px soft shoulder now, and a lighter darkening so what survives the mip is a
+			# solid line instead of dots.
+			if jx < 6 or jy < 6:
+				c = c.darkened(0.30)
+			elif jx < 9 or jy < 9:
+				c = c.darkened(0.05)
 			# the macro field, bilinear from 64 px so there is no stair-stepping in the tile
 			var u2: float = float(px) * float(MW) / 512.0
 			var x0: int = int(u2) % MW
