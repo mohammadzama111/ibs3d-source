@@ -60,6 +60,43 @@ func _ready() -> void:
 		for i in range(4):
 			await get_tree().process_frame
 		print("HIDE %s nodes=%d" % [hide, n_hid])
+	# IBS_HIDELIST="a,b,c": one run, one number per category. Each keyword hides every matching node,
+	# the drawn total is read again, and the difference is what that category really costs this frame.
+	# Six separate runs of this scene cost six times as long for the same six numbers.
+	var hidlist: = OS.get_environment("IBS_HIDELIST")
+	if hidlist != "":
+		var base: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		print("HIDEBASE prim=%d" % base)
+		# the node list and each node's searchable text are built ONCE: rebuilding them per keyword
+		# walked the whole world fifteen times and the run never finished
+		var gis: Array = []
+		var keys: Array = []
+		for n in world.find_children("*", "GeometryInstance3D", true, false):
+			var gi0: GeometryInstance3D = n
+			var hay0: = String(world.get_path_to(gi0)).to_lower()
+			var m0: Mesh = null
+			if gi0 is MeshInstance3D:
+				m0 = (gi0 as MeshInstance3D).mesh
+			elif gi0 is MultiMeshInstance3D and (gi0 as MultiMeshInstance3D).multimesh:
+				m0 = (gi0 as MultiMeshInstance3D).multimesh.mesh
+			if m0:
+				hay0 += " " + String(m0.resource_path).to_lower()
+			gis.append(gi0)
+			keys.append(hay0)
+		for kw in hidlist.split(","):
+			var hit: Array = []
+			for k in range(gis.size()):
+				var gi: GeometryInstance3D = gis[k]
+				if String(keys[k]).contains(kw.to_lower()) and gi.visible:
+					gi.visible = false
+					hit.append(gi)
+			for i in range(2):
+				await get_tree().process_frame
+			var now: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+			print("HIDECAT %s nodes=%d prim=%d cost=%d" % [kw, hit.size(), now, base - now])
+			for gi in hit:
+				gi.visible = true
+			await get_tree().process_frame
 	var prim: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var dcs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var objs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
