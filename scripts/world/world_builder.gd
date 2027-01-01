@@ -5428,7 +5428,7 @@ func _build_city() -> void :
 			# 60 m cells with a distance cutoff like the trims do.
 			var bld_one: = SurfaceTool.new()
 			bld_one.begin(Mesh.PRIMITIVE_TRIANGLES)
-			_building_extras(bld_one, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx)
+			_building_extras(bld_one, Vector3(px, 0.05, pz), yaw_b, foot, mh, idx, front_side)
 			_meter_box(bld_one, Vector3(px, 0.05, pz), foot, front_side, idx)
 			bld_one.generate_normals()
 			var bld_mesh: = bld_one.commit()
@@ -7992,7 +7992,7 @@ func _meter_box(st: SurfaceTool, pos: Vector3, foot: float, side: float, idx: in
 	_box_vc(st, pos + Vector3(xoff, 0.78, zf - side * 0.02), Vector3(0.06, 1.10, 0.06), Basis(), Color("#4e5356"))
 
 
-func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h: float, idx: int) -> void :
+func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h: float, idx: int, front: float = 1.0) -> void :
 	# A flat pastel box reads as cardboard no matter how clean its texture is, and the fix cannot be
 	# more texture (that is what produced the moire). These are all cheap boxes: a parapet that
 	# breaks the silhouette, a cornice over the shop board, floor bands that give the wall depth, a
@@ -8055,6 +8055,23 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	_box_vc(st, pos + b * Vector3(0, 4.98, 0), Vector3(foot + 0.26, 0.22, foot + 0.26), b, conc_d)
 	_box_vc(st, pos + b * Vector3(0, 5.16, 0), Vector3(foot + 0.14, 0.16, foot + 0.14), b, conc)
 
+
+	# GROUND FLOOR IN ITS OWN COLOUR, ON THREE FACES ONLY (parent, 1 Jan). A band wrapped round all
+	# four faces was tried first and rejected by me: it covered the shop shutter, and the shutter,
+	# the goods and the sign are the whole street level. The street face is therefore left alone and
+	# only the two sides and the back get the storey colour, 5 cm proud, with a cap so the band ends
+	# instead of fading into the wall.
+	var gf_cols: = [Color("#6f6152"), Color("#5f5b52"), Color("#55606b"), Color("#6b5560"), Color("#5a6150")]
+	var gfc: Color = Color(1, 0, 1) if OS.has_environment("IBS_EXTRAMAGENTA") else gf_cols[idx % gf_cols.size()]
+	if OS.get_environment("IBS_GFOLD") != "1":
+		var fs: float = signf(front) if absf(front) > 0.01 else 1.0
+		# back face
+		_box_vc(st, pos + b * Vector3(0, 1.52, - fs * (half + 0.03)), Vector3(foot + 0.06, 2.74, 0.06), b, gfc)
+		_box_vc(st, pos + b * Vector3(0, 2.93, - fs * (half + 0.05)), Vector3(foot + 0.10, 0.10, 0.10), b, conc_d)
+		# the two side faces
+		for sx: float in [ - 1.0, 1.0]:
+			_box_vc(st, pos + b * Vector3(sx * (half + 0.03), 1.52, 0), Vector3(0.06, 2.74, foot + 0.06), b, gfc)
+			_box_vc(st, pos + b * Vector3(sx * (half + 0.05), 2.93, 0), Vector3(0.10, 0.10, foot + 0.10), b, conc_d)
 
 	# NO continuous floor bands. The old code ran a 0.46 m ledge right round every building at
 	# three heights, and with the model's own sills on top of it the whole facade read as a railing
