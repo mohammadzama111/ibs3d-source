@@ -416,6 +416,8 @@ var _grime_st: SurfaceTool = null
 const PAINT_Y: float = 0.02 + 0.04
 var mat_marking: StandardMaterial3D
 var mat_patch: StandardMaterial3D
+var _hill_min: float = 1e9
+var _hill_max: float = - 1e9
 var mat_drain: StandardMaterial3D
 var village_pois: Array = []
 var mat_grass: StandardMaterial3D
@@ -2317,8 +2319,13 @@ func _build_ground() -> void :
 		for i in range(segs):
 			var a0: float = TAU * float(i) / float(segs)
 			var a1: float = TAU * float(i + 1) / float(segs)
-			var h0: float = 34.0 + 40.0 * (nh.get_noise_2d(cos(a0) * rad * 0.6, sin(a0) * rad * 0.6) * 0.5 + 0.5)
-			var h1: float = 34.0 + 40.0 * (nh.get_noise_2d(cos(a1) * rad * 0.6, sin(a1) * rad * 0.6) * 0.5 + 0.5)
+			var h0: float = _hill_h(nh, a0, rad)
+			var h1: float = _hill_h(nh, a1, rad)
+			if i == 0:
+				_hill_min = h0
+				_hill_max = h0
+			_hill_min = minf(_hill_min, h0)
+			_hill_max = maxf(_hill_max, h0)
 			var b0: Vector3 = Vector3(cos(a0) * rad, - 6.0, sin(a0) * rad)
 			var b1: Vector3 = Vector3(cos(a1) * rad, - 6.0, sin(a1) * rad)
 			var t0: Vector3 = Vector3(b0.x, h0, b0.z)
@@ -2418,7 +2425,7 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	# ~40 points. Range doubled, patches made much bigger (noise frequencies cut roughly in half),
 	# so from 38 m three or four clearly different areas are visible instead of fine mottling.
 	var c: = Color(0.78, 0.82, 0.58)
-	c = c.lerp(Color(1.26, 1.02, 0.50), clampf((a - 0.36) * 3.4, 0.0, 1.0))
+	c = c.lerp(Color(1.14, 0.99, 0.64), clampf((a - 0.40) * 3.4, 0.0, 1.0))
 	c = c.lerp(Color(0.28, 0.52, 0.20), clampf((0.48 - a) * 2.6, 0.0, 1.0))
 	var k: = 0.62 + b * 0.62
 	# SMALL scale (parent, 1 Jan): big areas alone read as two flat colours. A cheap deterministic
@@ -9533,18 +9540,51 @@ func _broadleaf_mesh(variant: int, bark_mat: StandardMaterial3D, leaf_mat: Stand
 	return [bmesh, lmesh]
 
 
+func _hill_h(nh: FastNoiseLite, a: float, rad: float) -> float :
+	# Two octaves, and the low one is stretched so the ridge rises and falls over long distances: one
+	# octave alone landed every segment at nearly the same height and the hills read as a wall band.
+	var x: float = cos(a) * rad * 0.6
+	var z: float = sin(a) * rad * 0.6
+	var big: float = nh.get_noise_2d(x * 0.45, z * 0.45) * 0.5 + 0.5
+	var fine: float = nh.get_noise_2d(x * 1.6, z * 1.6) * 0.5 + 0.5
+	return 46.0 + 108.0 * big * big + 26.0 * fine
+
+
 func _soft_disc_tex() -> ImageTexture :
-	# A contact shadow only needs to be a soft dark blob on the ground. Procedural, 64x64, no asset.
+	# A smooth ellipse on the ground reads as a black stain, not a shadow (parent, 1 Jan). A real tree
+	# shadow is broken up by the canopy: light comes through in gaps, edges are ragged. This bakes a
+	# blotchy value-noise mask into the alpha so the disc looks like leaf shadow, and it costs one
+	# 64x64 texture - no shader, nothing for the phone to pay per frame.
 	var n: int = 64
 	var img: = Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	var g: int = 9
+	var grid: Array = []
+	for gy in range(g + 1):
+		var row: Array = []
+		for gx in range(g + 1):
+			row.append(0.30 + 0.70 * float((gx * 73 + gy * 149 + gx * gy * 31) % 17) / 16.0)
+		grid.append(row)
 	for y in range(n):
 		for x in range(n):
 			var u: float = (float(x) + 0.5) / float(n) * 2.0 - 1.0
 			var v: float = (float(y) + 0.5) / float(n) * 2.0 - 1.0
 			var r: float = sqrt(u * u + v * v)
-			var a: float = clampf(1.0 - r, 0.0, 1.0)
-			a = a * a * 0.85
-			img.set_pixel(x, y, Color(1, 1, 1, a))
+			# soft edge: full dark inside 0.35, gone by 1.0
+			var a: float = clampf((1.0 - r) / 0.65, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			var fx: float = (u * 0.5 + 0.5) * float(g)
+			var fy: float = (v * 0.5 + 0.5) * float(g)
+			var ix: int = clampi(int(floor(fx)), 0, g - 1)
+			var iy: int = clampi(int(floor(fy)), 0, g - 1)
+			var tx: float = fx - float(ix)
+			var ty: float = fy - float(iy)
+			var n00: float = grid[iy][ix]
+			var n10: float = grid[iy][ix + 1]
+			var n01: float = grid[iy + 1][ix]
+			var n11: float = grid[iy + 1][ix + 1]
+			var nn: float = lerpf(lerpf(n00, n10, tx), lerpf(n01, n11, tx), ty)
+			a *= (0.45 + 0.75 * nn)
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(a, 0.0, 1.0)))
 	return ImageTexture.create_from_image(img)
 
 
