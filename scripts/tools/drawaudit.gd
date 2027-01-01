@@ -135,6 +135,61 @@ func _ready() -> void:
 		for k2 in range(mini(15, rows.size())):
 			var r: Array = rows[k2]
 			print("TOPTRIS total=%d mesh=%d x%d  %s" % [r[0], r[1], r[2], r[3]])
+	# IBS_SCREENBOX="x0,y0,x1,y1": WHICH drawn nodes cover that screen rectangle. A pale slab in a
+	# frame can be a roof cap, a parapet coping, a jamb strip or an awning; guessing which one cost a
+	# whole run, and three env flags failed to move it. Every geometry node's world AABB is projected
+	# to the screen box here and scored by how much of the target rectangle it covers, biggest first.
+	var sb: String = OS.get_environment("IBS_SCREENBOX")
+	if sb != "" and cam != null:
+		var q4: PackedStringArray = sb.split(",")
+		var r0: Vector2 = Vector2(float(q4[0]), float(q4[1]))
+		var r1: Vector2 = Vector2(float(q4[2]), float(q4[3]))
+		var area: float = maxf(1.0, (r1.x - r0.x) * (r1.y - r0.y))
+		var rows2: Array = []
+		for n2 in world.find_children("*", "GeometryInstance3D", true, false):
+			var gi3: GeometryInstance3D = n2
+			if not gi3.is_visible_in_tree():
+				continue
+			var m4: Mesh = null
+			if gi3 is MeshInstance3D:
+				m4 = (gi3 as MeshInstance3D).mesh
+			elif gi3 is MultiMeshInstance3D and (gi3 as MultiMeshInstance3D).multimesh:
+				m4 = (gi3 as MultiMeshInstance3D).multimesh.mesh
+			if m4 == null:
+				continue
+			var ab2: AABB = m4.get_aabb()
+			var xf2: Transform3D = gi3.global_transform
+			var mn: Vector2 = Vector2(1e9, 1e9)
+			var mx: Vector2 = Vector2( - 1e9, - 1e9)
+			var behind: bool = false
+			for c2 in range(8):
+				var wp: Vector3 = xf2 * ab2.get_endpoint(c2)
+				if cam.is_position_behind(wp):
+					behind = true
+					break
+				var sp2: Vector2 = cam.unproject_position(wp)
+				mn = Vector2(minf(mn.x, sp2.x), minf(mn.y, sp2.y))
+				mx = Vector2(maxf(mx.x, sp2.x), maxf(mx.y, sp2.y))
+			if behind:
+				continue
+			var ox: float = minf(mx.x, r1.x) - maxf(mn.x, r0.x)
+			var oy: float = minf(mx.y, r1.y) - maxf(mn.y, r0.y)
+			if ox <= 0.0 or oy <= 0.0:
+				continue
+			var ov: float = (ox * oy) / area * 100.0
+			var mname: String = ""
+			if m4.get_surface_count() > 0:
+				var sm2: Material = m4.surface_get_material(0)
+				if sm2 is StandardMaterial3D:
+					mname = "col:" + str((sm2 as StandardMaterial3D).albedo_color)
+				elif sm2 != null:
+					mname = String(sm2.resource_name)
+			rows2.append([ov, String(world.get_path_to(gi3)), ab2.size, mn, mx, mname])
+		rows2.sort_custom(func(a2, b2): return float(a2[0]) > float(b2[0]))
+		print("SCREENBOX rect=(%d,%d)-(%d,%d) nodes=%d" % [int(r0.x), int(r0.y), int(r1.x), int(r1.y), rows2.size()])
+		for k3 in range(mini(15, rows2.size())):
+			var r3: Array = rows2[k3]
+			print("SB %5.1f%% %s size=(%.2f,%.2f,%.2f) box=(%d,%d)-(%d,%d) %s" % [r3[0], r3[1], r3[2].x, r3[2].y, r3[2].z, int(r3[3].x), int(r3[3].y), int(r3[4].x), int(r3[4].y), r3[5]])
 	var prim: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var dcs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var objs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
