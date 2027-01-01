@@ -190,6 +190,86 @@ func _ready() -> void:
 		for k3 in range(mini(15, rows2.size())):
 			var r3: Array = rows2[k3]
 			print("SB %5.1f%% %s size=(%.2f,%.2f,%.2f) box=(%d,%d)-(%d,%d) %s" % [r3[0], r3[1], r3[2].x, r3[2].y, r3[2].z, int(r3[3].x), int(r3[3].y), int(r3[4].x), int(r3[4].y), r3[5]])
+	# IBS_RAYPIX="x,y;x,y;...": what surface is under those screen pixels. A pale slab in a frame can
+	# be the model's own tray inside a merged building mesh, where no node name and no vertex colour
+	# helps. The ray gives the world position, the normal and the node, so the fix (a dark plate at that
+	# Y, a fascia on its edge) is built from a measured height instead of a guess.
+	var rp: String = OS.get_environment("IBS_RAYPIX")
+	if rp != "" and cam != null:
+		for pair in rp.split(";"):
+			var xy: PackedStringArray = pair.split(",")
+			if xy.size() < 2:
+				continue
+			var spx: float = float(xy[0])
+			var spy: float = float(xy[1])
+			var o: Vector3 = cam.project_ray_origin(Vector2(spx, spy))
+			var d: Vector3 = cam.project_ray_normal(Vector2(spx, spy))
+			var best_t: float = 1e12
+			var best_p: Vector3 = Vector3.ZERO
+			var best_n: Vector3 = Vector3.ZERO
+			var best_node: String = "none"
+			var n_tris: int = 0
+			var n_nodes: int = 0
+			for n3 in world.find_children("*", "GeometryInstance3D", true, false):
+				var gi4: GeometryInstance3D = n3
+				if not gi4.is_visible_in_tree():
+					continue
+				var m5: Mesh = null
+				var xfs: Array = []
+				if gi4 is MeshInstance3D:
+					m5 = (gi4 as MeshInstance3D).mesh
+					xfs.append(gi4.global_transform)
+				elif gi4 is MultiMeshInstance3D and (gi4 as MultiMeshInstance3D).multimesh:
+					var mm2: MultiMesh = (gi4 as MultiMeshInstance3D).multimesh
+					m5 = mm2.mesh
+					var xf3: Transform3D = gi4.global_transform
+					for ii in range(mm2.instance_count):
+						xfs.append(xf3 * mm2.get_instance_transform(ii))
+				if m5 == null:
+					continue
+				n_nodes += 1
+				for xfi in xfs:
+					var inv: Transform3D = (xfi as Transform3D).affine_inverse()
+					var lo: Vector3 = inv * o
+					var ld: Vector3 = (inv.basis * d)
+					for si2 in range(m5.get_surface_count()):
+						var arr2: Array = m5.surface_get_arrays(si2)
+						var vs: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+						var idx: PackedInt32Array = arr2[Mesh.ARRAY_INDEX] if arr2[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+						var tri: int = idx.size() / 3 if idx.size() > 0 else vs.size() / 3
+						n_tris += tri
+						for ti in range(tri):
+							var i0: int = idx[ti * 3] if idx.size() > 0 else ti * 3
+							var i1: int = idx[ti * 3 + 1] if idx.size() > 0 else ti * 3 + 1
+							var i2: int = idx[ti * 3 + 2] if idx.size() > 0 else ti * 3 + 2
+							var v0: Vector3 = vs[i0]
+							var e1: Vector3 = vs[i1] - v0
+							var e2: Vector3 = vs[i2] - v0
+							var pv: Vector3 = ld.cross(e2)
+							var det: float = e1.dot(pv)
+							if absf(det) < 1e-8:
+								continue
+							var inv_det: float = 1.0 / det
+							var tv: Vector3 = lo - v0
+							var uu: float = tv.dot(pv) * inv_det
+							if uu < 0.0 or uu > 1.0:
+								continue
+							var qv: Vector3 = tv.cross(e1)
+							var vv: float = ld.dot(qv) * inv_det
+							if vv < 0.0 or uu + vv > 1.0:
+								continue
+							var tt: float = e2.dot(qv) * inv_det
+							if tt > 1e-4 and tt < best_t:
+								best_t = tt
+								var lp: Vector3 = lo + ld * tt
+								best_p = xfi * lp
+								var ln: Vector3 = e1.cross(e2).normalized()
+								best_n = ((xfi as Transform3D).basis * ln).normalized()
+								best_node = String(world.get_path_to(gi4))
+			if best_node != "none":
+				print("RAYPIX (%d,%d) hit=%s normal=(%.2f,%.2f,%.2f) dist=%.2f node=%s" % [int(spx), int(spy), str(best_p), best_n.x, best_n.y, best_n.z, best_t, best_node])
+			else:
+				print("RAYPIX (%d,%d) hit=none nodes=%d tris=%d" % [int(spx), int(spy), n_nodes, n_tris])
 	var prim: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var dcs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var objs: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
