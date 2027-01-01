@@ -8412,7 +8412,11 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 
 	# rooftop: water tank, antenna and the stair head, so the skyline is not a row of flat tops
 	var tank_x: float = foot * rng.randf_range( - 0.22, 0.22)
-	var tank_z: float = foot * rng.randf_range( - 0.22, 0.22)
+	# PINNED: the tank sits near the STREET edge of the roof, not anywhere on it. Set back 2-4 m the
+	# 0.75 m plinth lift still disappeared behind the parapet at a street angle (measured: no tank in
+	# the frame at 55 m). At the edge it silhouettes over the parapet, the way a tank on an Indian roof
+	# actually reads from the road. Same single rng draw, so the rest of the city does not re-roll.
+	var tank_z: float = signf(front) * foot * rng.randf_range(0.10, 0.24)
 	# A tank lying flat on the roof slab sits entirely under the 1.24 m parapet, so from the road the
 	# skyline was a flat top with no tank in it: the parent's "tanki bhi dikhe" frame could not be shot
 	# at all. Real ones stand on a brick plinth. The plinth lifts the tank 0.75 m and it now clears the
