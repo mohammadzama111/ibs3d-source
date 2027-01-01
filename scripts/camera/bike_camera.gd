@@ -30,7 +30,7 @@ func setup(bike_node: PlayerBike, start_mode: = 0) -> void :
 	cam.name = "BikeCam"
 	cam.fov = _fov_base
 	cam.near = 0.08
-	cam.far = 1200.0
+	cam.far = 2400.0  # distant hills sit 865-1125 m from the world centre
 	add_child(cam)
 	_make_visor()
 	_current_pos = global_position

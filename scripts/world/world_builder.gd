@@ -2264,10 +2264,12 @@ func _build_ground() -> void :
 	st_city.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half: = WorldLayout.WORLD_HALF
 	var step: = 25.0
-	var x: = - half
-	while x < half:
-		var z: = - half
-		while z < half:
+	# The plane runs 500 m past the playable edge so the distant hills never stand on a visible rim.
+	var edge: float = half + 500.0
+	var x: = - edge
+	while x < edge:
+		var z: = - edge
+		while z < edge:
 			var c0: = _ground_tone(n_broad, n_mid, n_worn, x, z)
 			var c1: = _ground_tone(n_broad, n_mid, n_worn, x + step, z)
 			var c2: = _ground_tone(n_broad, n_mid, n_worn, x + step, z + step)
@@ -2298,6 +2300,46 @@ func _build_ground() -> void :
 		mic.mesh = mesh_city
 		mic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mic)
+	# DISTANT HILLS (parent, 1 Jan): the horizon was a straight cut because nothing stood there. Two
+	# rings of low ridge 2-6 degrees high, pale blue-grey, unshaded. Geometry, so it shows in this
+	# renderer AND on the phone, and the phone's fog then softens it further - the two agree.
+	var hst: = SurfaceTool.new()
+	hst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nh: = FastNoiseLite.new()
+	nh.seed = 4421
+	nh.frequency = 0.0032
+	nh.fractal_octaves = 2
+	for layer in range(2):
+		var rad: float = half + 80.0 + float(layer) * 260.0
+		var segs: int = 144
+		var c_lo: Color = Color("#93a8bd").lerp(Color("#a7bacd"), 0.5 * float(layer))
+		var c_hi: Color = Color("#aabecd").lerp(Color("#c2d2de"), 0.5 * float(layer))
+		for i in range(segs):
+			var a0: float = TAU * float(i) / float(segs)
+			var a1: float = TAU * float(i + 1) / float(segs)
+			var h0: float = 34.0 + 40.0 * (nh.get_noise_2d(cos(a0) * rad * 0.6, sin(a0) * rad * 0.6) * 0.5 + 0.5)
+			var h1: float = 34.0 + 40.0 * (nh.get_noise_2d(cos(a1) * rad * 0.6, sin(a1) * rad * 0.6) * 0.5 + 0.5)
+			var b0: Vector3 = Vector3(cos(a0) * rad, - 6.0, sin(a0) * rad)
+			var b1: Vector3 = Vector3(cos(a1) * rad, - 6.0, sin(a1) * rad)
+			var t0: Vector3 = Vector3(b0.x, h0, b0.z)
+			var t1: Vector3 = Vector3(b1.x, h1, b1.z)
+			var nrm: Vector3 = Vector3( - cos((a0 + a1) * 0.5), 0.0, - sin((a0 + a1) * 0.5))
+			for pr in [[b0, c_lo], [b1, c_lo], [t1, c_hi], [b0, c_lo], [t1, c_hi], [t0, c_hi]]:
+				hst.set_color(pr[1])
+				hst.set_normal(nrm)
+				hst.add_vertex(pr[0])
+	var hmesh: = hst.commit()
+	if hmesh != null and hmesh.get_surface_count() > 0:
+		var hmat: = _mat(Color(1, 1, 1), 0.0, 1.0)
+		hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		hmat.vertex_color_use_as_albedo = true
+		hmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		hmesh.surface_set_material(0, hmat)
+		var hmi: = MeshInstance3D.new()
+		hmi.name = "DistantHills"
+		hmi.mesh = hmesh
+		hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(hmi)
 	var mi: = MeshInstance3D.new()
 	mi.name = "Ground"
 	mi.mesh = mesh
@@ -2379,6 +2421,10 @@ func _ground_tone(n_broad: FastNoiseLite, n_mid: FastNoiseLite, n_worn: FastNois
 	c = c.lerp(Color(1.26, 1.02, 0.50), clampf((a - 0.36) * 3.4, 0.0, 1.0))
 	c = c.lerp(Color(0.28, 0.52, 0.20), clampf((0.48 - a) * 2.6, 0.0, 1.0))
 	var k: = 0.62 + b * 0.62
+	# SMALL scale (parent, 1 Jan): big areas alone read as two flat colours. A cheap deterministic
+	# dither at ~2.7 m adds the fine mottling without another noise object.
+	var fd: float = 0.92 + 0.16 * (float((int(absf(x * 0.37 + z * 0.61)) % 7)) / 6.0)
+	k *= fd
 	c = Color(c.r * k, c.g * k, c.b * k, 1.0)
 	# bare soil: bigger, browner patches, and a second softer ring round each of them
 	if w > 0.44:
