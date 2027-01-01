@@ -3037,8 +3037,13 @@ func _build_mountain() -> void :
 	# 25 m, so the slope could only ever read as a smooth gradient. 120 x 92 halves the cell.
 	_ghat_bench_pts_build()
 	_ghat_reach_check()
-	var nx: = 120
-	var nz: = 92
+	# LOD (trim step 2). The mountain is a backdrop that is never closer than ~350 m, and its grid was
+	# 120 x 92 - about 44,900 triangles for a ridge seen through a haze. At 60 x 46 the silhouette is
+	# the same to the eye at that distance and the mesh is a quarter of the triangles. IBS_MTNHI=1
+	# restores the old grid so the same camera can be rendered both ways and the two frames diffed.
+	var mtn_hi: bool = OS.get_environment("IBS_MTNHI") == "1"
+	var nx: = 120 if mtn_hi else 60
+	var nz: = 92 if mtn_hi else 46
 	var st: = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var grid: Array = []
