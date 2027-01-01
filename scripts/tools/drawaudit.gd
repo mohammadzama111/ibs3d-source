@@ -208,6 +208,8 @@ func _ready() -> void:
 			var best_p: Vector3 = Vector3.ZERO
 			var best_n: Vector3 = Vector3.ZERO
 			var best_node: String = "none"
+			var best_mat: String = "none"
+			var best_surf: int = -1
 			var n_tris: int = 0
 			var n_nodes: int = 0
 			for n3 in world.find_children("*", "GeometryInstance3D", true, false):
@@ -270,8 +272,22 @@ func _ready() -> void:
 								var ln: Vector3 = e1.cross(e2).normalized()
 								best_n = ((xfi as Transform3D).basis * ln).normalized()
 								best_node = String(world.get_path_to(gi4))
+								best_surf = si2
+								var mt2: Material = m5.surface_get_material(si2)
+								if gi4.material_override != null:
+									mt2 = gi4.material_override
+								if mt2 == null:
+									best_mat = "null"
+								elif mt2 is ShaderMaterial:
+									var sh2: Shader = (mt2 as ShaderMaterial).shader
+									best_mat = "Shader:" + (String(sh2.resource_path).get_file() if sh2 != null else "?")
+								elif mt2 is StandardMaterial3D:
+									var s3: StandardMaterial3D = mt2
+									best_mat = "Std:%s shade=%d vcol=%s albedo=%s" % [String(s3.resource_path).get_file(), s3.shading_mode, str(s3.vertex_color_use_as_albedo), str(s3.albedo_color)]
+								else:
+									best_mat = mt2.get_class() + ":" + String(mt2.resource_path).get_file()
 			if best_node != "none":
-				print("RAYPIX (%d,%d) hit=%s normal=(%.2f,%.2f,%.2f) dist=%.2f node=%s" % [int(spx), int(spy), str(best_p), best_n.x, best_n.y, best_n.z, best_t, best_node])
+				print("RAYPIX (%d,%d) hit=%s normal=(%.2f,%.2f,%.2f) dist=%.2f surf=%d node=%s mat=%s" % [int(spx), int(spy), str(best_p), best_n.x, best_n.y, best_n.z, best_t, best_surf, best_node, best_mat])
 			else:
 				print("RAYPIX (%d,%d) hit=none nodes=%d tris=%d" % [int(spx), int(spy), n_nodes, n_tris])
 	var prim: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
