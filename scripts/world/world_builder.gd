@@ -8065,7 +8065,9 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# height the layout hands me. Raycast at a block whose h is 10.35 hit a vertical pale face from
 	# y 9.3 to 11.3 - the model's own parapet, above my cap, and no colour of mine reaches it. So my
 	# parapet runs up over it: 1.15 m of crown, and the cap goes on top of that.
-	var crown: float = 1.15
+	# 1.0, not 1.15, and the cap only 2 cm proud: at 45 m the taller crown plus the 8 cm overhanging
+	# 20 cm cap read as a lid dropped over the building rather than a parapet.
+	var crown: float = 1.0
 	# PARAPET TONE (measured, 1 Jan): the ID pass put 58% of the pale pixels on one batched mesh and an
 	# orange debug paint proved it is this parapet - my own concrete, lit by sun + ambient up past 200
 	# however the base tone was set. So the parapet gets its own, darker tone instead of the wall's.
@@ -8086,8 +8088,8 @@ func _building_extras(st: SurfaceTool, pos: Vector3, yaw: float, foot: float, h:
 	# IBS_DBG_ROOFCAP=1 paints the cap bright red: identify a pale slab before changing its size.
 	var cap_col: Color = Color(1.0, 0.0, 0.0) if OS.get_environment("IBS_DBG_ROOFCAP") == "1" else conc_d.darkened(0.30)
 	for sx5: float in [ - 1.0, 1.0]:
-		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + crown + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.16, 0.20, pw + 0.18), b, cap_col)
-		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + crown + 0.06, 0), Vector3(pw + 0.18, 0.20, foot - pw * 2.0), b, cap_col)
+		_box_vc(st, pos + b * Vector3(0, top - 0.45 + ph + crown + 0.06, sx5 * (half - pw * 0.5)), Vector3(foot + 0.04, 0.18, pw + 0.06), b, cap_col)
+		_box_vc(st, pos + b * Vector3(sx5 * (half - pw * 0.5), top - 0.45 + ph + crown + 0.06, 0), Vector3(pw + 0.06, 0.18, foot - pw * 2.0), b, cap_col)
 
 	# Corner shadow. Measured: the sun leaves BOTH visible faces of a block lit (dot with the sun
 	# +0.34 and +0.48), so a corner has almost no tone step and the building reads as a carton. A thin
