@@ -3574,6 +3574,12 @@ func _build_roads() -> void :
 	var _drain_st_local: = SurfaceTool.new()
 	_drain_st_local.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_drain_st = _drain_st_local
+	# TRIM 6. The whole network's asphalt went into ONE mesh, and one mesh has one AABB, so nothing in
+	# it can ever be culled: 109,512 triangles were drawn whichever way the camera faced. One mesh per
+	# road line instead - the geometry is identical, but the roads behind the camera are now dropped.
+	# IBS_RDSPLIT=0 keeps the single mesh for an A/B.
+	var _rd_split: bool = OS.get_environment("IBS_RDSPLIT") != "0"
+	var _asphalt_parts: Array = []
 	var ri: int = 0
 	for road in WorldLayout.roads():
 		ri += 1
@@ -3583,6 +3589,11 @@ func _build_roads() -> void :
 			target = concrete_st
 		elif surface == "dirt":
 			target = dirt_st
+		elif _rd_split:
+			var _part: = SurfaceTool.new()
+			_part.begin(Mesh.PRIMITIVE_TRIANGLES)
+			_asphalt_parts.append(_part)
+			target = _part
 		var samples: = _sample_polyline(road["points"], 7.0)
 		# A dirt road used to be one ribbon at y=0 with a 1.6 m shoulder below ground: it fought the
 		# ground mesh (comb of stripes along every edge) and its edge was a painted straight line.
@@ -3701,7 +3712,14 @@ func _build_roads() -> void :
 	var road_mat: Material = mat_asphalt
 	if mat_asphalt_sh != null and OS.get_environment("IBS_NOSHADER") == "":
 		road_mat = mat_asphalt_sh
-	_finish_surface(asphalt_st, road_mat, "RoadsAsphalt")
+	if _asphalt_parts.is_empty():
+		_finish_surface(asphalt_st, road_mat, "RoadsAsphalt")
+	else:
+		var _pi2: int = 0
+		for _part2 in _asphalt_parts:
+			_finish_surface(_part2, road_mat, "RoadsAsphalt_%d" % _pi2)
+			_pi2 += 1
+		_finish_surface(asphalt_st, road_mat, "RoadsAsphaltRest")
 	_wind_pair()
 	_city_zebra(mark_st)
 	if OS.get_environment("IBS_NOMARK") == "":
@@ -11597,7 +11615,13 @@ func _lamp_cell(pos: Vector3) -> Dictionary :
 	# each - while only a couple of dozen were in front of it. 88 triangles a lamp is fine; drawing
 	# all 444 is not. One mesh per 120 m cell, each with a distance cutoff, lets the renderer drop the
 	# cells behind it. Same triangles on screen nearby, a fifth of them drawn far away.
-	var key: String = "%d_%d" % [int(floor(pos.x / 120.0)), int(floor(pos.z / 120.0))]
+	# 150 m cells, not 120: a draw call costs more on a 3 GB phone than a few far triangles, and the
+	# road split needs the draw calls back. Measured: 120 m = 824,027 prim / 621 dc, 150 m = 825,935 /
+	# 614, 180 m = 827,951 / 614, 240 m = 837,791 / 618. 150 is the knee. IBS_LAMPCELL overrides it.
+	var _lc: float = 150.0
+	if OS.get_environment("IBS_LAMPCELL") != "":
+		_lc = maxf(60.0, float(OS.get_environment("IBS_LAMPCELL")))
+	var key: String = "%d_%d" % [int(floor(pos.x / _lc)), int(floor(pos.z / _lc))]
 	if not _lamp_cells.has(key):
 		var d: Dictionary = {}
 		for k in ["pole", "head", "lens"]:
