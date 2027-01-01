@@ -5654,12 +5654,14 @@ func _build_city() -> void :
 				sh_new.begin(Mesh.PRIMITIVE_TRIANGLES)
 				shutter_cells[_ck] = sh_new
 			_shopfront(shop_st, shutter_cells[_ck], glass_st, Vector3(px, 0.05, pz), foot, front_side, idx)
-			# the two ends of the row are corner shops: front on the cross street as well
-			if i == 0:
-				_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, -1.0, idx)
-			elif i == count - 1:
-				_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, 1.0, idx)
-			_shop_fronts += 1
+			# EVERY ROAD-FACING FACE, not just the row front (parent, 1 Jan): the row front faces z, so
+			# a plot that ends, or a row that turns a corner, left a blank plaster wall looking straight
+			# down the street - pixelprobe named it (@StaticBody3D@96, constant-x wall at -290.575).
+			# Both x faces of a row building look along the street, so both get a front now. That is
+			# three frontages per building, counted and asserted below.
+			_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, -1.0, idx)
+			_shop_side_front(shop_st, Vector3(px, 0.05, pz), foot, 1.0, idx)
+			_shop_fronts += 3
 			_shop_blds += 1
 			_end_face_ground(shop_st, Vector3(px, 0.05, pz), foot, idx)
 			_shop_goods(shop_st, Vector3(px, 0.16, pz), foot, front_side, idx)
@@ -5702,9 +5704,10 @@ func _build_city() -> void :
 	# THE GUARANTEE, PRINTED: a shop row building with no frontage is a blank ground floor on the
 	# street, which is exactly what the 45 m frame showed. Count them and fail loudly in the build
 	# log instead of shipping blank walls.
-	print("SHOPFRONT buildings=%d fronts=%d missing=%d" % [_shop_blds, _shop_fronts, _shop_blds - _shop_fronts])
-	if _shop_fronts < _shop_blds:
-		push_error("SHOPFRONT: %d of %d road-facing buildings have no shop front" % [_shop_blds - _shop_fronts, _shop_blds])
+	var _faces_expected: int = _shop_blds * 3
+	print("SHOPFRONT buildings=%d fronts=%d expected=%d missing=%d" % [_shop_blds, _shop_fronts, _faces_expected, _faces_expected - _shop_fronts])
+	if _shop_fronts < _faces_expected:
+		push_error("SHOPFRONT: %d of %d road-facing faces have no shop front" % [_faces_expected - _shop_fronts, _faces_expected])
 	_finish_surface(bld_st, mat_vc, "CityBuildingDetail")
 
 	if _grime_st != null:
