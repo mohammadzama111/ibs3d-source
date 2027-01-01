@@ -1019,7 +1019,8 @@ func _make_materials() -> void :
 	mat_grime.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat_grime.vertex_color_use_as_albedo = true
 	mat_grime.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat_grime.albedo_color = Color(1, 1, 1, 1)
+	# 0.75: the grime overlay is mine, and it was reading pale over the model's own light wall
+	mat_grime.albedo_color = Color(0.75, 0.75, 0.75, 1)
 	# a flat colour reads as paint at a grazing angle; this small procedural mitti grain is free
 	mat_dirt.albedo_texture = _dirt_texture()
 	# #c4c4b8 measured ~200 L in the new daylight - the brightest thing in the frame, glowing. Road
@@ -4714,6 +4715,14 @@ void fragment() {
 	vec3 wn = normalize(wnrm);
 	base *= 1.0 - ledge_dust * clamp(wn.y, 0.0, 1.0);
 	base *= 1.0 - ledge_under * clamp(-wn.y, 0.0, 1.0);
+	// PALE-FACE MASK (parent, 1 Jan): the wall tile carries near-white bands - parapet, storey
+	// ledges - that read as scaffolding at 9 m, and no geometry of mine covers them: the raycast
+	// showed vertical model faces, not trays. Only the pale end is pulled down, on a soft ramp, so
+	// the red walls, the dark glass and the painted boards keep their colour and the wall does not
+	// flatten into one tone.
+	float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+	float pale = smoothstep(0.68, 0.78, lum);
+	base *= 1.0 - 0.45 * pale;
 	ALBEDO = base;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.35;
