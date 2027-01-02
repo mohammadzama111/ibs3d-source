@@ -178,6 +178,7 @@ func _build_world() -> void :
 	_spawn_coins()
 	_spawn_systems()
 	_spawn_fx()
+	_spawn_clouds()
 	await _step("Ready", 1.0)
 	if _loading:
 		_loading.queue_free()
@@ -420,6 +421,55 @@ func _fx_material() -> StandardMaterial3D:
 	return m
 
 
+var _cloud_dome: MeshInstance3D = null
+
+
+func _spawn_clouds() -> void :
+	# DAY SKY (parent, 2 Jan): the sky is roughly a third of every frame and it was a flat gradient -
+	# no cloud, nothing. The sky itself stays a ProceduralSkyMaterial because day_night.gd drives its
+	# colours every frame; swapping the material type would break that. Instead the clouds are a
+	# separate hemisphere of geometry that rides with the camera: one draw call, no texture file, and
+	# IBS_NOCLOUDS=1 removes it for an A/B.
+	if OS.get_environment("IBS_NOCLOUDS") == "1":
+		return
+	var n: = FastNoiseLite.new()
+	n.seed = 8811
+	n.frequency = 0.012
+	n.fractal_octaves = 5
+	var w: = 256
+	var h: = 128
+	var img: = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var rr: float = float(y) / float(h)
+		for x in range(w):
+			var ang: float = float(x) / float(w) * TAU
+			var v: float = n.get_noise_2d(cos(ang) * 60.0, sin(ang) * 60.0 + rr * 34.0) * 0.5 + 0.5
+			var a: float = smoothstep(0.42, 0.66, v) * smoothstep(0.02, 0.18, rr) * (1.0 - smoothstep(0.72, 0.99, rr))
+			a = clampf(a * 1.5, 0.0, 0.95)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	img.generate_mipmaps()
+	var m: = StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_fog = true
+	m.albedo_color = Color(1, 1, 1, 0.9)
+	var sm: = SphereMesh.new()
+	sm.radius = 900.0
+	sm.height = 900.0
+	sm.is_hemisphere = true
+	sm.radial_segments = 48
+	sm.rings = 12
+	_cloud_dome = MeshInstance3D.new()
+	_cloud_dome.name = "CloudDome"
+	_cloud_dome.mesh = sm
+	_cloud_dome.material_override = m
+	_cloud_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_cloud_dome)
+
+
 func _spawn_fx() -> void:
 	# Step E, effect 1: dust off the rear wheel on a dirt shoulder. CPU particles, because the
 	# compatibility renderer on a 3 GB phone is the target and 24 particles cost nothing there.
@@ -624,6 +674,9 @@ func _shadow_autotune(delta: float) -> void :
 
 
 func _process(delta: float) -> void :
+	if _cloud_dome and cam:
+		# the dome rides with the camera, so it never gets closer and never needs to be bigger
+		_cloud_dome.global_position = cam.global_position
 	_shadow_autotune(delta)
 	_update_fx(delta)
 	if bike == null:

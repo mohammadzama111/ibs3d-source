@@ -15,6 +15,8 @@ var minimap: MiniMap
 var speedo: Speedometer
 
 var _coins: Label
+var _fps: Label
+var _fps_t: float = 0.0
 var _clock: Label
 var _weather: Label
 var _zone: Label
@@ -105,6 +107,19 @@ func _build(circuits: Array, pois: Array) -> void :
 	_coins.offset_bottom = sr.position.y + 54.0
 	_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(_coins)
+
+	# IN-GAME FPS (parent, 2 Jan): an FPS number on the title screen cannot answer "does it stutter
+	# while riding" - the menu can run at 60 while the street runs at 12. This is the same reading,
+	# small, in the corner, with the preset name beside it, and the Settings toggle turns it off.
+	_fps = UITheme.dim_label("", 18)
+	_fps.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fps.offset_left = -260.0
+	_fps.offset_right = -(right_inset + 40.0)
+	_fps.offset_top = sr.position.y + 58.0
+	_fps.offset_bottom = sr.position.y + 84.0
+	_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps.visible = bool(GameState.get_setting("show_fps"))
+	root.add_child(_fps)
 
 
 	# the objective pill: was a fixed 460 px black slab with one word in it. Now it sizes to
@@ -248,6 +263,12 @@ var _lights_on: = false
 
 
 func _process(delta: float) -> void :
+	_fps_t += delta
+	if _fps and _fps_t >= 0.25:
+		_fps_t = 0.0
+		_fps.visible = bool(GameState.get_setting("show_fps"))
+		var pn: = String(QualityPresets.get_preset(int(GameState.get_setting("quality"))).get("name", "?"))
+		_fps.text = "FPS %d  ·  %s" % [Engine.get_frames_per_second(), pn]
 	if bike == null:
 		return
 	if _coins:

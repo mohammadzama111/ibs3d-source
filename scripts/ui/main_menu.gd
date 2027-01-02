@@ -168,9 +168,8 @@ func _build_ui() -> void :
 			_refresh_quality())
 		qrow.add_child(qb)
 		_quality_buttons.append(qb)
-	var bl: = UITheme.dim_label(BUILD_LINE, 16)
-	bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ov.add_child(bl)
+	# one version number per screen: the menu already prints the project version under the coins, so
+	# the overlay does not print a second one
 	_refresh_quality()
 
 	_coins_label = UITheme.title("%d" % GameState.coins(), 40, UITheme.ACCENT)
@@ -222,7 +221,7 @@ func _refresh_quality() -> void :
 	var cur: int = int(GameState.get_setting("quality"))
 	for i in range(_quality_buttons.size()):
 		var b: Button = _quality_buttons[i]
-		b.modulate = Color(1, 1, 1, 1) if i == cur else Color(1, 1, 1, 0.5)
+		b.modulate = Color(1, 1, 1, 1) if i == cur else Color(0.55, 0.55, 0.6, 1)
 
 
 func _process(delta: float) -> void :

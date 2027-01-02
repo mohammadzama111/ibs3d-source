@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS: = {
 	"shake": 0.6, 
 	"camera_mode": 0, 
 	"steer_mode": 0, 
-	"show_fps": false, 
+	"show_fps": true, 
 	"effects": true, 
 	# Shadows: "auto" measures the first seconds of play and turns them off if the phone cannot
 	# hold 25 fps with them on. Entry-level 3 GB phones sit right at that line.
