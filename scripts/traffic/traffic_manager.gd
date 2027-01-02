@@ -229,6 +229,15 @@ func _spawn_vehicles() -> void :
 			_used_paints[kind] = []
 		_used_paints[kind].append(pick)
 		v.setup(kind, path, start, cruise, pick)
+		# IBS_TRAFFICDBG=1 (2 Jan): what a MultiMesh pass would actually have to batch. Every part is
+		# its own MeshInstance3D, so the per-kind part count is the floor for "one MultiMesh per
+		# (kind, part)" and the reason that alone cannot reach the parent's under-10 target.
+		if OS.get_environment("IBS_TRAFFICDBG") == "1":
+			var pn: PackedStringArray = PackedStringArray()
+			for ch in v.get_children():
+				if ch is MeshInstance3D:
+					pn.append(String(ch.name))
+			print("TRAFFICDBG kind=", kind, " parts=", pn.size(), " ", ", ".join(pn))
 		add_child(v)
 		v.name = "Traffic_%d" % i
 		vehicles.append(v)
