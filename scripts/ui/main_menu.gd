@@ -6,6 +6,10 @@ var _preview_bike: BikeModel
 var _viewport: SubViewport
 var _panel: Control
 var _ui: Control
+const BUILD_LINE: = "build 0.4.83 · 2 Jan 2027"
+var _fps_label: Label
+var _quality_buttons: Array = []
+var _fps_t: float = 0.0
 var _coins_label: Label
 var _stats_label: Label
 var _orbit: = 0.0
@@ -135,6 +139,40 @@ func _build_ui() -> void :
 	quit.pressed.connect( func(): get_tree().quit())
 	menu.add_child(quit)
 
+	# FPS + QUALITY OVERLAY (parent, 2 Jan): "smooth on the phone" cannot be judged from a sandbox,
+	# so the title screen carries a big FPS readout, a one-tap Low/Medium/High switch and the build
+	# number under it. He opens the game, sees the number, taps a preset, and the next number is a
+	# real measurement from his own phone. Street Empire has the same overlay, so both games report
+	# the same way.
+	var ov: = VBoxContainer.new()
+	ov.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ov.position = Vector2(-330, 152)
+	ov.custom_minimum_size = Vector2(300, 0)
+	ov.add_theme_constant_override("separation", 6)
+	_ui.add_child(ov)
+	_fps_label = UITheme.title("FPS --", 44, UITheme.ACCENT)
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ov.add_child(_fps_label)
+	var qrow: = HBoxContainer.new()
+	qrow.add_theme_constant_override("separation", 6)
+	qrow.alignment = BoxContainer.ALIGNMENT_END
+	ov.add_child(qrow)
+	for qi in range(3):
+		var qb: = Button.new()
+		qb.text = ["LOW", "MEDIUM", "HIGH"][qi]
+		qb.custom_minimum_size = Vector2(94, 40)
+		var qidx: int = qi
+		qb.pressed.connect( func():
+			Audio.play_ui()
+			GameState.set_setting("quality", qidx)
+			_refresh_quality())
+		qrow.add_child(qb)
+		_quality_buttons.append(qb)
+	var bl: = UITheme.dim_label(BUILD_LINE, 16)
+	bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ov.add_child(bl)
+	_refresh_quality()
+
 	_coins_label = UITheme.title("%d" % GameState.coins(), 40, UITheme.ACCENT)
 	_coins_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_coins_label.position = Vector2(-260, 40)
@@ -178,7 +216,21 @@ func _build_ui() -> void :
 	_ui.add_child(ver)
 
 
+func _refresh_quality() -> void :
+	# the active preset stays bright, the other two dim: the first version of this overlay in the
+	# other game had all three looking equally active, which reads as three dead buttons
+	var cur: int = int(GameState.get_setting("quality"))
+	for i in range(_quality_buttons.size()):
+		var b: Button = _quality_buttons[i]
+		b.modulate = Color(1, 1, 1, 1) if i == cur else Color(1, 1, 1, 0.5)
+
+
 func _process(delta: float) -> void :
+	_fps_t += delta
+	if _fps_t >= 0.25:
+		_fps_t = 0.0
+		if _fps_label:
+			_fps_label.text = "FPS %d" % Engine.get_frames_per_second()
 	_orbit += delta * 0.45
 	if _preview_bike:
 		_preview_bike.rotation.y = _orbit
