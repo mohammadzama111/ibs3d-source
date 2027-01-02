@@ -10011,6 +10011,8 @@ func _city_wires() -> void :
 				# pole under it is the thing that read wrong in the first picture.
 				if have_prev and top.distance_to(prev) > 36.0:
 					have_prev = false
+				if OS.get_environment("IBS_WIREDBG") == "1" and top.distance_to(Vector3(-277.4, 7.9, -127.6)) < 45.0:
+					print("WIREDBG span prev=", prev, " top=", top)
 				if have_prev:
 					span_n += 1
 					var two: bool = wire_old or (span_n % 2 == 0)
@@ -10039,6 +10041,24 @@ func _city_wires() -> void :
 								_box_mesh(wt_use, mid - Vector3(0.0, 0.42, 0.0), Vector3(0.045, 0.045, ln), basis)
 				prev = top
 				have_prev = true
+			# TERMINAL POLE (parent, 2 Jan): the loop above puts a pole at every sample it starts a
+			# span FROM, so the last sample of a run - pts[size-1] - never got one, and the final span
+			# ended in mid air with nothing under it. That is the wire artifact at
+			# (-277.4, 7.62, -127.6): measured with a ray straight down, the only thing there was
+			# CityWires_-1_-1 at y 7.619 and no pole at all. The same placement class of bug as the
+			# shutter that sat 5.5 cm inside the wall: geometry right, position wrong.
+			if have_prev:
+				var tby: float = prev.y - 7.9
+				var st_term: SurfaceTool = st
+				if OS.get_environment("IBS_WIREOLD1") != "1":
+					st_term = _wire_st(pole_tiles, Vector3(prev.x, tby, prev.z))
+				_box_mesh(st_term, Vector3(prev.x, tby + 4.3, prev.z), Vector3(0.26, 8.6, 0.26), Basis.IDENTITY)
+				_box_mesh(st_term, Vector3(prev.x, tby + 7.9, prev.z), Vector3(1.8, 0.14, 0.14), Basis.IDENTITY)
+				pole_n += 1
+				if OS.get_environment("IBS_WIREDBG") == "1":
+					print("WIREDBG terminal side=", side, " pole=", prev)
+	if OS.get_environment("IBS_WIREDBG") == "1":
+		print("WIREDBG poles=", pole_n, " spans=", span_n)
 	if pole_n == 0:
 		return
 	if OS.get_environment("IBS_WIREOLD1") != "1":
