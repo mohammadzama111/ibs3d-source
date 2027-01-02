@@ -63,6 +63,23 @@ func _ready() -> void :
 				gi.visible = false
 				hid += 1
 		print("HIDE ", hide_kw, " nodes=", hid)
+	# IBS_HLMAT=<keyword> (2 Jan): paint every geometry node whose path contains the keyword in flat
+	# magenta, so its share of the frame is a pixel count. The plain materials were ranked by
+	# triangles, which said nothing about what covers the screen - 10,476 tris of kerb face turned out
+	# to be under 100 px. This turns "which surface actually shows" into a number at the camera the
+	# frames are judged from.
+	var hl_kw: String = OS.get_environment("IBS_HLMAT")
+	if hl_kw != "":
+		var hlm: = StandardMaterial3D.new()
+		hlm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		hlm.albedo_color = Color(1, 0, 1, 1)
+		var hn: int = 0
+		for n in world.find_children("*", "GeometryInstance3D", true, false):
+			var gi_hl: GeometryInstance3D = n
+			if String(world.get_path_to(gi_hl)).to_lower().contains(hl_kw.to_lower()):
+				gi_hl.material_override = hlm
+				hn += 1
+		print("HLMAT ", hl_kw, " nodes=", hn)
 	# IBS_IDPASS=1: paint every top-level geometry node in its own flat colour, no lighting and no
 	# texture, and print the legend. One render then names the node that owns a pale band: the pixels
 	# that are pale in the normal frame are looked up in this frame, and the colour that fills them is
