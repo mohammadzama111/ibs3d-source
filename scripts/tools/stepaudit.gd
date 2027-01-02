@@ -16,6 +16,12 @@ var _metal_mat: = 0
 var _tex_mat: = 0
 var _tri_mat: = 0
 var _plain_mat: = 0
+# IBS_PLAINDBG=1 (2 Jan): the plain-material count is the lever that opens step 2 (texture) and
+# step 5 (PBR) at once, so it has to be a list of what they ARE - node path, triangles and albedo -
+# and not just a number. Sorted by triangles, because that is what covers pixels.
+var _plain_list: Array = []
+var _plain_dbg: bool = false
+var _world: Node = null
 
 
 func _mtris(m: Mesh) -> int:
@@ -52,27 +58,43 @@ func _mat(m) -> void:
 		_plain_mat += 1
 
 
+func _note_plain(m, tris: int, path: String) -> void:
+	if not _plain_dbg:
+		return
+	if not (m is StandardMaterial3D):
+		return
+	var sm2: StandardMaterial3D = m
+	if sm2.albedo_texture != null or sm2.emission_enabled or sm2.metallic > 0.0:
+		return
+	_plain_list.append([tris, path, sm2.albedo_color.to_html(false)])
+
+
 func _walk(n: Node) -> void:
 	if n is MultiMeshInstance3D:
 		var mm: MultiMeshInstance3D = n
 		if mm.multimesh and mm.multimesh.mesh:
 			_inst_mm += 1
 			_inst += mm.multimesh.instance_count
-			_tris += _mtris(mm.multimesh.mesh) * mm.multimesh.instance_count
+			var mmt: int = _mtris(mm.multimesh.mesh)
+			_tris += mmt * mm.multimesh.instance_count
 			_dc += 1
 			_objs += 1
 			if mm.multimesh.mesh.get_surface_count() > 0:
-				_mat(mm.multimesh.mesh.surface_get_material(0))
+				var mmm = mm.multimesh.mesh.surface_get_material(0)
+				_mat(mmm)
+				_note_plain(mmm, mmt * mm.multimesh.instance_count, String(_world.get_path_to(n)) if _world else String(n.name))
 	elif n is MeshInstance3D:
 		var mi: MeshInstance3D = n
 		if mi.mesh:
-			_tris += _mtris(mi.mesh)
+			var mt: int = _mtris(mi.mesh)
+			_tris += mt
 			_dc += 1
 			_objs += 1
 			var mo = mi.material_override
 			if mo == null and mi.mesh.get_surface_count() > 0:
 				mo = mi.mesh.surface_get_material(0)
 			_mat(mo)
+			_note_plain(mo, mt, String(_world.get_path_to(n)) if _world else String(n.name))
 	elif n is GPUParticles3D:
 		var gp: GPUParticles3D = n
 		_parts += 1
@@ -87,10 +109,12 @@ func _walk(n: Node) -> void:
 
 
 func _ready() -> void:
+	_plain_dbg = OS.get_environment("IBS_PLAINDBG") == "1"
 	var _q: = int(OS.get_environment("IBS_AUDIT_Q")) if OS.get_environment("IBS_AUDIT_Q") != "" else 2
 	GameState.set_setting("quality", _q)
 	print("STEP quality=%d" % _q)
 	var world: Node = load("res://scenes/world.tscn").instantiate()
+	_world = world
 	add_child(world)
 	var guard: = 0
 	while world.get("bike") == null and guard < 900:
@@ -112,6 +136,12 @@ func _ready() -> void:
 			if mi2.mesh and mi2.visible:
 				bt += _mtris(mi2.mesh)
 		print("STEP bike_tris=%d" % bt)
+	if _plain_dbg:
+		_plain_list.sort_custom(func(a, b): return int(a[0]) > int(b[0]))
+		print("STEPPLAIN total=%d" % _plain_list.size())
+		for k in range(mini(25, _plain_list.size())):
+			var e: Array = _plain_list[k]
+			print("STEPPLAIN tris=%d col=#%s %s" % [int(e[0]), String(e[2]), String(e[1])])
 	var we: = world.find_children("*", "WorldEnvironment", true, false)
 	if we.size() > 0:
 		var env: Environment = (we[0] as WorldEnvironment).environment
