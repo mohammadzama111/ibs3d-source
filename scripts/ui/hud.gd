@@ -16,6 +16,7 @@ var speedo: Speedometer
 
 var _coins: Label
 var _fps: Label
+var _fps_panel: PanelContainer
 var _fps_t: float = 0.0
 var _clock: Label
 var _weather: Label
@@ -111,15 +112,36 @@ func _build(circuits: Array, pois: Array) -> void :
 	# IN-GAME FPS (parent, 2 Jan): an FPS number on the title screen cannot answer "does it stutter
 	# while riding" - the menu can run at 60 while the street runs at 12. This is the same reading,
 	# small, in the corner, with the preset name beside it, and the Settings toggle turns it off.
-	_fps = UITheme.dim_label("", 18)
-	_fps.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_fps.offset_left = -260.0
-	_fps.offset_right = -(right_inset + 40.0)
-	_fps.offset_top = sr.position.y + 58.0
-	_fps.offset_bottom = sr.position.y + 84.0
+	# The first version used UITheme.dim_label straight on the scene: on a dark building the number
+	# was unreadable (measured on a frame - "FPS 10 · Medium" nearly vanished). A dark rounded plate
+	# behind bright white text is what the mission pill does, and it stays readable over anything.
+	_fps_panel = PanelContainer.new()
+	var fps_sb: = StyleBoxFlat.new()
+	fps_sb.bg_color = Color(0.02, 0.03, 0.05, 0.75)
+	fps_sb.corner_radius_top_left = 7
+	fps_sb.corner_radius_top_right = 7
+	fps_sb.corner_radius_bottom_left = 7
+	fps_sb.corner_radius_bottom_right = 7
+	fps_sb.content_margin_left = 10.0
+	fps_sb.content_margin_right = 10.0
+	fps_sb.content_margin_top = 3.0
+	fps_sb.content_margin_bottom = 3.0
+	_fps_panel.add_theme_stylebox_override("panel", fps_sb)
+	_fps_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fps_panel.offset_left = -352.0
+	_fps_panel.offset_right = -(right_inset + 124.0)
+	_fps_panel.offset_top = sr.position.y + 86.0
+	_fps_panel.offset_bottom = sr.position.y + 116.0
+	_fps_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_panel.visible = bool(GameState.get_setting("show_fps"))
+	_fps = Label.new()
+	_fps.add_theme_font_size_override("font_size", 18)
+	_fps.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	_fps.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_fps.add_theme_constant_override("outline_size", 4)
 	_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fps.visible = bool(GameState.get_setting("show_fps"))
-	root.add_child(_fps)
+	_fps_panel.add_child(_fps)
+	root.add_child(_fps_panel)
 
 
 	# the objective pill: was a fixed 460 px black slab with one word in it. Now it sizes to
@@ -266,7 +288,7 @@ func _process(delta: float) -> void :
 	_fps_t += delta
 	if _fps and _fps_t >= 0.25:
 		_fps_t = 0.0
-		_fps.visible = bool(GameState.get_setting("show_fps"))
+		_fps_panel.visible = bool(GameState.get_setting("show_fps"))
 		var pn: = String(QualityPresets.get_preset(int(GameState.get_setting("quality"))).get("name", "?"))
 		_fps.text = "FPS %d  ·  %s" % [Engine.get_frames_per_second(), pn]
 	if bike == null:
