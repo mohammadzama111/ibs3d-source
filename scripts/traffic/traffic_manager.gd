@@ -111,6 +111,11 @@ func _spot_free(path: PackedVector3Array, d: float, ignore: Node = null) -> bool
 
 
 func _spawn_vehicles() -> void :
+	# IBS_TRAFFICSEED (2 Jan): where traffic sits is drawn from the global RNG, so two runs of the
+	# same build put the cars in different places and a before/after frame proves nothing. With a
+	# seed the spawn is reproducible and the only difference left in the frame is the change.
+	if OS.get_environment("IBS_TRAFFICSEED") != "":
+		seed(int(OS.get_environment("IBS_TRAFFICSEED")))
 	if circuits.is_empty():
 		return
 	# IBS_FREEZE=1 gives a reproducible A/B frame: the same traffic in the same places, standing still
@@ -241,6 +246,7 @@ func _spawn_vehicles() -> void :
 		add_child(v)
 		v.name = "Traffic_%d" % i
 		vehicles.append(v)
+	_build_multimesh()
 
 
 func _spawn_peds() -> void :
@@ -299,6 +305,7 @@ func _process(delta: float) -> void :
 		ns_green = not ns_green
 		_apply_signal_visuals()
 	_update_vehicles(delta)
+	_update_multimesh()
 	_update_peds(delta)
 
 
@@ -460,3 +467,92 @@ func _update_peds(delta: float) -> void :
 		var bob: float = ped.get_meta("bob") + delta * 7.0
 		ped.set_meta("bob", bob)
 		ped.position.y = 0.16 + absf(sin(bob)) * 0.05
+
+
+# ---- MultiMesh batching for traffic (parent, 2 Jan) -------------------------------------------
+# Measured at the CAP camera: 16 vehicles cost 83 of the 91 traffic draw calls, because every part
+# of every vehicle is its own MeshInstance3D (car: Bumpers, Body, Glass, Wheels, ArchLips, Rims,
+# Lights, Taillights). Vehicles of one kind carry identical geometry and differ only in paint, so
+# each (kind, part) becomes one MultiMeshInstance3D with one instance per vehicle of that kind:
+# 8 + 5 + 5 + 5 + 5 = 28 draws instead of 83.
+# Nothing visible changes. The meshes and materials are the same objects; the only part that gets
+# a different material is Body, whose paint moves from albedo_color to the per-instance colour (the
+# duplicate material is white and reads vertex colour, and the mesh carries no vertex colours, so
+# white x paint = the same paint as before). IBS_NOMM=1 keeps the old per-vehicle meshes for an A/B.
+var _mm_entries: Array = []
+
+
+func _build_multimesh() -> void :
+	if OS.get_environment("IBS_NOMM") == "1":
+		return
+	var by_kind: Dictionary = {}
+	for v in vehicles:
+		var tv: TrafficVehicle = v
+		if not by_kind.has(tv.kind):
+			by_kind[tv.kind] = []
+		(by_kind[tv.kind] as Array).append(tv)
+	for kind in by_kind.keys():
+		var list: Array = by_kind[kind]
+		if list.size() < 2:
+			continue
+		var tpl: TrafficVehicle = list[0]
+		var nodes: Array = []
+		var has_body: bool = false
+		for ch in tpl.get_children():
+			if not (ch is MeshInstance3D):
+				continue
+			var mi: MeshInstance3D = ch
+			if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+				continue
+			var mmi: = MultiMeshInstance3D.new()
+			var mm: = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			var is_body: bool = String(mi.name) == "Body"
+			if is_body:
+				var mat: Material = mi.mesh.surface_get_material(0)
+				if mat is StandardMaterial3D:
+					var white: StandardMaterial3D = (mat as StandardMaterial3D).duplicate()
+					white.albedo_color = Color(1, 1, 1, 1)
+					white.vertex_color_use_as_albedo = true
+					var mdup: Mesh = mi.mesh.duplicate()
+					mdup.surface_set_material(0, white)
+					mm.mesh = mdup
+					mm.use_colors = true
+					has_body = true
+				else:
+					mm.mesh = mi.mesh
+			else:
+				mm.mesh = mi.mesh
+			mm.instance_count = list.size()
+			mmi.multimesh = mm
+			mmi.name = "TrafficMM_%s_%s" % [kind, String(mi.name)]
+			add_child(mmi)
+			nodes.append(mmi)
+		if nodes.is_empty():
+			continue
+		for v in list:
+			var tv2: TrafficVehicle = v
+			for ch in tv2.get_children():
+				if ch is MeshInstance3D:
+					(ch as MeshInstance3D).visible = false
+		_mm_entries.append({"veh": list, "nodes": nodes, "body": has_body})
+	if OS.get_environment("IBS_TRAFFICDBG") == "1":
+		var tot: int = 0
+		for e in _mm_entries:
+			tot += (e["nodes"] as Array).size()
+		print("TRAFFICMM kinds=", _mm_entries.size(), " multimeshes=", tot, " vehicles=", vehicles.size())
+
+
+func _update_multimesh() -> void :
+	for e in _mm_entries:
+		var list: Array = e["veh"]
+		var nodes: Array = e["nodes"]
+		for i in range(list.size()):
+			var tv: TrafficVehicle = list[i]
+			var xf: Transform3D = tv.transform
+			for n in nodes:
+				var mmi: MultiMeshInstance3D = n
+				var mm: MultiMesh = mmi.multimesh
+				mm.set_instance_transform(i, xf)
+				if mm.use_colors:
+					mm.set_instance_color(i, tv.paint)
