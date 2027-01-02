@@ -448,14 +448,8 @@ func _spawn_clouds() -> void :
 			a = clampf(a * 1.5, 0.0, 0.95)
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	img.generate_mipmaps()
-	var m: = StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_texture = ImageTexture.create_from_image(img)
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	m.disable_fog = true
-	m.albedo_color = Color(1, 1, 1, 0.9)
+	var m: = ShaderMaterial.new()
+	m.shader = load("res://shaders/clouds.gdshader")
 	var sm: = SphereMesh.new()
 	sm.radius = 900.0
 	sm.height = 900.0
